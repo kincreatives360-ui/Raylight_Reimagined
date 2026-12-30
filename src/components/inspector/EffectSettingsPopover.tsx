@@ -1,9 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { DepthOfFieldEditor } from '@/components/inspector/DepthOfFieldEditor';
+import { GradientMapEditor } from '@/components/inspector/GradientMapEditor';
 import { Button } from '@/components/ui/Button';
 import { ColorRow } from '@/components/ui/ColorRow';
 import { Icon } from '@/components/ui/Icon';
 import { NumberField } from '@/components/ui/NumberField';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover';
+import { Select } from '@/components/ui/Select';
 import { Switch } from '@/components/ui/Switch';
 import { POST_EFFECT_SCHEMAS } from '@/engine/postfx/effect-schemas';
 import { findActiveShot } from '@/engine/webgl/SceneGraphBuilder';
@@ -28,6 +31,16 @@ export function EffectSettingsPopover({
 }: EffectSettingsPopoverProps) {
   const [open, setOpen] = useState(false);
   const schema = POST_EFFECT_SCHEMAS[effect.effectId];
+
+  useEffect(() => {
+    if (effect.effectId !== 'Depth of field') return;
+    useEditorUIStore.getState().setEditingDofEffectId(open ? effect.id : null);
+    return () => {
+      if (useEditorUIStore.getState().editingDofEffectId === effect.id) {
+        useEditorUIStore.getState().setEditingDofEffectId(null);
+      }
+    };
+  }, [open, effect.id, effect.effectId]);
 
   const openColorGradingWorkspace = () => {
     const doc = useDocumentStore.getState().document;
@@ -61,9 +74,17 @@ export function EffectSettingsPopover({
           Edit
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-60 space-y-2.5 p-3 text-xs">
+      <PopoverContent
+        align="end"
+        className={`${effect.effectId === 'Gradient map' ? 'w-[272px]' : 'w-60'} space-y-2.5 p-3 text-xs`}
+      >
         <div className="font-semibold text-foreground">{effect.effectId}</div>
 
+        {effect.effectId === 'Gradient map' ? (
+          <GradientMapEditor effect={effect} onPatchParams={onPatchParams} />
+        ) : effect.effectId === 'Depth of field' ? (
+          <DepthOfFieldEditor effect={effect} onPatchParams={onPatchParams} />
+        ) : (
         <div className="space-y-2">
           {schema.params.map((ctrl) => {
             if (ctrl.kind === 'scrub') {
@@ -87,17 +108,14 @@ export function EffectSettingsPopover({
               return (
                 <div key={ctrl.key} className="flex items-center justify-between gap-2">
                   <span className="text-[11px] text-muted-foreground">{ctrl.label}</span>
-                  <select
+                  <Select
+                    ariaLabel={ctrl.label}
                     value={String(effect.params[ctrl.key] ?? ctrl.defaultValue)}
-                    onChange={(e) => onPatchParams({ [ctrl.key]: e.target.value })}
-                    className="h-6 w-28 rounded-sm bg-secondary px-1.5 text-[11px] text-foreground outline-none"
-                  >
-                    {ctrl.options.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
-                  </select>
+                    options={ctrl.options}
+                    onValueChange={(v) => onPatchParams({ [ctrl.key]: v })}
+                    align="end"
+                    className="h-6 w-28 text-[11px]"
+                  />
                 </div>
               );
             }
@@ -123,6 +141,7 @@ export function EffectSettingsPopover({
             );
           })}
         </div>
+        )}
 
         {effect.effectId === 'Color grade' ? (
           <div className="border-t border-border pt-2">
@@ -153,16 +172,14 @@ export function EffectSettingsPopover({
           {onChangeMaskSource ? (
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] text-muted-foreground">Mask</span>
-              <select
-                aria-label="Effect mask source"
+              <Select
+                ariaLabel="Effect mask source"
                 value={effect.maskSource}
-                onChange={(e) => onChangeMaskSource(e.target.value)}
-                className="h-6 w-28 rounded-sm bg-secondary px-1.5 text-[11px] text-foreground outline-none"
-              >
-                <option value="Everywhere">Everywhere</option>
-                <option value="Center">Center</option>
-                <option value="Edges">Edges</option>
-              </select>
+                options={['Everywhere', 'Center', 'Edges']}
+                onValueChange={onChangeMaskSource}
+                align="end"
+                className="h-6 w-28 text-[11px]"
+              />
             </div>
           ) : null}
         </div>

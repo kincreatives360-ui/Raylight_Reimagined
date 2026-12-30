@@ -37,10 +37,17 @@ export function InspectorShell({
   const canvasZoom = useEditorUIStore((s) => s.canvasZoom);
   const setCanvasZoom = useEditorUIStore((s) => s.setCanvasZoom);
   const selectedLayerIds = useEditorUIStore((s) => s.selectedLayerIds);
+  const selectedRoom = useEditorUIStore((s) => s.selectedRoom);
+  const selectedLightId = useEditorUIStore((s) => s.selectedLightId);
+  const selectedCameraMoveId = useEditorUIStore((s) => s.selectedCameraMoveId);
   const inspectorTab = useEditorUIStore((s) => s.inspectorTab);
   const setInspectorTab = useEditorUIStore((s) => s.setInspectorTab);
 
-  const showModeTabs = inComp && showKeyframes && selectedLayerIds.length > 0;
+  const showModeTabs =
+    inComp &&
+    showKeyframes &&
+    !selectedCameraMoveId &&
+    (selectedLayerIds.length > 0 || selectedRoom || Boolean(selectedLightId));
 
   return (
     <div className="flex h-full flex-col">
@@ -136,28 +143,30 @@ export function InspectorShell({
         </div>
       </div>
 
-      {/* Design | Animate Tablist (visible when layer selected in Animate mode) */}
+      {/* Design | Animate Tablist */}
       {showModeTabs ? (
         <div role="tablist" className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-3">
           <Button
             role="tab"
             data-ui="sidebar.tab.design"
-            variant="ghost"
+            variant={inspectorTab === 'design' ? 'secondary' : 'ghost'}
             size="xs"
             aria-selected={inspectorTab === 'design'}
             aria-pressed={inspectorTab === 'design'}
             onClick={() => setInspectorTab('design')}
+            className="h-6 rounded-md px-2.5 text-[11px]"
           >
             Design
           </Button>
           <Button
             role="tab"
             data-ui="sidebar.tab.animate"
-            variant="ghost"
+            variant={inspectorTab === 'animate' ? 'secondary' : 'ghost'}
             size="xs"
             aria-selected={inspectorTab === 'animate'}
             aria-pressed={inspectorTab === 'animate'}
             onClick={() => setInspectorTab('animate')}
+            className="h-6 rounded-md px-2.5 text-[11px]"
           >
             Animate
           </Button>

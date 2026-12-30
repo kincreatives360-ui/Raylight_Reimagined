@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { ColorRow } from '@/components/ui/ColorRow';
 import { NumberField } from '@/components/ui/NumberField';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover';
+import { Select } from '@/components/ui/Select';
 import { Switch } from '@/components/ui/Switch';
 import type { DeviceFrameModel, LayerNode, StagingPreset } from '@/model/project-document';
 
@@ -40,22 +41,17 @@ export function DeviceFrameSection({ layer, onUpdateLayer }: DeviceFrameSectionP
         {frame.enabled ? (
           <div className="space-y-2">
             {/* All 8 Device Models */}
-            <select
-              aria-label="Device frame model"
+            <Select
+              ariaLabel="Device frame model"
               value={frame.model}
-              onChange={(e) =>
+              options={ALL_DEVICE_FRAME_MODELS}
+              onValueChange={(val) =>
                 onUpdateLayer('Change device frame', (l) => {
-                  if (l.deviceFrame) l.deviceFrame.model = e.target.value as DeviceFrameModel;
+                  if (l.deviceFrame) l.deviceFrame.model = val as DeviceFrameModel;
                 })
               }
-              className="h-6 w-full rounded-sm bg-secondary px-1.5 text-xs text-foreground outline-none"
-            >
-              {ALL_DEVICE_FRAME_MODELS.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
+              className="h-6"
+            />
 
             <ColorRow
               hex={frame.color ?? '232428'}

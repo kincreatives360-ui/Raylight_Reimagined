@@ -3,6 +3,7 @@ import { TypeSettingsDialog } from '@/components/inspector/TypeSettingsDialog';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { NumberField } from '@/components/ui/NumberField';
+import { Select } from '@/components/ui/Select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/Tooltip';
 import type { LayerNode, TypographyConfig } from '@/model/project-document';
 
@@ -62,33 +63,23 @@ export function TypographySection({
         <TypeSettingsDialog typography={typo} onPatchTypography={patch} />
       </div>
 
-      <select
-        data-ui="sidebar.text.font"
-        aria-label="Font family"
+      <Select
+        dataUi="sidebar.text.font"
+        ariaLabel="Font family"
         value={typo.fontFamily}
-        onChange={(e) => patch({ fontFamily: e.target.value })}
-        className="h-6 w-full rounded-sm bg-secondary px-1.5 text-xs text-foreground outline-none"
-      >
-        {FONT_FAMILIES.map((f) => (
-          <option key={f} value={f}>
-            {f}
-          </option>
-        ))}
-      </select>
+        options={FONT_FAMILIES}
+        onValueChange={(fontFamily) => patch({ fontFamily })}
+        className="h-6"
+      />
 
       <div className="grid grid-cols-2 gap-1.5">
-        <select
-          aria-label="Font weight"
+        <Select
+          ariaLabel="Font weight"
           value={typo.weight}
-          onChange={(e) => patch({ weight: e.target.value })}
-          className="h-6 rounded-sm bg-secondary px-1.5 text-xs text-foreground outline-none"
-        >
-          {WEIGHTS.map((w) => (
-            <option key={w} value={w}>
-              {w}
-            </option>
-          ))}
-        </select>
+          options={WEIGHTS}
+          onValueChange={(weight) => patch({ weight })}
+          className="h-6"
+        />
         <NumberField
           value={typo.fontSize}
           min={6}
@@ -161,16 +152,14 @@ export function TypographySection({
             ))}
           </div>
         </div>
-        <select
-          aria-label="Text resize"
+        <Select
+          ariaLabel="Text resize"
           value={typo.resize}
-          onChange={(e) => patch({ resize: e.target.value as TypographyConfig['resize'] })}
-          className="h-6 rounded-sm bg-secondary px-1.5 text-[11px] text-foreground outline-none"
-        >
-          <option value="Auto">Auto</option>
-          <option value="Auto height">Auto height</option>
-          <option value="Fixed">Fixed</option>
-        </select>
+          options={['Auto', 'Auto height', 'Fixed']}
+          onValueChange={(val) => patch({ resize: val as TypographyConfig['resize'] })}
+          align="end"
+          className="h-6 w-24 text-[11px]"
+        />
       </div>
     </div>
   );

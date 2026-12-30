@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { Input } from '@/components/ui/Input';
 import { ScrollArea } from '@/components/ui/ScrollArea';
+import { Select } from '@/components/ui/Select';
 import { createId } from '@/model/factories';
 import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
@@ -79,17 +80,18 @@ export function CommentsPanel() {
       </div>
 
       <div className="flex items-center gap-1 border-b border-border px-3 py-1.5">
-        <select
-          aria-label="Sort comments"
+        <Select
+          ariaLabel="Sort comments"
           value={sortBy}
-          onChange={(e) => setSortBy(e.target.value as CommentSort)}
-          className="h-6 w-full rounded-sm bg-secondary px-1.5 text-[11px] text-foreground outline-none"
-        >
-          <option value="film-time">Sort: Film time</option>
-          <option value="newest">Sort: Newest</option>
-          <option value="last-activity">Sort: Last activity</option>
-          <option value="unread-first">Sort: Unread first</option>
-        </select>
+          options={[
+            { value: 'film-time', label: 'Sort: Film time' },
+            { value: 'newest', label: 'Sort: Newest' },
+            { value: 'last-activity', label: 'Sort: Last activity' },
+            { value: 'unread-first', label: 'Sort: Unread first' },
+          ]}
+          onValueChange={(val) => setSortBy(val as CommentSort)}
+          className="h-6 text-[11px]"
+        />
       </div>
 
       <ScrollArea className="flex-1 p-3">

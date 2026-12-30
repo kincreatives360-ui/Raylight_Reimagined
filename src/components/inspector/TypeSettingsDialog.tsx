@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/Button';
 import { NumberField } from '@/components/ui/NumberField';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover';
+import { Select } from '@/components/ui/Select';
 import { Switch } from '@/components/ui/Switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import type { TypographyConfig } from '@/model/project-document';
@@ -52,41 +53,35 @@ export function TypeSettingsDialog({
 
             <div className="space-y-1">
               <label className="text-[11px] text-muted-foreground">Case</label>
-              <select
+              <Select
+                ariaLabel="Case"
                 value={typography.textCase}
-                onChange={(e) => onPatchTypography({ textCase: e.target.value as TypographyConfig['textCase'] })}
-                className="h-6 w-full rounded-sm bg-secondary px-1.5 text-xs text-foreground outline-none"
-              >
-                <option value="As typed">As typed</option>
-                <option value="Uppercase">Uppercase</option>
-                <option value="Lowercase">Lowercase</option>
-                <option value="Title case">Title case</option>
-              </select>
+                options={['As typed', 'Uppercase', 'Lowercase', 'Title case']}
+                onValueChange={(val) => onPatchTypography({ textCase: val as TypographyConfig['textCase'] })}
+                className="h-6"
+              />
             </div>
 
             <div className="space-y-1">
               <label className="text-[11px] text-muted-foreground">Vertical trim</label>
-              <select
+              <Select
+                ariaLabel="Vertical trim"
                 value={typography.verticalTrim}
-                onChange={(e) => onPatchTypography({ verticalTrim: e.target.value as TypographyConfig['verticalTrim'] })}
-                className="h-6 w-full rounded-sm bg-secondary px-1.5 text-xs text-foreground outline-none"
-              >
-                <option value="Standard">Standard</option>
-                <option value="Cap height to baseline">Cap height to baseline</option>
-              </select>
+                options={['Standard', 'Cap height to baseline']}
+                onValueChange={(val) => onPatchTypography({ verticalTrim: val as TypographyConfig['verticalTrim'] })}
+                className="h-6"
+              />
             </div>
 
             <div className="space-y-1">
               <label className="text-[11px] text-muted-foreground">List style</label>
-              <select
+              <Select
+                ariaLabel="List style"
                 value={typography.listStyle}
-                onChange={(e) => onPatchTypography({ listStyle: e.target.value as TypographyConfig['listStyle'] })}
-                className="h-6 w-full rounded-sm bg-secondary px-1.5 text-xs text-foreground outline-none"
-              >
-                <option value="None">None</option>
-                <option value="Bulleted list">Bulleted list</option>
-                <option value="Numbered list">Numbered list</option>
-              </select>
+                options={['None', 'Bulleted list', 'Numbered list']}
+                onValueChange={(val) => onPatchTypography({ listStyle: val as TypographyConfig['listStyle'] })}
+                className="h-6"
+              />
             </div>
 
             <div className="flex items-center justify-between">
@@ -112,15 +107,13 @@ export function TypeSettingsDialog({
 
             <div className="space-y-1">
               <label className="text-[11px] text-muted-foreground">Wrap style</label>
-              <select
+              <Select
+                ariaLabel="Wrap style"
                 value={typography.wrapStyle}
-                onChange={(e) => onPatchTypography({ wrapStyle: e.target.value as TypographyConfig['wrapStyle'] })}
-                className="h-6 w-full rounded-sm bg-secondary px-1.5 text-xs text-foreground outline-none"
-              >
-                <option value="Auto">Auto</option>
-                <option value="Pretty">Pretty</option>
-                <option value="Balance">Balance</option>
-              </select>
+                options={['Auto', 'Pretty', 'Balance']}
+                onValueChange={(val) => onPatchTypography({ wrapStyle: val as TypographyConfig['wrapStyle'] })}
+                className="h-6"
+              />
             </div>
           </TabsContent>
 

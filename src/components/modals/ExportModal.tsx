@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/Dialog';
+import { Select } from '@/components/ui/Select';
 import { Switch } from '@/components/ui/Switch';
 import { exportCompImage, type ImageExportDestination, type ImageExportFormat } from '@/engine/export/ImageExportCapture';
 import {
@@ -259,24 +260,28 @@ export function ExportModal({
 
             {/* Shareable Export Link Controls */}
             <div className="grid grid-cols-2 gap-1.5">
-              <select
-                data-ui="export.link-visibility.menu"
+              <Select
+                dataUi="export.link-visibility.menu"
+                ariaLabel="Link visibility"
                 value={linkVisibility}
-                onChange={(e) => setLinkVisibility(e.target.value as 'anyone' | 'only-me')}
-                className="h-6 rounded-sm bg-secondary px-1.5 text-[11px] text-foreground outline-none"
-              >
-                <option value="anyone">Anyone with the link</option>
-                <option value="only-me">Only me</option>
-              </select>
-              <select
-                data-ui="export.link-mode.menu"
+                options={[
+                  { value: 'anyone', label: 'Anyone with the link' },
+                  { value: 'only-me', label: 'Only me' },
+                ]}
+                onValueChange={(val) => setLinkVisibility(val as 'anyone' | 'only-me')}
+                className="h-6 text-[11px]"
+              />
+              <Select
+                dataUi="export.link-mode.menu"
+                ariaLabel="Link mode"
                 value={linkMode}
-                onChange={(e) => setLinkMode(e.target.value as 'new' | 'none')}
-                className="h-6 rounded-sm bg-secondary px-1.5 text-[11px] text-foreground outline-none"
-              >
-                <option value="new">New link</option>
-                <option value="none">No link</option>
-              </select>
+                options={[
+                  { value: 'new', label: 'New link' },
+                  { value: 'none', label: 'No link' },
+                ]}
+                onValueChange={(val) => setLinkMode(val as 'new' | 'none')}
+                className="h-6 text-[11px]"
+              />
             </div>
           </div>
         ) : format === 'gif' ? (

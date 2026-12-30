@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { ScrollArea } from '@/components/ui/ScrollArea';
+import { Select } from '@/components/ui/Select';
 import { Switch } from '@/components/ui/Switch';
 import { useCreateStudioStore, type GenerationItem } from '@/stores/create-studio-store';
 
@@ -141,15 +142,17 @@ export function AudioGenerators({
           <span className="text-xs font-semibold text-foreground">
             History ({history.length})
           </span>
-          <select
-            aria-label="Sort audio history"
+          <Select
+            ariaLabel="Sort audio history"
             value={audioSort}
-            onChange={(e) => setAudioSort(e.target.value as 'newest' | 'oldest')}
-            className="h-6 rounded-sm bg-secondary px-2 text-xs text-foreground outline-none"
-          >
-            <option value="newest">Newest first</option>
-            <option value="oldest">Oldest first</option>
-          </select>
+            options={[
+              { value: 'newest', label: 'Newest first' },
+              { value: 'oldest', label: 'Oldest first' },
+            ]}
+            onValueChange={(val) => setAudioSort(val as 'newest' | 'oldest')}
+            align="end"
+            className="h-6 w-28"
+          />
         </div>
 
         {/* Audio History List with Inline Waveform */}

@@ -3,6 +3,7 @@ import { ProjectMenu } from '@/components/sidebar/ProjectMenu';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { NumberField } from '@/components/ui/NumberField';
+import { Select } from '@/components/ui/Select';
 import {
   dawAudioEngine,
   dbToLinear,
@@ -231,18 +232,14 @@ export function AudioWorkspace({
               Snap
             </Button>
 
-            <select
-              data-ui="audio.snap.division"
-              aria-label="Snap grid division"
+            <Select
+              dataUi="audio.snap.division"
+              ariaLabel="Snap grid division"
               value={snapDivision}
-              onChange={(e) => setSnapDivision(e.target.value as SnapDivision)}
-              className="h-6 rounded-sm bg-secondary px-1.5 text-[11px] text-foreground outline-none"
-            >
-              <option value="Bar">Bar</option>
-              <option value="1/1">1/1</option>
-              <option value="1/2">1/2</option>
-              <option value="1/4">1/4</option>
-            </select>
+              options={['Bar', '1/1', '1/2', '1/4']}
+              onValueChange={(val) => setSnapDivision(val as SnapDivision)}
+              className="h-6 w-20 text-[11px]"
+            />
 
             <Button
               data-ui="audio.metronome"

@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
+import { Select } from '@/components/ui/Select';
 import { Slider } from '@/components/ui/Slider';
 import { useDawStore, type DawEffectType } from '@/stores/daw-store';
 
@@ -21,20 +22,22 @@ export function AudioEffectChain() {
     >
       <div className="mb-2 flex items-center justify-between">
         <span className="font-semibold text-foreground">Effect chain</span>
-        <select
-          aria-label="Add audio effect"
+        <Select
+          ariaLabel="Add audio effect"
           value=""
-          onChange={(e) => {
-            if (e.target.value) addEffect(e.target.value as DawEffectType);
+          placeholder="+ Add FX"
+          align="end"
+          options={[
+            { value: 'EQ', label: 'EQ (Biquad)' },
+            { value: 'Compressor', label: 'Compressor' },
+            { value: 'Reverb', label: 'Reverb' },
+            { value: 'Gain', label: 'Gain' },
+          ]}
+          onValueChange={(val) => {
+            if (val) addEffect(val as DawEffectType);
           }}
-          className="h-5 rounded-sm bg-secondary px-1.5 text-[10px] text-foreground outline-none"
-        >
-          <option value="">+ Add FX</option>
-          <option value="EQ">EQ (Biquad)</option>
-          <option value="Compressor">Compressor</option>
-          <option value="Reverb">Reverb</option>
-          <option value="Gain">Gain</option>
-        </select>
+          className="h-5 w-24 px-1.5 text-[10px]"
+        />
       </div>
 
       <div className="flex-1 space-y-2 overflow-y-auto pr-1">

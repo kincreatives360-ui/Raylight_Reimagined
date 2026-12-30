@@ -40,6 +40,7 @@ export interface EditorUIState {
   cameraFrameScope: 'both' | 'start' | 'end';
   freeOrbit: { yawDeg: number; pitchDeg: number; active: boolean; preset: string | null };
   vectorEditLayerId: string | null;
+  editingDofEffectId: string | null;
   hoveredLayerId: string | null;
   activeTool: ActiveTool;
   canvasMode: CanvasMode;
@@ -71,6 +72,7 @@ export interface EditorUIState {
   setFreeOrbit: (orbit: { yawDeg: number; pitchDeg: number; active: boolean; preset?: string | null }) => void;
   resetFreeOrbit: () => void;
   setVectorEditLayerId: (layerId: string | null) => void;
+  setEditingDofEffectId: (effectId: string | null) => void;
   clearSelection: () => void;
   escapeSelection: () => void;
   setActiveTool: (tool: ActiveTool) => void;
@@ -97,6 +99,7 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
   cameraFrameScope: 'both',
   freeOrbit: { yawDeg: 0, pitchDeg: 0, active: false, preset: null },
   vectorEditLayerId: null,
+  editingDofEffectId: null,
   hoveredLayerId: null,
   activeTool: 'select',
   canvasMode: 'animate',
@@ -220,6 +223,7 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
     set({ freeOrbit: { yawDeg: 0, pitchDeg: 0, active: false, preset: null } }),
 
   setVectorEditLayerId: (vectorEditLayerId) => set({ vectorEditLayerId }),
+  setEditingDofEffectId: (editingDofEffectId) => set({ editingDofEffectId }),
 
   clearSelection: () =>
     set({ selectedLayerIds: [], selectedBlockIds: [], selectedLightId: null, selectedRoom: false, selectedCameraMoveId: null, vectorEditLayerId: null }),

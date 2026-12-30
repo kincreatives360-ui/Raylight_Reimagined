@@ -1,4 +1,5 @@
 import { NumberField } from '@/components/ui/NumberField';
+import { Select } from '@/components/ui/Select';
 import { ALL_BLEND_MODES } from '@/engine/webgl/BlendModes';
 import type { AnimatableProperty, BlendMode, LayerNode } from '@/model/project-document';
 
@@ -28,24 +29,20 @@ export function AppearanceSection({
     <div className="space-y-2 border-b border-border pb-3">
       <div className="flex items-center justify-between">
         <span className="text-[11px] font-semibold text-foreground">Appearance</span>
-        <select
-          data-ui="sidebar.blend-mode.layer"
-          aria-label="Layer blend mode"
+        <Select
+          dataUi="sidebar.blend-mode.layer"
+          ariaLabel="Layer blend mode"
           disabled={blendDisabled}
           value={layer.blendMode}
-          onChange={(e) =>
+          options={ALL_BLEND_MODES}
+          onValueChange={(val) =>
             onUpdateLayer('Change blend mode', (l) => {
-              l.blendMode = e.target.value as BlendMode;
+              l.blendMode = val as BlendMode;
             })
           }
-          className="h-5 rounded-sm bg-secondary px-1.5 text-[11px] text-foreground outline-none disabled:opacity-45"
-        >
-          {ALL_BLEND_MODES.map((m) => (
-            <option key={m} value={m}>
-              {m}
-            </option>
-          ))}
-        </select>
+          align="end"
+          className="h-6 w-28 text-[11px]"
+        />
       </div>
 
       <div className={showRadius ? 'grid grid-cols-2 gap-1.5' : ''}>

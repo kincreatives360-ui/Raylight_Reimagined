@@ -97,7 +97,8 @@ export type PerLayerEffectId =
   | 'Agent glow'
   | 'Filters'
   | 'Spectrum'
-  | 'Trails';
+  | 'Trails'
+  | 'Color grade';
 
 export type BlendMode = 'Normal' | 'Darken' | 'Multiply' | 'Lighten' | 'Screen' | 'Add' | 'Difference';
 
@@ -152,7 +153,11 @@ export type AnimatableProperty =
   | 'emphasis'
   | 'counter'
   | 'changeText'
-  | 'text';
+  | 'text'
+  | 'maskSweep'
+  | 'ambience'
+  | 'power'
+  | 'temp';
 
 export type EasingPresetName =
   | 'Hold'
@@ -204,9 +209,16 @@ export interface AnimationBlock {
 }
 
 export interface PresetAnimation {
-  preset: 'Fade' | 'Slide' | 'Float' | 'Wipe' | 'Rack Focus' | 'Blur' | 'Focus' | 'Typewriter';
+  preset: 'Fade' | 'Slide' | 'Float' | 'Scale' | 'Wipe' | 'Rack Focus' | 'Blur' | 'Focus' | 'Typewriter';
   duration: number;
   easing: EasingConfig;
+  enabled?: boolean;
+  delay?: number;
+  direction?: 'Slide up' | 'Slide down' | 'Slide left' | 'Slide right';
+  distance?: number;
+  scale?: number;
+  blur?: number;
+  speed?: number;
 }
 
 export interface Transform3D {
@@ -328,6 +340,7 @@ export interface RoomActor {
   enabled: boolean;
   ambience: number;
   environment: RoomEnvironmentId;
+  animations?: AnimationBlock[];
 }
 
 export interface LightActor {
@@ -345,6 +358,7 @@ export interface LightActor {
   coneSoft: number;
   reach: number;
   shadows: { enabled: boolean; strength: number; soft: number };
+  animations?: AnimationBlock[];
 }
 
 export type CameraMoveMode = 'Dolly' | 'Zoom' | 'Warp';

@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { Input } from '@/components/ui/Input';
+import { Select } from '@/components/ui/Select';
 import { ProjectCard } from '@/components/dashboard/ProjectCard';
 import type { ProjectDocument } from '@/model/project-document';
 import {
@@ -89,26 +90,28 @@ export function ProjectGrid({
             className="h-7 w-44 text-xs"
           />
 
-          <select
-            aria-label="Filter by type"
+          <Select
+            ariaLabel="Filter by type"
             value={filterType}
-            onChange={(e) => setFilterType(e.target.value as 'all' | 'Motion' | 'Screen')}
-            className="h-7 rounded-sm border border-border bg-secondary px-2 text-xs text-foreground outline-none"
-          >
-            <option value="all">All types</option>
-            <option value="Motion">Motion</option>
-            <option value="Screen">Screen</option>
-          </select>
+            options={[
+              { value: 'all', label: 'All types' },
+              { value: 'Motion', label: 'Motion' },
+              { value: 'Screen', label: 'Screen' },
+            ]}
+            onValueChange={(val) => setFilterType(val as 'all' | 'Motion' | 'Screen')}
+            className="w-28 border-border"
+          />
 
-          <select
-            aria-label="Filter by owner"
+          <Select
+            ariaLabel="Filter by owner"
             value={filterOwner}
-            onChange={(e) => setFilterOwner(e.target.value as 'all' | 'me')}
-            className="h-7 rounded-sm border border-border bg-secondary px-2 text-xs text-foreground outline-none"
-          >
-            <option value="all">All owners</option>
-            <option value="me">Owned by me</option>
-          </select>
+            options={[
+              { value: 'all', label: 'All owners' },
+              { value: 'me', label: 'Owned by me' },
+            ]}
+            onValueChange={(val) => setFilterOwner(val as 'all' | 'me')}
+            className="w-32 border-border"
+          />
 
           <Button
             size="sm"
@@ -119,16 +122,18 @@ export function ProjectGrid({
             ★ Starred
           </Button>
 
-          <select
-            aria-label="Sort projects"
+          <Select
+            ariaLabel="Sort projects"
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as ProjectSortBy)}
-            className="h-7 rounded-sm border border-border bg-secondary px-2 text-xs text-foreground outline-none"
-          >
-            <option value="last-edited">Last edited</option>
-            <option value="newest">Newest</option>
-            <option value="name">Name</option>
-          </select>
+            options={[
+              { value: 'last-edited', label: 'Last edited' },
+              { value: 'newest', label: 'Newest' },
+              { value: 'name', label: 'Name' },
+            ]}
+            onValueChange={(val) => setSortBy(val as ProjectSortBy)}
+            align="end"
+            className="w-32 border-border"
+          />
 
           <div className="flex items-center rounded-sm border border-border bg-secondary/60 p-0.5">
             <Button

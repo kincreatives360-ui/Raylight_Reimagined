@@ -1,5 +1,6 @@
 import { useRef, useState, type PointerEvent } from 'react';
 import { Button } from '@/components/ui/Button';
+import { Select } from '@/components/ui/Select';
 import type { CurveChannelPoints, HueCurveMode } from '@/stores/video-grade-store';
 
 export interface ToneCurvesControlProps {
@@ -112,18 +113,13 @@ export function ToneCurvesControl({
 
       {channel === 'colors' ? (
         <div className="space-y-1.5">
-          <select
-            aria-label="Color curve mode"
+          <Select
+            ariaLabel="Color curve mode"
             value={hueCurveMode}
-            onChange={(e) => onChangeHueCurve(e.target.value as HueCurveMode, hueCurvePoints)}
-            className="h-6 w-full rounded-sm bg-secondary px-1.5 text-[11px] text-foreground outline-none"
-          >
-            {HUE_CURVE_MODES.map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </select>
+            options={HUE_CURVE_MODES}
+            onValueChange={(val) => onChangeHueCurve(val as HueCurveMode, hueCurvePoints)}
+            className="h-6 text-[11px]"
+          />
           <div className="relative">
             <svg
               ref={svgRef}

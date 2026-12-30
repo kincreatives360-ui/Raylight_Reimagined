@@ -61,8 +61,11 @@ export const POST_EFFECT_SCHEMAS: Record<PostEffectId, PostEffectSchema> = {
     params: [
       { kind: 'select', key: 'focusOn', label: 'Focus on', options: ['A point', 'Selected layer'], defaultValue: 'A point' },
       { kind: 'scrub', key: 'aperture', label: 'Aperture', unit: 'f/', defaultValue: 0.7, min: 0.1, max: 16, step: 0.1, animatable: true },
-      { kind: 'select', key: 'bokeh', label: 'Bokeh', options: ['Spherical', 'Hexagonal', 'Anamorphic'], defaultValue: 'Spherical' },
+      { kind: 'select', key: 'bokeh', label: 'Bokeh', options: ['Spherical', 'Anamorphic', 'Vintage', 'Portrait'], defaultValue: 'Spherical' },
       { kind: 'scrub', key: 'depth', label: 'Depth', defaultValue: 1.81, min: 0, max: 10, step: 0.05, animatable: true },
+      { kind: 'scrub', key: 'positionX', label: 'Focus X', unit: '%', defaultValue: 0, min: -100, max: 100, step: 1, animatable: true },
+      { kind: 'scrub', key: 'positionY', label: 'Focus Y', unit: '%', defaultValue: 0, min: -100, max: 100, step: 1, animatable: true },
+      { kind: 'scrub', key: 'highlightsBoost', label: 'Highlights', unit: '%', defaultValue: 0, min: 0, max: 100, step: 1 },
     ],
   },
   Bloom: {
@@ -85,6 +88,7 @@ export const POST_EFFECT_SCHEMAS: Record<PostEffectId, PostEffectSchema> = {
       { kind: 'select', key: 'mode', label: 'Mode', options: ['Lens', 'Split'], defaultValue: 'Lens' },
       { kind: 'scrub', key: 'amount', label: 'Amount', defaultValue: 13.5, min: 0, max: 100, step: 0.5, animatable: true },
       { kind: 'scrub', key: 'softness', label: 'Softness', unit: '%', defaultValue: 0, min: 0, max: 100, animatable: true },
+      { kind: 'scrub', key: 'angle', label: 'Angle', unit: '°', defaultValue: 0, min: -180, max: 180, animatable: true },
     ],
   },
   'Edge fade': {
@@ -93,6 +97,8 @@ export const POST_EFFECT_SCHEMAS: Record<PostEffectId, PostEffectSchema> = {
       { kind: 'color', key: 'color', label: 'Color', defaultValue: '000102' },
       { kind: 'scrub', key: 'insetTop', label: 'Top', unit: '%', defaultValue: 0, min: 0, max: 100 },
       { kind: 'scrub', key: 'insetBottom', label: 'Bottom', unit: '%', defaultValue: 78, min: 0, max: 100 },
+      { kind: 'scrub', key: 'insetLeft', label: 'Left', unit: '%', defaultValue: 0, min: 0, max: 100 },
+      { kind: 'scrub', key: 'insetRight', label: 'Right', unit: '%', defaultValue: 0, min: 0, max: 100 },
     ],
   },
   'Motion blur': {
@@ -108,20 +114,30 @@ export const POST_EFFECT_SCHEMAS: Record<PostEffectId, PostEffectSchema> = {
       { kind: 'scrub', key: 'threshold', label: 'Threshold', unit: '%', defaultValue: 60, min: 0, max: 100, animatable: true },
       { kind: 'scrub', key: 'radius', label: 'Radius', unit: 'px', defaultValue: 40, min: 0, max: 200, animatable: true },
       { kind: 'scrub', key: 'intensity', label: 'Intensity', unit: '×', defaultValue: 1, min: 0, max: 5, step: 0.1, animatable: true },
+      { kind: 'color', key: 'color', label: 'Color', defaultValue: 'FFFFFF' },
+      { kind: 'select', key: 'blend', label: 'Blend', options: ['Screen', 'Add'], defaultValue: 'Screen' },
     ],
   },
   Blur: {
     id: 'Blur',
     params: [
       { kind: 'scrub', key: 'radius', label: 'Radius', unit: 'px', defaultValue: 12, min: 0, max: 200, animatable: true },
+      { kind: 'select', key: 'edges', label: 'Edges', options: ['Keep edge pixels', 'Fade out'], defaultValue: 'Keep edge pixels' },
     ],
   },
   'Film grain': {
     id: 'Film grain',
     params: [
-      { kind: 'select', key: 'stock', label: 'Stock', options: ['Tungsten 500', 'Daylight 250', 'Fine 100'], defaultValue: 'Tungsten 500' },
+      {
+        kind: 'select',
+        key: 'stock',
+        label: 'Stock',
+        options: ['Fine daylight', 'Daylight', 'Tungsten 500', 'Night 800', 'Soft 100', '16mm', 'Super 8'],
+        defaultValue: 'Tungsten 500',
+      },
       { kind: 'scrub', key: 'amount', label: 'Amount', unit: '%', defaultValue: 35, min: 0, max: 100, animatable: true },
       { kind: 'scrub', key: 'size', label: 'Size', defaultValue: 1.75, min: 0.5, max: 5, step: 0.05 },
+      { kind: 'switch', key: 'monochrome', label: 'Monochrome', defaultValue: false },
     ],
   },
   'Lens distortion': {
@@ -182,6 +198,8 @@ export const POST_EFFECT_SCHEMAS: Record<PostEffectId, PostEffectSchema> = {
     params: [
       { kind: 'scrub', key: 'amount', label: 'Amount', unit: 'px', defaultValue: 40, min: 0, max: 200, animatable: true },
       { kind: 'scrub', key: 'direction', label: 'Direction', unit: '°', defaultValue: 0, min: -180, max: 180, animatable: true },
+      { kind: 'select', key: 'mode', label: 'Mode', options: ['Brightness', 'Red and green'], defaultValue: 'Brightness' },
+      { kind: 'select', key: 'edges', label: 'Edges', options: ['Mirror', 'Stretch edge', 'Repeat', 'Transparent'], defaultValue: 'Mirror' },
     ],
   },
   Glass: {
@@ -190,6 +208,10 @@ export const POST_EFFECT_SCHEMAS: Record<PostEffectId, PostEffectSchema> = {
       { kind: 'scrub', key: 'bend', label: 'Bend', unit: 'px', defaultValue: 30, min: 0, max: 150, animatable: true },
       { kind: 'scrub', key: 'softness', label: 'Softness', unit: 'px', defaultValue: 6, min: 0, max: 50, animatable: true },
       { kind: 'scrub', key: 'shine', label: 'Shine', unit: '×', defaultValue: 0.35, min: 0, max: 2, step: 0.05, animatable: true },
+      { kind: 'scrub', key: 'lightDirection', label: 'Light angle', unit: '°', defaultValue: 135, min: -180, max: 180, animatable: true },
+      { kind: 'scrub', key: 'rainbow', label: 'Rainbow', unit: '%', defaultValue: 0, min: 0, max: 100, animatable: true },
+      { kind: 'color', key: 'lightColor', label: 'Light color', defaultValue: 'FFFFFF' },
+      { kind: 'select', key: 'edges', label: 'Edges', options: ['Mirror', 'Stretch edge', 'Repeat', 'Transparent'], defaultValue: 'Mirror' },
     ],
   },
   Transform: {
@@ -206,6 +228,7 @@ export const POST_EFFECT_SCHEMAS: Record<PostEffectId, PostEffectSchema> = {
     params: [
       { kind: 'scrub', key: 'length', label: 'Length', unit: 'px', defaultValue: 24, min: 0, max: 200, animatable: true },
       { kind: 'scrub', key: 'direction', label: 'Direction', unit: '°', defaultValue: 0, min: -180, max: 180, animatable: true },
+      { kind: 'select', key: 'edges', label: 'Edges', options: ['Mirror', 'Stretch edge', 'Repeat', 'Transparent'], defaultValue: 'Mirror' },
     ],
   },
   Levels: {
@@ -214,6 +237,9 @@ export const POST_EFFECT_SCHEMAS: Record<PostEffectId, PostEffectSchema> = {
       { kind: 'scrub', key: 'black', label: 'Black point', unit: '%', defaultValue: 0, min: 0, max: 100, animatable: true },
       { kind: 'scrub', key: 'white', label: 'White point', unit: '%', defaultValue: 100, min: 0, max: 100, animatable: true },
       { kind: 'scrub', key: 'midtones', label: 'Midtones', unit: '×', defaultValue: 1, min: 0.1, max: 4, step: 0.05, animatable: true },
+      { kind: 'scrub', key: 'outputBlack', label: 'Output black', unit: '%', defaultValue: 0, min: 0, max: 100, animatable: true },
+      { kind: 'scrub', key: 'outputWhite', label: 'Output white', unit: '%', defaultValue: 100, min: 0, max: 100, animatable: true },
+      { kind: 'select', key: 'channel', label: 'Channel', options: ['Color', 'Red', 'Green', 'Blue'], defaultValue: 'Color' },
     ],
   },
   Tint: {
@@ -262,9 +288,10 @@ export const POST_EFFECT_SCHEMAS: Record<PostEffectId, PostEffectSchema> = {
   Channels: {
     id: 'Channels',
     params: [
-      { kind: 'select', key: 'red', label: 'Red', options: ['Red', 'Green', 'Blue', 'Alpha', 'Zero', 'One'], defaultValue: 'Red' },
-      { kind: 'select', key: 'green', label: 'Green', options: ['Red', 'Green', 'Blue', 'Alpha', 'Zero', 'One'], defaultValue: 'Green' },
-      { kind: 'select', key: 'blue', label: 'Blue', options: ['Red', 'Green', 'Blue', 'Alpha', 'Zero', 'One'], defaultValue: 'Blue' },
+      { kind: 'select', key: 'red', label: 'Red', options: ['Red', 'Green', 'Blue', 'Alpha', 'Brightness', 'Full', 'Off'], defaultValue: 'Red' },
+      { kind: 'select', key: 'green', label: 'Green', options: ['Red', 'Green', 'Blue', 'Alpha', 'Brightness', 'Full', 'Off'], defaultValue: 'Green' },
+      { kind: 'select', key: 'blue', label: 'Blue', options: ['Red', 'Green', 'Blue', 'Alpha', 'Brightness', 'Full', 'Off'], defaultValue: 'Blue' },
+      { kind: 'select', key: 'alpha', label: 'Alpha', options: ['Red', 'Green', 'Blue', 'Alpha', 'Brightness', 'Full', 'Off'], defaultValue: 'Alpha' },
     ],
   },
   'RGB split': {
@@ -272,6 +299,8 @@ export const POST_EFFECT_SCHEMAS: Record<PostEffectId, PostEffectSchema> = {
     params: [
       { kind: 'scrub', key: 'distance', label: 'Distance', unit: 'px', defaultValue: 6, min: 0, max: 80, animatable: true },
       { kind: 'scrub', key: 'direction', label: 'Direction', unit: '°', defaultValue: 0, min: -180, max: 180, animatable: true },
+      { kind: 'select', key: 'mode', label: 'Mode', options: ['Straight', 'From center'], defaultValue: 'Straight' },
+      { kind: 'select', key: 'edges', label: 'Edges', options: ['Mirror', 'Stretch edge', 'Repeat', 'Transparent'], defaultValue: 'Mirror' },
     ],
   },
   'Gradient wipe': {
@@ -280,6 +309,7 @@ export const POST_EFFECT_SCHEMAS: Record<PostEffectId, PostEffectSchema> = {
       { kind: 'scrub', key: 'completion', label: 'Completion', unit: '%', defaultValue: 0, min: 0, max: 100, animatable: true },
       { kind: 'scrub', key: 'softness', label: 'Softness', unit: '%', defaultValue: 10, min: 0, max: 100, animatable: true },
       { kind: 'switch', key: 'brightFirst', label: 'Bright first', defaultValue: false },
+      { kind: 'select', key: 'order', label: 'Order', options: ['Gradient', 'Noise'], defaultValue: 'Gradient' },
     ],
   },
 };

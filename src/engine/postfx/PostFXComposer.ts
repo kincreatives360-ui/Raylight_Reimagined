@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { MultiPassBlurEngine } from '@/engine/postfx/blur-engine';
 import { sortPostEffectsCanonical } from '@/engine/postfx/canonical-order';
 import { POST_EFFECT_SCHEMAS } from '@/engine/postfx/effect-schemas';
+import { buildGradientLutBytes, parseGradientStops } from '@/engine/postfx/gradient-map';
 import type { ParsedCubeLut } from '@/engine/postfx/lut-parser';
 import { POST_EFFECT_SHADERS } from '@/engine/postfx/shaders';
 import {
@@ -10,7 +12,17 @@ import {
 } from '@/engine/postfx/shaders/grading/primary-grade.glsl';
 import { FULLSCREEN_QUAD_VERTEX_SHADER } from '@/engine/shaders/backgrounds/types';
 import type { LayerNode, PostEffectNode } from '@/model/project-document';
-import type { ColorGradeState } from '@/stores/video-grade-store';
+import { LOOK_PRESETS, type ColorGradeState, type GradeLookId } from '@/stores/video-grade-store';
+
+export interface DofRenderContext {
+  cameraNear: number;
+  cameraFar: number;
+  focusDistPx: number;
+  lensMm: number;
+  sceneSizeCm: number;
+  highlightsAbove: number;
+  showGuide: boolean;
+}
 
 export interface EffectMaskRegion {
   mode: 1 | 2 | 3; // 1=Layer rect, 2=Center radial, 3=Edges radial
@@ -150,11 +162,14 @@ export class PostFXComposer {
   private rtA: THREE.WebGLRenderTarget | null = null;
   private rtB: THREE.WebGLRenderTarget | null = null;
   private rtMaskTemp: THREE.WebGLRenderTarget | null = null;
+  private readonly blurEngine = new MultiPassBlurEngine();
   private materials = new Map<string, THREE.ShaderMaterial>();
   private maskBlendMaterial: THREE.ShaderMaterial | null = null;
 
   private gradeMaterial: THREE.ShaderMaterial | null = null;
   private curvesTexture: THREE.DataTexture | null = null;
+  private gradientLutTexture: THREE.DataTexture | null = null;
+  private lastGradientKey = '';
   private identityLut3D: THREE.Data3DTexture | null = null;
   private activeLutRef: ParsedCubeLut | null = null;
   private activeLut3D: THREE.Data3DTexture | null = null;
@@ -175,10 +190,39 @@ export class PostFXComposer {
       type: THREE.HalfFloatType,
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
+      wrapS: THREE.ClampToEdgeWrapping,
+      wrapT: THREE.ClampToEdgeWrapping,
     };
-    this.rtA = new THREE.WebGLRenderTarget(w, h, opts);
+    this.rtA = new THREE.WebGLRenderTarget(w, h, {
+      ...opts,
+      depthBuffer: true,
+      depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType),
+    });
     this.rtB = new THREE.WebGLRenderTarget(w, h, opts);
     this.rtMaskTemp = new THREE.WebGLRenderTarget(w, h, opts);
+  }
+
+  private getGradientLutTexture(stopsJson: unknown, preset: string): THREE.DataTexture {
+    const cacheKey = `${preset}::${typeof stopsJson === 'string' ? stopsJson : ''}`;
+    if (!this.gradientLutTexture) {
+      const init = buildGradientLutBytes(parseGradientStops(stopsJson, preset));
+      const tex = new THREE.DataTexture(init, 256, 1, THREE.RGBAFormat);
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.needsUpdate = true;
+      this.gradientLutTexture = tex;
+      this.lastGradientKey = cacheKey;
+      return tex;
+    }
+    if (this.lastGradientKey !== cacheKey) {
+      const bytes = buildGradientLutBytes(parseGradientStops(stopsJson, preset));
+      (this.gradientLutTexture.image.data as Uint8Array).set(bytes);
+      this.gradientLutTexture.needsUpdate = true;
+      this.lastGradientKey = cacheKey;
+    }
+    return this.gradientLutTexture;
   }
 
   private getMaterial(key: string, fragmentShader: string): THREE.ShaderMaterial {
@@ -191,6 +235,8 @@ export class PostFXComposer {
       depthWrite: false,
       uniforms: {
         tDiffuse: { value: null },
+        tDepth: { value: null },
+        tGradientLut: { value: null },
         uResolution: { value: new THREE.Vector2(1, 1) },
         uTime: { value: 0 },
         uMix: { value: 1 },
@@ -198,8 +244,22 @@ export class PostFXComposer {
         uP1: { value: 0 },
         uP2: { value: 0 },
         uP3: { value: 0 },
+        uP4: { value: 0 },
+        uP5: { value: 0 },
+        uMode0: { value: 0 },
+        uMode1: { value: 0 },
+        uMode2: { value: 0 },
+        uMode3: { value: 0 },
+        uFlag0: { value: 0 },
         uColor0: { value: new THREE.Color(0x000102) },
         uColor1: { value: new THREE.Color(0x7cc4ff) },
+        uCameraNear: { value: 10 },
+        uCameraFar: { value: 12000 },
+        uFocusDistPx: { value: 1800 },
+        uLensMm: { value: 39 },
+        uSceneSizeCm: { value: 423.04 },
+        uHighlightsAbove: { value: 70 },
+        uShowDofGuide: { value: 0 },
       },
     });
     this.materials.set(key, mat);
@@ -292,6 +352,7 @@ export class PostFXComposer {
     height: number,
     grade: ColorGradeState | null = null,
     shotLayers: LayerNode[] = [],
+    dofContext?: DofRenderContext | null,
   ): void {
     const dpr = renderer.getPixelRatio();
     const bufW = Math.max(1, Math.round(width * dpr));
@@ -318,38 +379,131 @@ export class PostFXComposer {
     }
 
     active.forEach((fx, idx) => {
-      const frag = POST_EFFECT_SHADERS[fx.effectId] ?? PASSTHROUGH_FRAG;
-      const mat = this.getMaterial(fx.effectId, frag);
-      const schema = POST_EFFECT_SCHEMAS[fx.effectId];
-      const numericCtrls = schema.params.filter((p) => p.kind === 'scrub');
-      const colorCtrls = schema.params.filter((p) => p.kind === 'color');
-
-      mat.uniforms.tDiffuse.value = readRt.texture;
-      mat.uniforms.uResolution.value.set(bufW, bufH);
-      mat.uniforms.uTime.value = timeSec;
-      mat.uniforms.uMix.value = (fx.mix / 100) * masterScale;
-      mat.uniforms.uP0.value = Number(fx.params[numericCtrls[0]?.key] ?? (numericCtrls[0]?.kind === 'scrub' ? numericCtrls[0].defaultValue : 0));
-      mat.uniforms.uP1.value = Number(fx.params[numericCtrls[1]?.key] ?? (numericCtrls[1]?.kind === 'scrub' ? numericCtrls[1].defaultValue : 0));
-      mat.uniforms.uP2.value = Number(fx.params[numericCtrls[2]?.key] ?? (numericCtrls[2]?.kind === 'scrub' ? numericCtrls[2].defaultValue : 0));
-      mat.uniforms.uP3.value = Number(fx.params[numericCtrls[3]?.key] ?? (numericCtrls[3]?.kind === 'scrub' ? numericCtrls[3].defaultValue : 0));
-      if (colorCtrls[0]?.kind === 'color') {
-        const hex = String(fx.params[colorCtrls[0].key] ?? colorCtrls[0].defaultValue).replace(/^#/, '');
-        mat.uniforms.uColor0.value.set(`#${hex}`);
-      }
-      if (colorCtrls[1]?.kind === 'color') {
-        const hex = String(fx.params[colorCtrls[1].key] ?? colorCtrls[1].defaultValue).replace(/^#/, '');
-        mat.uniforms.uColor1.value.set(`#${hex}`);
-      }
-
-      this.quadMesh.material = mat;
       const isLast = !hasGrade && idx === active.length - 1;
       const maskRegion = resolveEffectMaskRegion(fx.maskSource, shotLayers, width, height);
+      const effectMix = (fx.mix / 100) * masterScale;
+      const effectTarget = maskRegion && this.rtMaskTemp ? this.rtMaskTemp : isLast ? null : writeRt;
+
+      // Multi-pass GPU blur/pyramid routing for Blur, Bloom, and Glow (silky smooth, zero box artifacts)
+      if (fx.effectId === 'Blur') {
+        const radiusPx = Number(fx.params.radius ?? 12);
+        const edgeMode = fx.params.edges === 'Fade out' ? 1 : 0;
+        this.blurEngine.renderGaussianBlur(
+          renderer,
+          readRt.texture,
+          effectTarget,
+          bufW,
+          bufH,
+          radiusPx * dpr,
+          edgeMode,
+          effectMix,
+        );
+      } else if (fx.effectId === 'Bloom') {
+        const isDeep = fx.params.style === 'Deep';
+        this.blurEngine.renderBloomOrGlow(renderer, readRt.texture, effectTarget, bufW, bufH, {
+          thresholdPct: Number(fx.params.threshold ?? 85),
+          intensity: Number(fx.params.intensity ?? 1),
+          spread: isDeep ? 1.55 : 1.0,
+          deepOctaves: isDeep,
+          tint: new THREE.Color(1, 1, 1),
+          blendMode: 'add',
+          mixAmount: effectMix,
+        });
+      } else if (fx.effectId === 'Glow') {
+        const radiusPx = Number(fx.params.radius ?? 40);
+        const hex = String(fx.params.color ?? 'FFFFFF').replace(/^#/, '');
+        const blendMode = fx.params.blend === 'Add' ? 'add' : 'screen';
+        this.blurEngine.renderBloomOrGlow(renderer, readRt.texture, effectTarget, bufW, bufH, {
+          thresholdPct: Number(fx.params.threshold ?? 60),
+          intensity: Number(fx.params.intensity ?? 1),
+          spread: Math.min(2.2, Math.max(0.55, radiusPx / 32)),
+          deepOctaves: radiusPx > 45,
+          tint: new THREE.Color(`#${hex}`),
+          blendMode,
+          mixAmount: effectMix,
+        });
+      } else {
+        const frag = POST_EFFECT_SHADERS[fx.effectId] ?? PASSTHROUGH_FRAG;
+        const mat = this.getMaterial(fx.effectId, frag);
+        const schema = POST_EFFECT_SCHEMAS[fx.effectId];
+        const numericCtrls = schema.params.filter((p) => p.kind === 'scrub');
+        const selectCtrls = schema.params.filter((p) => p.kind === 'select');
+        const switchCtrls = schema.params.filter((p) => p.kind === 'switch');
+        const colorCtrls = schema.params.filter((p) => p.kind === 'color');
+
+        const readNum = (i: number) => {
+          const ctrl = numericCtrls[i];
+          if (!ctrl || ctrl.kind !== 'scrub') return 0;
+          return Number(fx.params[ctrl.key] ?? ctrl.defaultValue);
+        };
+        const readMode = (i: number) => {
+          const ctrl = selectCtrls[i];
+          if (!ctrl || ctrl.kind !== 'select') return 0;
+          const val = String(fx.params[ctrl.key] ?? ctrl.defaultValue);
+          const found = ctrl.options.indexOf(val);
+          return found >= 0 ? found : 0;
+        };
+
+        mat.uniforms.tDiffuse.value = readRt.texture;
+        mat.uniforms.uResolution.value.set(bufW, bufH);
+        mat.uniforms.uTime.value = timeSec;
+        mat.uniforms.uMix.value = effectMix;
+        mat.uniforms.uP0.value = readNum(0);
+        mat.uniforms.uP1.value = readNum(1);
+        mat.uniforms.uP2.value = readNum(2);
+        mat.uniforms.uP3.value = readNum(3);
+        mat.uniforms.uP4.value = readNum(4);
+        mat.uniforms.uP5.value = readNum(5);
+        mat.uniforms.uMode0.value = readMode(0);
+        mat.uniforms.uMode1.value = readMode(1);
+        mat.uniforms.uMode2.value = readMode(2);
+        mat.uniforms.uMode3.value = readMode(3);
+        mat.uniforms.uFlag0.value =
+          switchCtrls[0]?.kind === 'switch'
+            ? Boolean(fx.params[switchCtrls[0].key] ?? switchCtrls[0].defaultValue)
+              ? 1
+              : 0
+            : 0;
+
+        if (fx.effectId === 'Depth of field') {
+          mat.uniforms.tDepth.value = this.rtA?.depthTexture ?? null;
+          mat.uniforms.uCameraNear.value = dofContext?.cameraNear ?? 10;
+          mat.uniforms.uCameraFar.value = dofContext?.cameraFar ?? 12000;
+          mat.uniforms.uFocusDistPx.value = dofContext?.focusDistPx ?? 1800;
+          mat.uniforms.uLensMm.value = dofContext?.lensMm ?? 39;
+          mat.uniforms.uSceneSizeCm.value = dofContext?.sceneSizeCm ?? Number(fx.params.sceneSizeCm ?? 423.04);
+          mat.uniforms.uHighlightsAbove.value = dofContext?.highlightsAbove ?? Number(fx.params.highlightsAbove ?? 70);
+          mat.uniforms.uShowDofGuide.value = dofContext?.showGuide ? 1 : 0;
+        } else if (fx.effectId === 'Gradient map') {
+          mat.uniforms.tGradientLut.value = this.getGradientLutTexture(
+            fx.params.stopsJson,
+            String(fx.params.preset ?? 'Sunwash'),
+          );
+        } else if (fx.effectId === 'Color grade') {
+          const lookId = String(fx.params.look ?? 'None') as GradeLookId;
+          const preset = LOOK_PRESETS[lookId];
+          mat.uniforms.uP0.value = readNum(0) + (preset?.exposure ?? 0);
+          mat.uniforms.uP2.value = (preset?.contrast ?? 100) / 100;
+          mat.uniforms.uP3.value = (preset?.temp ?? 0) / 100;
+          mat.uniforms.uP4.value = (preset?.tint ?? 0) / 100;
+          mat.uniforms.uP5.value = (preset?.saturation ?? 100) / 100;
+        }
+
+        if (colorCtrls[0]?.kind === 'color') {
+          const hex = String(fx.params[colorCtrls[0].key] ?? colorCtrls[0].defaultValue).replace(/^#/, '');
+          mat.uniforms.uColor0.value.set(`#${hex}`);
+        }
+        if (colorCtrls[1]?.kind === 'color') {
+          const hex = String(fx.params[colorCtrls[1].key] ?? colorCtrls[1].defaultValue).replace(/^#/, '');
+          mat.uniforms.uColor1.value.set(`#${hex}`);
+        }
+
+        this.quadMesh.material = mat;
+        renderer.setRenderTarget(effectTarget);
+        renderer.render(this.quadScene, this.quadCamera);
+      }
 
       if (maskRegion && this.rtMaskTemp) {
-        // Render full effect to temp target, then alpha-blend over pre-effect readRt using mask
-        renderer.setRenderTarget(this.rtMaskTemp);
-        renderer.render(this.quadScene, this.quadCamera);
-
         const blend = this.getMaskBlendMaterial();
         blend.uniforms.tOriginal.value = readRt.texture;
         blend.uniforms.tEffect.value = this.rtMaskTemp.texture;
@@ -359,9 +513,6 @@ export class PostFXComposer {
         blend.uniforms.uInvert.value = maskRegion.invert ? 1 : 0;
 
         this.quadMesh.material = blend;
-        renderer.setRenderTarget(isLast ? null : writeRt);
-        renderer.render(this.quadScene, this.quadCamera);
-      } else {
         renderer.setRenderTarget(isLast ? null : writeRt);
         renderer.render(this.quadScene, this.quadCamera);
       }
@@ -446,12 +597,14 @@ export class PostFXComposer {
     this.rtA?.dispose();
     this.rtB?.dispose();
     this.rtMaskTemp?.dispose();
+    this.blurEngine.dispose();
     this.quadGeom.dispose();
     for (const m of this.materials.values()) m.dispose();
     this.materials.clear();
     this.maskBlendMaterial?.dispose();
     this.gradeMaterial?.dispose();
     this.curvesTexture?.dispose();
+    this.gradientLutTexture?.dispose();
     this.identityLut3D?.dispose();
     this.activeLut3D?.dispose();
   }

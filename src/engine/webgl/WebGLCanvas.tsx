@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { toast } from 'sonner';
 import * as THREE from 'three';
 import { SelectionOverlay } from '@/components/canvas/SelectionOverlay';
-import { PostFXComposer } from '@/engine/postfx/PostFXComposer';
+import { PostFXComposer, type DofRenderContext } from '@/engine/postfx/PostFXComposer';
+import { createDofReticleGuide, resolveDofFocusPoint } from '@/engine/postfx/dof-math';
 import { BackgroundHost } from '@/engine/shaders/backgrounds/BackgroundHost';
 import {
   configureCompCamera,
@@ -210,17 +211,26 @@ export function WebGLCanvas({ comp, className, interactive = true, gradeOverride
       const rect = host.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
 
-      ensureScene(c, timeSec);
+      const activeShot = findActiveShot(c, timeSec);
+      const fxLayer = activeShot?.layers.find((l) => l.type === 'effects' && l.visible);
+      const activeEffects = fxLayer?.adjustmentEffects?.filter((e) => e.visible && e.mix > 0) ?? [];
+
+      // Stop motion effect quantizes scene/camera evaluation time to stepped frame rates
+      let evalTimeSec = timeSec;
+      const stopMotionFx = activeEffects.find((e) => e.effectId === 'Stop motion');
+      if (stopMotionFx && (fxLayer?.adjustmentStrength ?? 100) > 0) {
+        const rateStr = String(stopMotionFx.params.rate ?? 'On 3s (10 fps)');
+        const targetFps = rateStr.includes('15') ? 15 : rateStr.includes('7.5') ? 7.5 : 10;
+        evalTimeSec = Math.floor(timeSec * targetFps) / targetFps;
+      }
+
+      ensureScene(c, evalTimeSec);
       const scene = sceneRef.current;
       if (!scene) return;
 
-      const activeShot = findActiveShot(c, timeSec);
-      const localTimeSec = activeShot ? Math.max(0, timeSec - activeShot.startTime) : 0;
+      const localTimeSec = activeShot ? Math.max(0, evalTimeSec - activeShot.startTime) : 0;
       const evaluatedCam = evaluateCameraAtTime(activeShot?.camera, localTimeSec);
       configureCompCamera(camera, c.width, c.height, c.lensMm, orbitRef.current, evaluatedCam);
-
-      const fxLayer = activeShot?.layers.find((l) => l.type === 'effects' && l.visible);
-      const activeEffects = fxLayer?.adjustmentEffects?.filter((e) => e.visible && e.mix > 0) ?? [];
 
       let resolvedGrade: ColorGradeState | null = null;
       if (gradeOverrideRef.current !== undefined) {
@@ -239,6 +249,29 @@ export function WebGLCanvas({ comp, className, interactive = true, gradeOverride
         (activeEffects.length > 0 && (fxLayer?.adjustmentStrength ?? 100) > 0) ||
         resolvedGrade !== null;
 
+      // Resolve Depth-Aware & Object-Aware Depth of Field context + 3D red reticle visualizer
+      const dofFx = activeEffects.find((e) => e.effectId === 'Depth of field') ?? null;
+      const editingDofId = useEditorUIStore.getState().editingDofEffectId;
+      let dofContext: DofRenderContext | null = null;
+      let tempDofGuide: THREE.Group | null = null;
+      if (dofFx) {
+        const resolved = resolveDofFocusPoint(dofFx, c, activeShot, camera, localTimeSec);
+        const showGuide = Boolean(interactive && editingDofId && editingDofId === dofFx.id);
+        dofContext = {
+          cameraNear: camera.near,
+          cameraFar: camera.far,
+          focusDistPx: resolved.focusDistPx,
+          lensMm: c.lensMm,
+          sceneSizeCm: resolved.sceneSizeCm,
+          highlightsAbove: Number(dofFx.params.highlightsAbove ?? 70),
+          showGuide,
+        };
+        if (showGuide) {
+          tempDofGuide = createDofReticleGuide(resolved.worldPos, resolved.sceneSizeCm, c.height);
+          scene.add(tempDofGuide);
+        }
+      }
+
       if (needsPostFX) {
         const inputTarget = postFX.getInputTarget(rect.width, rect.height, renderer.getPixelRatio());
         renderer.setRenderTarget(inputTarget);
@@ -254,12 +287,25 @@ export function WebGLCanvas({ comp, className, interactive = true, gradeOverride
           rect.height,
           resolvedGrade,
           activeShot?.layers ?? [],
+          dofContext,
         );
       } else {
         renderer.setRenderTarget(null);
         bgHost.render(renderer, c.background, timeSec, rect.width, rect.height);
         renderer.autoClear = false;
         renderer.render(scene, camera);
+      }
+
+      if (tempDofGuide) {
+        scene.remove(tempDofGuide);
+        tempDofGuide.traverse((obj) => {
+          const m = obj as THREE.Mesh;
+          if (m.geometry) m.geometry.dispose();
+          if (m.material) {
+            const mats = Array.isArray(m.material) ? m.material : [m.material];
+            for (const mat of mats) mat.dispose();
+          }
+        });
       }
     };
 

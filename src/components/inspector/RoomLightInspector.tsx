@@ -8,6 +8,7 @@ import {
 } from '@/components/ui/DropdownMenu';
 import { Icon } from '@/components/ui/Icon';
 import { NumberField } from '@/components/ui/NumberField';
+import { Select } from '@/components/ui/Select';
 import { ALL_ROOM_ENVIRONMENTS } from '@/engine/lighting/RoomEnvironment';
 import { createDefaultLight } from '@/model/factories';
 import type { LightActor, LightType, RoomEnvironmentId, ShotNode } from '@/model/project-document';
@@ -210,22 +211,17 @@ export function RoomLightInspector({ compId, shot, mode, light }: RoomLightInspe
 
         <div className="space-y-1">
           <label className="text-[11px] text-muted-foreground">Environment</label>
-          <select
-            aria-label="Room environment"
+          <Select
+            ariaLabel="Room environment"
             value={shot.room.environment}
-            onChange={(e) =>
+            options={ALL_ROOM_ENVIRONMENTS}
+            onValueChange={(val) =>
               updateShot('Room environment', (s) => {
-                s.room.environment = e.target.value as RoomEnvironmentId;
+                s.room.environment = val as RoomEnvironmentId;
               })
             }
-            className="h-6 w-full rounded-sm bg-secondary px-1.5 text-xs text-foreground outline-none"
-          >
-            {ALL_ROOM_ENVIRONMENTS.map((env) => (
-              <option key={env} value={env}>
-                {env}
-              </option>
-            ))}
-          </select>
+            className="h-6"
+          />
         </div>
 
         {renderLightsSceneList()}
@@ -276,23 +272,18 @@ export function RoomLightInspector({ compId, shot, mode, light }: RoomLightInspe
       {/* Type */}
       <div className="space-y-1">
         <label className="text-[11px] text-muted-foreground">Type</label>
-        <select
-          aria-label="Light type"
+        <Select
+          ariaLabel="Light type"
           value={light.type}
-          onChange={(e) =>
+          options={['Spot', 'Point', 'Area', 'Sun']}
+          onValueChange={(val) =>
             updateLight('Change light type', (l) => {
-              l.type = e.target.value as LightType;
+              l.type = val as LightType;
               l.name = l.type;
             })
           }
-          className="h-6 w-full rounded-sm bg-secondary px-1.5 text-xs text-foreground outline-none"
-        >
-          {(['Spot', 'Point', 'Area', 'Sun'] as const).map((t) => (
-            <option key={t} value={t}>
-              {t}
-            </option>
-          ))}
-        </select>
+          className="h-6"
+        />
       </div>
 
       {/* Position (X, Y) */}

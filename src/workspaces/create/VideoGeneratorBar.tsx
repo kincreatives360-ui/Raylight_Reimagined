@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
+import { Select } from '@/components/ui/Select';
 import {
   ALL_ASPECT_SHAPES,
   VIDEO_LENGTH_OPTIONS,
@@ -92,33 +93,23 @@ export function VideoGeneratorBar({ onGenerated }: VideoGeneratorBarProps) {
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            data-ui="generate.video.shape"
-            aria-label="Video shape"
+          <Select
+            dataUi="generate.video.shape"
+            ariaLabel="Video shape"
             value={shape}
-            onChange={(e) => setShape(e.target.value as AspectShape)}
-            className="h-6 rounded-sm bg-secondary px-2 text-xs text-foreground outline-none"
-          >
-            {ALL_ASPECT_SHAPES.map((s) => (
-              <option key={s} value={s}>
-                Shape: {s}
-              </option>
-            ))}
-          </select>
+            options={ALL_ASPECT_SHAPES.map((s) => ({ value: s, label: `Shape: ${s}` }))}
+            onValueChange={(val) => setShape(val as AspectShape)}
+            className="h-6 w-36"
+          />
 
-          <select
-            data-ui="generate.video.length"
-            aria-label="Video length"
-            value={lengthSec}
-            onChange={(e) => setLengthSec(Number(e.target.value))}
-            className="h-6 rounded-sm bg-secondary px-2 text-xs text-foreground outline-none"
-          >
-            {VIDEO_LENGTH_OPTIONS.map((sec) => (
-              <option key={sec} value={sec}>
-                {sec}s
-              </option>
-            ))}
-          </select>
+          <Select
+            dataUi="generate.video.length"
+            ariaLabel="Video length"
+            value={String(lengthSec)}
+            options={VIDEO_LENGTH_OPTIONS.map((sec) => ({ value: String(sec), label: `${sec}s` }))}
+            onValueChange={(val) => setLengthSec(Number(val))}
+            className="h-6 w-20"
+          />
 
           <Button
             data-ui="generate.video.sound"

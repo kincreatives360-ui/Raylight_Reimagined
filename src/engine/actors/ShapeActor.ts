@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { buildShapeGeometry } from '@/engine/actors/shape-geometry';
+import { applyPerLayerEffects } from '@/engine/shaders/layer-effects/LayerEffectsApplier';
 import { createLiquidGlassMaterial } from '@/engine/shaders/layer-effects/LiquidGlass';
 import { applyBlendMode } from '@/engine/webgl/BlendModes';
 import { createLayerMaskTexture } from '@/engine/webgl/MaskRenderer';
 import { createStrokeMesh } from '@/engine/webgl/StrokeRenderer';
 import type { LayerNode } from '@/model/project-document';
 
-export function createShapeActor(layer: LayerNode, useLitMaterial = true): THREE.Group {
+export function createShapeActor(layer: LayerNode, useLitMaterial = true, timeSec = 0): THREE.Group {
   const group = new THREE.Group();
   group.name = layer.id;
   group.userData.layerId = layer.id;
@@ -84,26 +85,14 @@ export function createShapeActor(layer: LayerNode, useLitMaterial = true): THREE
   mesh.userData.layerId = layer.id;
   group.add(mesh);
 
-  // Soft Drop Shadow plane when `Shadow` per-layer effect is enabled
-  const shadowFx = layer.layerEffects.find((fx) => fx.effectId === 'Shadow' && fx.visible);
-  if (shadowFx) {
-    const sOpacity = Math.min(1, Math.max(0, Number(shadowFx.params.opacity ?? 50) / 100));
-    const shadowMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(`#${String(shadowFx.params.color ?? '000000').replace(/^#/, '')}`),
-      transparent: true,
-      opacity: sOpacity * (layer.opacity / 100) * 0.55,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    const shadowMesh = new THREE.Mesh(geom, shadowMat);
-    shadowMesh.position.set(
-      Number(shadowFx.params.x ?? 0),
-      -Number(shadowFx.params.y ?? 12),
-      -Math.max(4, layer.transform.depth / 2 + 4),
-    );
-    shadowMesh.scale.setScalar(1 + Number(shadowFx.params.spread ?? 0) / 200);
-    group.add(shadowMesh);
-  }
+  // Apply all per-layer effects (soft SDF Shadow, Glow, Bloom, Layer blur, Warp, Fabric, Screen, Filters, Spectrum, Trails)
+  applyPerLayerEffects(group, mesh, layer, {
+    width: layer.transform.width,
+    height: layer.transform.height,
+    fillHex: layer.fill.color,
+    isEllipse: shapeType === 'ellipse',
+    timeSec,
+  });
 
   const strokeMesh = createStrokeMesh(
     layer.transform.width,

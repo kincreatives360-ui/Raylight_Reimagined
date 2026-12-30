@@ -11,6 +11,7 @@ import {
 import { Icon } from '@/components/ui/Icon';
 import { NumberField } from '@/components/ui/NumberField';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover';
+import { Select } from '@/components/ui/Select';
 import { Switch } from '@/components/ui/Switch';
 import { parseCubeLut } from '@/engine/postfx/lut-parser';
 import { createId } from '@/model/factories';
@@ -419,23 +420,24 @@ export function LutAndFinishSection({ grade, onPatch }: LutAndFinishSectionProps
 
         <div className="space-y-1">
           <label className="text-[11px] text-muted-foreground">Tone mapping</label>
-          <select
-            data-ui="footage.grade.tone-mapping"
-            aria-label="Tone mapping"
+          <Select
+            dataUi="footage.grade.tone-mapping"
+            ariaLabel="Tone mapping"
             value={grade.toneMapping}
-            onChange={(e) => onPatch({ toneMapping: e.target.value as ToneMappingId })}
-            className="h-6 w-full rounded-sm bg-secondary px-1.5 text-xs text-foreground outline-none"
-          >
-            <option value="Auto">Auto</option>
-            <option value="Soft highlights (DRT)">Soft highlights (DRT)</option>
-            <option value="Film">Film</option>
-            <option value="LUT">LUT</option>
-            <option value="Off (for checking)">Off (for checking)</option>
-            <option value="ACES">ACES</option>
-            <option value="Filmic">Filmic</option>
-            <option value="AgX">AgX</option>
-            <option value="Linear">Linear</option>
-          </select>
+            options={[
+              'Auto',
+              'Soft highlights (DRT)',
+              'Film',
+              'LUT',
+              'Off (for checking)',
+              'ACES',
+              'Filmic',
+              'AgX',
+              'Linear',
+            ]}
+            onValueChange={(val) => onPatch({ toneMapping: val as ToneMappingId })}
+            className="h-6"
+          />
         </div>
 
         {grade.filmEnabled ? (
@@ -461,29 +463,25 @@ export function LutAndFinishSection({ grade, onPatch }: LutAndFinishSectionProps
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] text-muted-foreground">Stock</span>
-                    <select
+                    <Select
+                      ariaLabel="Film stock"
                       value={grade.filmConfig.stock}
-                      onChange={(e) => patchFilm({ stock: e.target.value as FilmFinishConfig['stock'] })}
-                      className="h-6 w-32 rounded-sm bg-secondary px-1.5 text-[11px] text-foreground outline-none"
-                    >
-                      <option value="Daylight 250">Daylight 250</option>
-                      <option value="Tungsten 500">Tungsten 500</option>
-                      <option value="Fine 50">Fine 50</option>
-                      <option value="Muted">Muted</option>
-                    </select>
+                      options={['Daylight 250', 'Tungsten 500', 'Fine 50', 'Muted']}
+                      onValueChange={(val) => patchFilm({ stock: val as FilmFinishConfig['stock'] })}
+                      align="end"
+                      className="h-6 w-32 text-[11px]"
+                    />
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] text-muted-foreground">Print</span>
-                    <select
+                    <Select
+                      ariaLabel="Film print"
                       value={grade.filmConfig.print}
-                      onChange={(e) => patchFilm({ print: e.target.value as FilmFinishConfig['print'] })}
-                      className="h-6 w-32 rounded-sm bg-secondary px-1.5 text-[11px] text-foreground outline-none"
-                    >
-                      <option value="Standard print">Standard print</option>
-                      <option value="Premier print">Premier print</option>
-                      <option value="Soft print">Soft print</option>
-                      <option value="Negative scan">Negative scan</option>
-                    </select>
+                      options={['Standard print', 'Premier print', 'Soft print', 'Negative scan']}
+                      onValueChange={(val) => patchFilm({ print: val as FilmFinishConfig['print'] })}
+                      align="end"
+                      className="h-6 w-32 text-[11px]"
+                    />
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
                     <NumberField

@@ -2,6 +2,7 @@ import { AnimateTabInspector } from '@/components/inspector/AnimateTabInspector'
 import { CameraMoveInspector } from '@/components/inspector/CameraMoveInspector';
 import { CompInspectorPanel } from '@/components/inspector/CompInspectorPanel';
 import { EffectsLayerInspector } from '@/components/inspector/EffectsLayerInspector';
+import { RoomLightAnimateTab } from '@/components/inspector/RoomLightAnimateTab';
 import { RoomLightInspector } from '@/components/inspector/RoomLightInspector';
 import { AppearanceSection } from '@/components/inspector/sections/AppearanceSection';
 import { DeviceFrameSection } from '@/components/inspector/sections/DeviceFrameSection';
@@ -55,15 +56,21 @@ export function InspectorRouter({
     }
   }
 
-  // 1. Room Inspector
+  // 1. Room Inspector (Design & Animate tabs)
   if (inComp && activeShot && selectedRoom) {
+    if (showKeyframes && inspectorTab === 'animate') {
+      return <RoomLightAnimateTab compId={comp.id} shot={activeShot} mode="room" />;
+    }
     return <RoomLightInspector compId={comp.id} shot={activeShot} mode="room" />;
   }
 
-  // 2. Light / Spot Inspector
+  // 2. Light / Spot Inspector (Design & Animate tabs)
   if (inComp && activeShot && selectedLightId) {
     const light = activeShot.lights.find((l) => l.id === selectedLightId);
     if (light) {
+      if (showKeyframes && inspectorTab === 'animate') {
+        return <RoomLightAnimateTab compId={comp.id} shot={activeShot} mode="light" light={light} />;
+      }
       return <RoomLightInspector compId={comp.id} shot={activeShot} mode="light" light={light} />;
     }
   }
@@ -126,7 +133,12 @@ export function InspectorRouter({
     useEditorUIStore.getState().selectBlock(block.id);
   };
 
-  // 4. Effects Adjustment Layer
+  // 4. Animate Tab (works for ALL layer types including Effects, Group, Shape, Image, Text)
+  if (showKeyframes && inspectorTab === 'animate') {
+    return <AnimateTabInspector layer={foundLayer} onUpdateLayer={updateLayer} />;
+  }
+
+  // 5. Effects Adjustment Layer (Design tab)
   if (foundLayer.type === 'effects') {
     return (
       <EffectsLayerInspector
@@ -135,11 +147,6 @@ export function InspectorRouter({
         onUpdateLayer={updateLayer}
       />
     );
-  }
-
-  // 5. Animate Tab (Animate mode only)
-  if (showKeyframes && inspectorTab === 'animate') {
-    return <AnimateTabInspector layer={foundLayer} onUpdateLayer={updateLayer} />;
   }
 
   // 6. Design Tab for Shape / Image / Text / Group / Model

@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/Dialog';
+import { Select } from '@/components/ui/Select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import { useEditorSettingsStore } from '@/stores/editor-settings-store';
 import { useWebGLStore } from '@/stores/webgl-store';
@@ -135,16 +136,21 @@ export function EditorSettingsDialog({ open, onOpenChange }: EditorSettingsDialo
             </div>
             <div className="flex items-center justify-between">
               <span>How often</span>
-              <select
+              <Select
+                ariaLabel="Iris frequency"
                 value={settings.irisFrequency}
-                onChange={(e) => settings.updateSetting('irisFrequency', e.target.value as 'off' | 'rarely' | 'sometimes' | 'often')}
-                className="h-6 rounded-sm bg-secondary px-2 text-xs text-foreground outline-none"
-              >
-                <option value="off">Off</option>
-                <option value="rarely">Rarely</option>
-                <option value="sometimes">Sometimes</option>
-                <option value="often">Often</option>
-              </select>
+                options={[
+                  { value: 'off', label: 'Off' },
+                  { value: 'rarely', label: 'Rarely' },
+                  { value: 'sometimes', label: 'Sometimes' },
+                  { value: 'often', label: 'Often' },
+                ]}
+                onValueChange={(val) =>
+                  settings.updateSetting('irisFrequency', val as 'off' | 'rarely' | 'sometimes' | 'often')
+                }
+                align="end"
+                className="h-6 w-28"
+              />
             </div>
           </TabsContent>
         </Tabs>

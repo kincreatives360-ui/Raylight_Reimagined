@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildShapeGeometry } from '@/engine/actors/shape-geometry';
 import { getCachedImageTexture, getCachedVideoTexture } from '@/engine/media/VideoTexturePool';
+import { applyPerLayerEffects } from '@/engine/shaders/layer-effects/LayerEffectsApplier';
 import { applyBlendMode } from '@/engine/webgl/BlendModes';
 import { createLayerMaskTexture } from '@/engine/webgl/MaskRenderer';
 import { createStrokeMesh } from '@/engine/webgl/StrokeRenderer';
@@ -56,6 +57,14 @@ export function createMediaActor(
   const mesh = new THREE.Mesh(geom, mat);
   mesh.userData.layerId = layer.id;
   group.add(mesh);
+
+  applyPerLayerEffects(group, mesh, layer, {
+    width: w,
+    height: h,
+    texture: texture ?? null,
+    fillHex: '182030',
+    timeSec,
+  });
 
   const strokeMesh = createStrokeMesh(w, h, layer.cornerRadius, layer.stroke);
   if (strokeMesh) group.add(strokeMesh);

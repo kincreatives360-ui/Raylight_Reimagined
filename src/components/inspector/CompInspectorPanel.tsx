@@ -4,6 +4,7 @@ import { ColorRow } from '@/components/ui/ColorRow';
 import { Icon } from '@/components/ui/Icon';
 import { Input } from '@/components/ui/Input';
 import { NumberField } from '@/components/ui/NumberField';
+import { Select } from '@/components/ui/Select';
 import { ALL_BACKGROUND_SHADERS, getBackgroundShader } from '@/engine/shaders/backgrounds';
 import type { BackgroundShaderId, CompNode, CompPresetId, FrameRate } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
@@ -96,11 +97,12 @@ export function CompInspectorPanel({
       {/* 14 Observed Comp Presets */}
       <div className="space-y-1.5">
         <label className="text-[11px] text-muted-foreground">Preset</label>
-        <select
-          aria-label="Comp preset"
+        <Select
+          ariaLabel="Comp preset"
           value={comp.preset}
-          onChange={(e) => {
-            const preset = COMP_PRESETS.find((p) => p.id === e.target.value);
+          options={COMP_PRESETS.map((p) => p.id)}
+          onValueChange={(val) => {
+            const preset = COMP_PRESETS.find((p) => p.id === val);
             if (!preset) return;
             updateComp(`Preset ${preset.id}`, (c) => {
               c.preset = preset.id;
@@ -108,14 +110,8 @@ export function CompInspectorPanel({
               c.height = preset.h;
             });
           }}
-          className="h-6 w-full rounded-sm bg-secondary px-1.5 text-xs text-foreground outline-none"
-        >
-          {COMP_PRESETS.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.id}
-            </option>
-          ))}
-        </select>
+          className="h-6"
+        />
       </div>
 
       {/* Size W/H + Lock Aspect Ratio */}
@@ -174,22 +170,17 @@ export function CompInspectorPanel({
       {showFrameRate ? (
         <div className="space-y-1.5">
           <label className="text-[11px] text-muted-foreground">Frame Rate</label>
-          <select
-            aria-label="Frame Rate"
-            value={comp.fps}
-            onChange={(e) =>
+          <Select
+            ariaLabel="Frame Rate"
+            value={String(comp.fps)}
+            options={FRAME_RATES.map((r) => ({ value: String(r.fps), label: r.label }))}
+            onValueChange={(val) =>
               updateComp('Change FPS', (c) => {
-                c.fps = Number(e.target.value) as FrameRate;
+                c.fps = Number(val) as FrameRate;
               })
             }
-            className="h-6 w-full rounded-sm bg-secondary px-1.5 text-xs text-foreground outline-none"
-          >
-            {FRAME_RATES.map((r) => (
-              <option key={r.fps} value={r.fps}>
-                {r.label}
-              </option>
-            ))}
-          </select>
+            className="h-6"
+          />
         </div>
       ) : null}
 
@@ -243,26 +234,21 @@ export function CompInspectorPanel({
           />
         ) : comp.background.type === 'shader' && activeShaderDef ? (
           <div className="space-y-2">
-            <select
-              aria-label="Background shader"
+            <Select
+              ariaLabel="Background shader"
               value={comp.background.shaderId}
-              onChange={(e) =>
+              options={ALL_BACKGROUND_SHADERS.map((s) => s.id)}
+              onValueChange={(val) =>
                 updateComp('Change shader', (c) => {
                   c.background = {
                     type: 'shader',
-                    shaderId: e.target.value as BackgroundShaderId,
+                    shaderId: val as BackgroundShaderId,
                     params: { speed: 1 },
                   };
                 })
               }
-              className="h-6 w-full rounded-sm bg-secondary px-1.5 text-xs text-foreground outline-none"
-            >
-              {ALL_BACKGROUND_SHADERS.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.id}
-                </option>
-              ))}
-            </select>
+              className="h-6"
+            />
 
             {activeShaderDef.defaultPalette && activeShaderDef.defaultPalette.length > 0 ? (
               <div className="space-y-1">

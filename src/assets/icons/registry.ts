@@ -52,6 +52,8 @@ export const ICON_MARKUP = {
     '<rect x="2.25" y="5" width="9" height="3" rx="1.5"/><rect x="5.75" y="11" width="9.5" height="3" rx="1.5"/><rect x="2.25" y="17" width="6.5" height="3" rx="1.5"/><path d="M19.25 6.25L19.25 21.75"/><path d="M17.65 2.25L20.85 2.25Q21.75 2.25 21.2 2.95L19.85 4.65Q19.25 5.4 18.65 4.65L17.3 2.95Q16.75 2.25 17.65 2.25Z"/>',
   'node-view':
     '<circle cx="5.25" cy="6" r="3"/><circle cx="18.75" cy="18" r="3"/><path d="M8.25 6C13.5 6 10.5 18 15.75 18"/>',
+  sliders:
+    '<path d="M4 8h7M15 8h5M4 16h5M13 16h7"/><circle cx="13" cy="8" r="2"/><circle cx="11" cy="16" r="2"/>',
 
   // Left Sidebar, Layers & Navigation
   search:

@@ -10,6 +10,7 @@ import { Icon } from '@/components/ui/Icon';
 import { NumberField } from '@/components/ui/NumberField';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover';
 import { ScrollArea } from '@/components/ui/ScrollArea';
+import { Select } from '@/components/ui/Select';
 import { Switch } from '@/components/ui/Switch';
 import { createId } from '@/model/factories';
 import { usePlaybackStore } from '@/stores/playback-store';
@@ -164,18 +165,13 @@ export function GradeInspector({ gradeKey, targetLabel, onMarkGraded }: GradeIns
                     <div className="font-semibold text-foreground">What shot this?</div>
                     <div className="space-y-1">
                       <label className="text-[11px] text-muted-foreground">The clip&apos;s color space</label>
-                      <select
-                        aria-label="The clip's color space"
+                      <Select
+                        ariaLabel="The clip's color space"
                         value={grade.cameraColorSpace}
-                        onChange={(e) => patch({ cameraColorSpace: e.target.value })}
-                        className="h-7 w-full rounded-sm bg-secondary px-1.5 text-[11px] text-foreground outline-none"
-                      >
-                        {CAMERA_COLOR_SPACES.map((cs) => (
-                          <option key={cs} value={cs}>
-                            {cs}
-                          </option>
-                        ))}
-                      </select>
+                        options={CAMERA_COLOR_SPACES}
+                        onValueChange={(val) => patch({ cameraColorSpace: val })}
+                        className="h-7 text-[11px]"
+                      />
                     </div>
                     <div className="space-y-1">
                       <label className="text-[11px] text-muted-foreground">Data levels</label>

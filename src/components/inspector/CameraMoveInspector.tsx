@@ -2,6 +2,7 @@ import { EasingCurveDialog } from '@/components/inspector/EasingCurveDialog';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { NumberField } from '@/components/ui/NumberField';
+import { Select } from '@/components/ui/Select';
 import { cn } from '@/lib/cn';
 import type {
   CameraEndpoint,
@@ -208,22 +209,17 @@ export function CameraMoveInspector({ compId, shot, move }: CameraMoveInspectorP
         </div>
 
         <div className="flex items-center gap-1.5">
-          <select
-            aria-label="Camera easing"
+          <Select
+            ariaLabel="Camera easing"
             value={currentEasingName}
-            onChange={(e) =>
+            options={CAMERA_EASINGS}
+            onValueChange={(val) =>
               updateMove('Camera easing', (m) => {
-                m.easing = { kind: 'preset', name: e.target.value as EasingPresetName };
+                m.easing = { kind: 'preset', name: val as EasingPresetName };
               })
             }
-            className="h-6 flex-1 rounded-sm bg-secondary px-1.5 text-xs text-foreground outline-none"
-          >
-            {CAMERA_EASINGS.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
+            className="h-6 flex-1"
+          />
           <EasingCurveDialog
             easing={move.easing}
             onChange={(next) => updateMove('Camera easing curve', (m) => { m.easing = next; })}

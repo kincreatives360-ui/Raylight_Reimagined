@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { ScrollArea } from '@/components/ui/ScrollArea';
+import { Select } from '@/components/ui/Select';
 import { Slider } from '@/components/ui/Slider';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import {
@@ -116,18 +117,12 @@ export function VoiceoverStudio({ onInsertIntoCanvas }: VoiceoverStudioProps) {
             <div className="space-y-3.5">
               <div className="space-y-1">
                 <label className="text-[11px] text-muted-foreground">Voice</label>
-                <select
-                  aria-label="Voice"
+                <Select
+                  ariaLabel="Voice"
                   value={voice}
-                  onChange={(e) => setVoice(e.target.value)}
-                  className="h-7 w-full rounded-sm bg-secondary px-2 text-xs text-foreground outline-none"
-                >
-                  {VOICEOVER_VOICES.map((v) => (
-                    <option key={v} value={v}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
+                  options={VOICEOVER_VOICES}
+                  onValueChange={setVoice}
+                />
               </div>
 
               <div className="rounded-md border border-border bg-secondary/40 p-2.5">
@@ -167,16 +162,16 @@ export function VoiceoverStudio({ onInsertIntoCanvas }: VoiceoverStudioProps) {
 
               <div className="space-y-1">
                 <label className="text-[11px] text-muted-foreground">Output Format</label>
-                <select
-                  aria-label="Output Format"
+                <Select
+                  ariaLabel="Output Format"
                   value={outputFormat}
-                  onChange={(e) => setOutputFormat(e.target.value)}
-                  className="h-7 w-full rounded-sm bg-secondary px-2 text-xs text-foreground outline-none"
-                >
-                  <option value="MP3 44.1 kHz (128kbps)">MP3 44.1 kHz (128kbps)</option>
-                  <option value="MP3 44.1 kHz (192kbps)">MP3 44.1 kHz (192kbps)</option>
-                  <option value="WAV 48 kHz (PCM)">WAV 48 kHz (PCM)</option>
-                </select>
+                  options={[
+                    'MP3 44.1 kHz (128kbps)',
+                    'MP3 44.1 kHz (192kbps)',
+                    'WAV 48 kHz (PCM)',
+                  ]}
+                  onValueChange={setOutputFormat}
+                />
               </div>
             </div>
 

@@ -47,7 +47,7 @@ function buildLayerObject(
   }
 
   if (layer.type === 'text') {
-    return createTextActor(layer, useLitMaterials);
+    return createTextActor(layer, useLitMaterials, localTimeSec);
   }
 
   if (layer.type === 'model') {
@@ -64,7 +64,7 @@ function buildLayerObject(
     return actor;
   }
 
-  return createShapeActor(layer, useLitMaterials);
+  return createShapeActor(layer, useLitMaterials, localTimeSec);
 }
 
 /**

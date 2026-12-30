@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
+import { Select } from '@/components/ui/Select';
 import {
   ALL_ASPECT_SHAPES,
   useCreateStudioStore,
@@ -121,19 +122,14 @@ export function ImageGeneratorBar({ onGenerated }: ImageGeneratorBarProps) {
             ))}
           </div>
 
-          <select
-            data-ui="generate.image.shape"
-            aria-label="Image shape"
+          <Select
+            dataUi="generate.image.shape"
+            ariaLabel="Image shape"
             value={shape}
-            onChange={(e) => setShape(e.target.value as AspectShape)}
-            className="h-6 rounded-sm bg-secondary px-2 text-xs text-foreground outline-none"
-          >
-            {ALL_ASPECT_SHAPES.map((s) => (
-              <option key={s} value={s}>
-                Shape: {s}
-              </option>
-            ))}
-          </select>
+            options={ALL_ASPECT_SHAPES.map((s) => ({ value: s, label: `Shape: ${s}` }))}
+            onValueChange={(val) => setShape(val as AspectShape)}
+            className="h-6 w-36"
+          />
         </div>
 
         <div className="flex items-center gap-2">

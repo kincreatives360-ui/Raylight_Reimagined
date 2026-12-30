@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { applyPerLayerEffects } from '@/engine/shaders/layer-effects/LayerEffectsApplier';
 import { renderTextToCanvas } from '@/engine/text/TextLayoutEngine';
 import { applyBlendMode } from '@/engine/webgl/BlendModes';
 import { createLayerMaskTexture } from '@/engine/webgl/MaskRenderer';
 import type { LayerNode } from '@/model/project-document';
 
-export function createTextActor(layer: LayerNode, useLitMaterial = true): THREE.Group {
+export function createTextActor(layer: LayerNode, useLitMaterial = true, timeSec = 0): THREE.Group {
   const group = new THREE.Group();
   group.name = layer.id;
   group.userData.layerId = layer.id;
@@ -51,5 +52,13 @@ export function createTextActor(layer: LayerNode, useLitMaterial = true): THREE.
   const mesh = new THREE.Mesh(geom, mat);
   mesh.userData.layerId = layer.id;
   group.add(mesh);
+
+  applyPerLayerEffects(group, mesh, layer, {
+    width: w,
+    height: h,
+    texture: texture ?? null,
+    fillHex: layer.fill.color,
+    timeSec,
+  });
   return group;
 }

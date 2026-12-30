@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { Input } from '@/components/ui/Input';
 import { ScrollArea } from '@/components/ui/ScrollArea';
+import { Select } from '@/components/ui/Select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import { SFX_SOUND_PACKS, type SfxPackItem } from '@/data/sfx-packs';
 import { dawAudioEngine } from '@/engine/audio/DawAudioEngine';
@@ -272,15 +273,17 @@ export function SoundBrowser() {
               onChange={(e) => setGenSearch(e.target.value)}
               className="flex-1"
             />
-            <select
-              aria-label="Sort generated audio"
+            <Select
+              ariaLabel="Sort generated audio"
               value={genSort}
-              onChange={(e) => setGenSort(e.target.value as 'newest' | 'oldest')}
-              className="h-6 rounded-sm bg-secondary px-1 text-[10px] text-foreground outline-none"
-            >
-              <option value="newest">Newest</option>
-              <option value="oldest">Oldest</option>
-            </select>
+              options={[
+                { value: 'newest', label: 'Newest' },
+                { value: 'oldest', label: 'Oldest' },
+              ]}
+              onValueChange={(val) => setGenSort(val as 'newest' | 'oldest')}
+              align="end"
+              className="h-6 w-24 text-[10px]"
+            />
           </div>
 
           <ScrollArea className="flex-1">

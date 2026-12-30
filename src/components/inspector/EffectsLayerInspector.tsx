@@ -3,12 +3,20 @@ import { EffectPicker } from '@/components/inspector/EffectPicker';
 import { EffectSettingsPopover } from '@/components/inspector/EffectSettingsPopover';
 import { EffectStylesDialog } from '@/components/inspector/EffectStylesDialog';
 import { Button } from '@/components/ui/Button';
+import { ColorRow } from '@/components/ui/ColorRow';
 import { Icon } from '@/components/ui/Icon';
 import { NumberField } from '@/components/ui/NumberField';
+import { Select } from '@/components/ui/Select';
+import { Switch } from '@/components/ui/Switch';
 import { sortPostEffectsCanonical } from '@/engine/postfx/canonical-order';
-import { PER_LAYER_EFFECTS, PER_LAYER_EFFECT_MAP } from '@/engine/shaders/layer-effects/registry';
+import {
+  PER_LAYER_EFFECT_MAP,
+  getAvailablePerLayerEffects,
+} from '@/engine/shaders/layer-effects/registry';
 import { createEffectNode, createId } from '@/model/factories';
 import type { LayerNode, PerLayerEffectId, PostEffectId } from '@/model/project-document';
+import { useEditorUIStore } from '@/stores/editor-ui-store';
+import { useVideoGradeStore, type GradeLookId } from '@/stores/video-grade-store';
 
 export interface EffectsLayerInspectorProps {
   layer: LayerNode;
@@ -137,13 +145,16 @@ export function EffectsLayerInspector({
           >
             Styles
           </Button>
-          <select
-            data-ui="sidebar.effects.add"
-            aria-label="Add layer effect"
+          <Select
+            dataUi="sidebar.effects.add"
+            ariaLabel="Add layer effect"
             value=""
-            onChange={(e) => {
-              if (!e.target.value) return;
-              const id = e.target.value as PerLayerEffectId;
+            placeholder="+ Add"
+            align="end"
+            options={getAvailablePerLayerEffects(layer.type).map((fx) => fx.id)}
+            onValueChange={(val) => {
+              if (!val) return;
+              const id = val as PerLayerEffectId;
               onUpdateLayer(`Add ${id}`, (l) => {
                 l.layerEffects.push({
                   id: createId('lfx'),
@@ -153,15 +164,8 @@ export function EffectsLayerInspector({
                 });
               });
             }}
-            className="h-5 w-24 rounded-sm bg-secondary px-1 text-[10px] text-foreground outline-none"
-          >
-            <option value="">+ Add</option>
-            {PER_LAYER_EFFECTS.map((fx) => (
-              <option key={fx.id} value={fx.id}>
-                {fx.id}
-              </option>
-            ))}
-          </select>
+            className="h-5 w-24 px-1.5 text-[10px]"
+          />
         </div>
       </div>
 
@@ -175,94 +179,130 @@ export function EffectsLayerInspector({
         }
       />
 
-      {layer.layerEffects.map((fx) => (
-        <div key={fx.id} className="space-y-1.5 rounded-md border border-border bg-card p-2">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium">{fx.effectId}</span>
-            <div className="flex items-center gap-0.5">
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                onClick={() =>
-                  onUpdateLayer('Toggle layer effect', (l) => {
-                    const target = l.layerEffects.find((item) => item.id === fx.id);
-                    if (target) target.visible = !target.visible;
-                  })
-                }
-              >
-                <Icon name={fx.visible ? 'eye' : 'eye-off'} size={11} />
-              </Button>
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                onClick={() =>
-                  onUpdateLayer('Remove layer effect', (l) => {
-                    l.layerEffects = l.layerEffects.filter((item) => item.id !== fx.id);
-                  })
-                }
-              >
-                <Icon name="x" size={11} />
-              </Button>
-            </div>
-          </div>
+      {layer.layerEffects.map((fx) => {
+        const spec = PER_LAYER_EFFECT_MAP[fx.effectId];
+        const patchFxParam = (key: string, value: number | string | boolean) =>
+          onUpdateLayer(`${fx.effectId} ${key}`, (l) => {
+            const target = l.layerEffects.find((item) => item.id === fx.id);
+            if (target) target.params[key] = value;
+          });
 
-          {fx.effectId === 'Liquid glass' ? (
-            <div className="grid grid-cols-2 gap-1">
-              <NumberField
-                prefix="Frost"
-                value={Number(fx.params.frost ?? 27)}
-                min={0}
-                max={100}
-                onChange={(v) =>
-                  onUpdateLayer('Liquid glass frost', (l) => {
-                    const target = l.layerEffects.find((item) => item.id === fx.id);
-                    if (target) target.params.frost = v;
-                  })
-                }
-              />
-              <NumberField
-                prefix="Refr"
-                unit="%"
-                value={Number(fx.params.refract ?? 50)}
-                min={0}
-                max={100}
-                onChange={(v) =>
-                  onUpdateLayer('Liquid glass refract', (l) => {
-                    const target = l.layerEffects.find((item) => item.id === fx.id);
-                    if (target) target.params.refract = v;
-                  })
-                }
-              />
-              <NumberField
-                prefix="Disp"
-                unit="%"
-                value={Number(fx.params.disperse ?? 40)}
-                min={0}
-                max={100}
-                onChange={(v) =>
-                  onUpdateLayer('Liquid glass disperse', (l) => {
-                    const target = l.layerEffects.find((item) => item.id === fx.id);
-                    if (target) target.params.disperse = v;
-                  })
-                }
-              />
-              <NumberField
-                prefix="Shine"
-                unit="%"
-                value={Number(fx.params.shine ?? 100)}
-                min={0}
-                max={100}
-                onChange={(v) =>
-                  onUpdateLayer('Liquid glass shine', (l) => {
-                    const target = l.layerEffects.find((item) => item.id === fx.id);
-                    if (target) target.params.shine = v;
-                  })
-                }
-              />
+        return (
+          <div key={fx.id} className="space-y-1.5 rounded-md border border-border bg-card p-2">
+            <div className="flex items-center justify-between">
+              <span className={fx.visible ? 'text-[11px] font-medium' : 'text-[11px] font-medium opacity-45'}>
+                {fx.effectId}
+              </span>
+              <div className="flex items-center gap-0.5">
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={fx.visible ? `Hide ${fx.effectId}` : `Show ${fx.effectId}`}
+                  onClick={() =>
+                    onUpdateLayer('Toggle layer effect', (l) => {
+                      const target = l.layerEffects.find((item) => item.id === fx.id);
+                      if (target) target.visible = !target.visible;
+                    })
+                  }
+                >
+                  <Icon name={fx.visible ? 'eye' : 'eye-off'} size={11} />
+                </Button>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={`Remove ${fx.effectId}`}
+                  onClick={() =>
+                    onUpdateLayer('Remove layer effect', (l) => {
+                      l.layerEffects = l.layerEffects.filter((item) => item.id !== fx.id);
+                    })
+                  }
+                >
+                  <Icon name="x" size={11} />
+                </Button>
+              </div>
             </div>
-          ) : null}
-        </div>
-      ))}
+
+            {spec && spec.params.length > 0 ? (
+              <div className="space-y-1.5">
+                {spec.params.map((ctrl) => {
+                  if (ctrl.kind === 'scrub') {
+                    return (
+                      <div key={ctrl.key} className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] text-muted-foreground">{ctrl.label}</span>
+                        <NumberField
+                          unit={ctrl.unit}
+                          value={Number(fx.params[ctrl.key] ?? ctrl.defaultValue)}
+                          min={ctrl.min}
+                          max={ctrl.max}
+                          step={ctrl.step ?? 1}
+                          showKeyframe={showKeyframes && Boolean(ctrl.animatable)}
+                          onChange={(v) => patchFxParam(ctrl.key, v)}
+                          className="w-24"
+                        />
+                      </div>
+                    );
+                  }
+                  if (ctrl.kind === 'select') {
+                    return (
+                      <div key={ctrl.key} className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] text-muted-foreground">{ctrl.label}</span>
+                        <Select
+                          ariaLabel={`${fx.effectId} ${ctrl.label}`}
+                          value={String(fx.params[ctrl.key] ?? ctrl.defaultValue)}
+                          options={ctrl.options}
+                          onValueChange={(v) => patchFxParam(ctrl.key, v)}
+                          align="end"
+                          className="h-6 w-28 text-[10px]"
+                        />
+                      </div>
+                    );
+                  }
+                  if (ctrl.kind === 'color') {
+                    return (
+                      <div key={ctrl.key} className="space-y-1">
+                        <span className="text-[10px] text-muted-foreground">{ctrl.label}</span>
+                        <ColorRow
+                          hex={String(fx.params[ctrl.key] ?? ctrl.defaultValue)}
+                          onChangeHex={(hex) => patchFxParam(ctrl.key, hex)}
+                        />
+                      </div>
+                    );
+                  }
+                  return (
+                    <div key={ctrl.key} className="flex items-center justify-between">
+                      <span className="text-[10px] text-muted-foreground">{ctrl.label}</span>
+                      <Switch
+                        checked={Boolean(fx.params[ctrl.key] ?? ctrl.defaultValue)}
+                        onCheckedChange={(v) => patchFxParam(ctrl.key, v)}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+
+            {fx.effectId === 'Color grade' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const gradeStore = useVideoGradeStore.getState();
+                  gradeStore.patchGrade(`layer:${layer.id}`, {
+                    exposure: Number(fx.params.exposure ?? 0),
+                    saturation: Number(fx.params.saturation ?? 100),
+                    look: (fx.params.look as GradeLookId) ?? 'None',
+                  });
+                  gradeStore.setTargetScope('layer');
+                  useEditorUIStore.getState().setActiveWorkspace('footage');
+                }}
+                className="flex h-6 w-full cursor-pointer items-center justify-between rounded-sm bg-secondary/70 px-2 text-[10px] font-medium text-foreground hover:bg-secondary"
+              >
+                <span>Wheels, curves, keys and scopes</span>
+                <Icon name="chevron-right" size={11} className="text-muted-foreground" />
+              </button>
+            ) : null}
+          </div>
+        );
+      })}
     </div>
   );
 }

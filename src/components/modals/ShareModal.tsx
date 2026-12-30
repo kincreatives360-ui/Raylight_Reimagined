@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/Dialog';
 import { Input } from '@/components/ui/Input';
+import { Select } from '@/components/ui/Select';
 import { useSharePublishStore } from '@/stores/share-publish-store';
 
 export interface ShareModalProps {
@@ -47,15 +48,18 @@ export function ShareModal({ open, onOpenChange, projectId }: ShareModalProps) {
             onChange={(e) => setEmailsInput(e.target.value)}
             className="flex-1"
           />
-          <select
-            data-ui="share.invite.role"
+          <Select
+            dataUi="share.invite.role"
+            ariaLabel="Invite role"
             value={inviteRole}
-            onChange={(e) => setInviteRole(e.target.value as 'can-edit' | 'can-view')}
-            className="h-6 rounded-sm bg-secondary px-1.5 text-[11px] text-foreground outline-none"
-          >
-            <option value="can-edit">can edit</option>
-            <option value="can-view">can view</option>
-          </select>
+            options={[
+              { value: 'can-edit', label: 'can edit' },
+              { value: 'can-view', label: 'can view' },
+            ]}
+            onValueChange={(val) => setInviteRole(val as 'can-edit' | 'can-view')}
+            align="end"
+            className="h-6 w-24 text-[11px]"
+          />
           <Button
             data-ui="share.invite.send"
             size="xs"
@@ -76,16 +80,19 @@ export function ShareModal({ open, onOpenChange, projectId }: ShareModalProps) {
         <div className="space-y-2 border-t border-border pt-3">
           <div className="flex items-center justify-between">
             <span className="font-semibold text-foreground">Who has access</span>
-            <select
-              data-ui="share.visibility.open"
+            <Select
+              dataUi="share.visibility.open"
+              ariaLabel="Link access"
               value={visibility}
-              onChange={(e) => setVisibility(e.target.value as 'none' | 'view' | 'edit')}
-              className="h-6 rounded-sm bg-secondary px-1.5 text-[11px] text-foreground outline-none"
-            >
-              <option value="none">Anyone: no access</option>
-              <option value="view">Anyone: can view</option>
-              <option value="edit">Anyone: can edit</option>
-            </select>
+              options={[
+                { value: 'none', label: 'Anyone: no access' },
+                { value: 'view', label: 'Anyone: can view' },
+                { value: 'edit', label: 'Anyone: can edit' },
+              ]}
+              onValueChange={(val) => setVisibility(val as 'none' | 'view' | 'edit')}
+              align="end"
+              className="h-6 w-36 text-[11px]"
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-1.5 pt-1">

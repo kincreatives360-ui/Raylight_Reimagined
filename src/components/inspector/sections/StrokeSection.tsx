@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/Button';
 import { ColorRow } from '@/components/ui/ColorRow';
 import { NumberField } from '@/components/ui/NumberField';
+import { Select } from '@/components/ui/Select';
 import type { LayerNode, StrokeConfig } from '@/model/project-document';
 
 export interface StrokeSectionProps {
@@ -35,20 +36,17 @@ export function StrokeSection({ layer, showKeyframes, onUpdateLayer }: StrokeSec
             onChangeOpacity={(opacity) => onUpdateLayer('Stroke opacity', (l) => { l.stroke.opacity = opacity; })}
           />
           <div className="grid grid-cols-2 gap-1.5">
-            <select
-              aria-label="Stroke alignment"
+            <Select
+              ariaLabel="Stroke alignment"
               value={s.alignment}
-              onChange={(e) =>
+              options={['Inside', 'Center', 'Outside']}
+              onValueChange={(val) =>
                 onUpdateLayer('Stroke alignment', (l) => {
-                  l.stroke.alignment = e.target.value as StrokeConfig['alignment'];
+                  l.stroke.alignment = val as StrokeConfig['alignment'];
                 })
               }
-              className="h-6 rounded-sm bg-secondary px-1.5 text-xs text-foreground outline-none"
-            >
-              <option value="Inside">Inside</option>
-              <option value="Center">Center</option>
-              <option value="Outside">Outside</option>
-            </select>
+              className="h-6"
+            />
             <NumberField
               unit="px"
               value={s.width}
