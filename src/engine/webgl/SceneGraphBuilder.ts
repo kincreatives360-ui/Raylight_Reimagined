@@ -8,6 +8,7 @@ import { createTextActor } from '@/engine/actors/TextActor';
 import { evaluateLayerAtTime } from '@/engine/animation/evaluator';
 import { createThreeLight } from '@/engine/lighting/LightActor';
 import { applyRoomEnvironment } from '@/engine/lighting/RoomEnvironment';
+import { getCachedImageTexture } from '@/engine/media/VideoTexturePool';
 import { applyLayerTransform } from '@/engine/webgl/TransformEngine';
 import type { CompNode, LayerNode, MediaAsset, ShotNode } from '@/model/project-document';
 
@@ -25,13 +26,14 @@ function buildLayerObject(
   layer: LayerNode,
   assets: Record<string, MediaAsset>,
   localTimeSec: number,
+  useLitMaterials: boolean,
 ): THREE.Object3D {
   if (layer.type === 'group') {
     const grp = new THREE.Group();
     grp.name = layer.id;
     grp.userData.layerId = layer.id;
     layer.children?.forEach((child, idx) => {
-      const childObj = buildLayerObject(child, assets, localTimeSec);
+      const childObj = buildLayerObject(child, assets, localTimeSec, useLitMaterials);
       applyLayerTransform(childObj, child, idx);
       grp.add(childObj);
     });
@@ -45,7 +47,7 @@ function buildLayerObject(
   }
 
   if (layer.type === 'text') {
-    return createTextActor(layer);
+    return createTextActor(layer, useLitMaterials);
   }
 
   if (layer.type === 'model') {
@@ -55,14 +57,28 @@ function buildLayerObject(
   if (layer.type === 'image' || layer.type === 'video') {
     const actor = layer.deviceFrame?.enabled
       ? createDeviceFrameActor(layer, assets)
-      : createMediaActor(layer, assets, localTimeSec);
+      : createMediaActor(layer, assets, localTimeSec, useLitMaterials);
     if (layer.staging) {
       actor.add(createStagingActor(layer.staging));
     }
     return actor;
   }
 
-  return createShapeActor(layer);
+  return createShapeActor(layer, useLitMaterials);
+}
+
+/**
+ * Adds a hidden neutral studio lighting rig when no user lights or room lighting are active,
+ * preventing PBR meshes from rendering pitch black while remaining invisible to the UI.
+ */
+function applyNeutralFallbackLighting(scene: THREE.Scene): void {
+  const ambient = new THREE.AmbientLight(0xffffff, 1.15);
+  ambient.userData.isNeutralFallback = true;
+  scene.add(ambient);
+
+  const hemi = new THREE.HemisphereLight(0xffffff, 0xe4e4e7, 0.35);
+  hemi.userData.isNeutralFallback = true;
+  scene.add(hemi);
 }
 
 /**
@@ -78,20 +94,70 @@ export function buildShotScene(
   const shot = findActiveShot(comp, timeSec);
   if (!shot) return scene;
 
-  // Room HDRI environment rig (6 environments)
-  applyRoomEnvironment(scene, shot.room);
+  const hasActiveRoom = Boolean(shot.room.enabled && shot.room.ambience > 0);
+  const activeUserLights = shot.lights.filter((l) => l.visible && l.intensity > 0);
+  const hasCustomLighting = hasActiveRoom || activeUserLights.length > 0;
 
-  // Shot 3D lights (Spot, Point, Area, Sun) — zero hardcoded fallback lights; fully user-controlled
-  for (const lightActor of shot.lights) {
-    const obj = createThreeLight(lightActor);
-    if (obj) scene.add(obj);
+  if (hasCustomLighting) {
+    // User-controlled Room HDRI environment rig (6 environments)
+    if (hasActiveRoom) {
+      applyRoomEnvironment(scene, shot.room);
+    }
+
+    // User-controlled 3D lights (Spot, Point, Area, Sun)
+    for (const lightActor of activeUserLights) {
+      const obj = createThreeLight(lightActor);
+      if (obj) scene.add(obj);
+    }
+  } else {
+    // Hidden neutral default studio lighting when no custom lights/room are active
+    applyNeutralFallbackLighting(scene);
+  }
+
+  // Lit 3D background backdrop plane so Spot / Point / Area / Sun / Room lights illuminate
+  // and cast shadows onto solid color and image backgrounds when custom lighting is active.
+  if (comp.background.type === 'color' && hasCustomLighting) {
+    const cleanHex = (comp.background.hex ?? '000102').replace(/^#/, '');
+    const backdropGeom = new THREE.PlaneGeometry(comp.width * 6, comp.height * 6);
+    const backdropMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(`#${cleanHex}`),
+      roughness: 0.55,
+      metalness: 0.05,
+    });
+    const backdrop = new THREE.Mesh(backdropGeom, backdropMat);
+    backdrop.position.set(0, 0, -240);
+    backdrop.receiveShadow = true;
+    backdrop.userData.isBackgroundBackdrop = true;
+    scene.add(backdrop);
+  } else if (comp.background.type === 'image') {
+    const asset = assets[comp.background.assetId];
+    const tex = asset?.url ? getCachedImageTexture(asset.url) : undefined;
+    if (tex) {
+      const backdropGeom = new THREE.PlaneGeometry(comp.width * 2, comp.height * 2);
+      const backdropMat = hasCustomLighting
+        ? new THREE.MeshStandardMaterial({
+            map: tex,
+            color: new THREE.Color('#ffffff'),
+            roughness: 0.65,
+            metalness: 0.05,
+          })
+        : new THREE.MeshBasicMaterial({
+            map: tex,
+            color: new THREE.Color('#ffffff'),
+          });
+      const backdrop = new THREE.Mesh(backdropGeom, backdropMat);
+      backdrop.position.set(0, 0, -240);
+      backdrop.receiveShadow = true;
+      backdrop.userData.isBackgroundBackdrop = true;
+      scene.add(backdrop);
+    }
   }
 
   // Layer hierarchy (evaluated declaratively at shot-local time)
   const localTimeSec = Math.max(0, timeSec - shot.startTime);
   shot.layers.forEach((layer, idx) => {
     const evaluated = evaluateLayerAtTime(layer, localTimeSec);
-    const obj = buildLayerObject(evaluated, assets, localTimeSec);
+    const obj = buildLayerObject(evaluated, assets, localTimeSec, hasCustomLighting);
     applyLayerTransform(obj, evaluated, idx);
     scene.add(obj);
   });

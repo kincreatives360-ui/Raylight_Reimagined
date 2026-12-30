@@ -6,7 +6,7 @@ import { createLayerMaskTexture } from '@/engine/webgl/MaskRenderer';
 import { createStrokeMesh } from '@/engine/webgl/StrokeRenderer';
 import type { LayerNode } from '@/model/project-document';
 
-export function createShapeActor(layer: LayerNode): THREE.Group {
+export function createShapeActor(layer: LayerNode, useLitMaterial = true): THREE.Group {
   const group = new THREE.Group();
   group.name = layer.id;
   group.userData.layerId = layer.id;
@@ -51,20 +51,29 @@ export function createShapeActor(layer: LayerNode): THREE.Group {
     const glowFx = layer.layerEffects.find(
       (fx) => (fx.effectId === 'Glow' || fx.effectId === 'Agent glow') && fx.visible,
     );
-    const mat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(`#${layer.fill.color.replace(/^#/, '')}`),
-      roughness: 0.35,
-      metalness: 0.1,
-      transparent: effectiveOpacity < 1 || Boolean(alphaMap),
-      opacity: effectiveOpacity,
-      alphaMap: alphaMap ?? null,
-      emissive: glowFx
-        ? new THREE.Color(`#${String(glowFx.params.color ?? '3B82F6').replace(/^#/, '')}`)
-        : new THREE.Color(0x000000),
-      emissiveIntensity: glowFx ? Math.min(2.5, Number(glowFx.params.intensity ?? 1) * 0.65) : 0,
-      side: THREE.DoubleSide,
-    });
-    material = mat;
+    const fillHex = new THREE.Color(`#${layer.fill.color.replace(/^#/, '')}`);
+    material =
+      useLitMaterial || layer.transform.depth > 0.5 || Boolean(glowFx)
+        ? new THREE.MeshStandardMaterial({
+            color: fillHex,
+            roughness: 0.35,
+            metalness: 0.1,
+            transparent: effectiveOpacity < 1 || Boolean(alphaMap),
+            opacity: effectiveOpacity,
+            alphaMap: alphaMap ?? null,
+            emissive: glowFx
+              ? new THREE.Color(`#${String(glowFx.params.color ?? '3B82F6').replace(/^#/, '')}`)
+              : new THREE.Color(0x000000),
+            emissiveIntensity: glowFx ? Math.min(2.5, Number(glowFx.params.intensity ?? 1) * 0.65) : 0,
+            side: THREE.DoubleSide,
+          })
+        : new THREE.MeshBasicMaterial({
+            color: fillHex,
+            transparent: effectiveOpacity < 1 || Boolean(alphaMap),
+            opacity: effectiveOpacity,
+            alphaMap: alphaMap ?? null,
+            side: THREE.DoubleSide,
+          });
   }
 
   applyBlendMode(material, layer.blendMode);

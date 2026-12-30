@@ -10,6 +10,7 @@ export function createMediaActor(
   layer: LayerNode,
   assets: Record<string, MediaAsset>,
   timeSec = 0,
+  useLitMaterial = true,
 ): THREE.Group {
   const group = new THREE.Group();
   group.name = layer.id;
@@ -30,16 +31,25 @@ export function createMediaActor(
       ? buildShapeGeometry('rectangle', w, h, layer.cornerRadius, 0)
       : new THREE.PlaneGeometry(w, h);
 
-  const mat = new THREE.MeshStandardMaterial({
-    map: texture ?? null,
-    color: texture ? new THREE.Color('#ffffff') : new THREE.Color('#182030'),
-    roughness: 0.35,
-    metalness: 0.1,
-    transparent: layer.opacity < 100 || Boolean(alphaMap),
-    opacity: layer.opacity / 100,
-    alphaMap: alphaMap ?? null,
-    side: THREE.DoubleSide,
-  });
+  const mat = useLitMaterial
+    ? new THREE.MeshStandardMaterial({
+        map: texture ?? null,
+        color: texture ? new THREE.Color('#ffffff') : new THREE.Color('#182030'),
+        roughness: 0.35,
+        metalness: 0.1,
+        transparent: layer.opacity < 100 || Boolean(alphaMap),
+        opacity: layer.opacity / 100,
+        alphaMap: alphaMap ?? null,
+        side: THREE.DoubleSide,
+      })
+    : new THREE.MeshBasicMaterial({
+        map: texture ?? null,
+        color: texture ? new THREE.Color('#ffffff') : new THREE.Color('#182030'),
+        transparent: layer.opacity < 100 || Boolean(alphaMap),
+        opacity: layer.opacity / 100,
+        alphaMap: alphaMap ?? null,
+        side: THREE.DoubleSide,
+      });
 
   applyBlendMode(mat, layer.blendMode);
 

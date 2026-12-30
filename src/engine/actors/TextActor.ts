@@ -4,7 +4,7 @@ import { applyBlendMode } from '@/engine/webgl/BlendModes';
 import { createLayerMaskTexture } from '@/engine/webgl/MaskRenderer';
 import type { LayerNode } from '@/model/project-document';
 
-export function createTextActor(layer: LayerNode): THREE.Group {
+export function createTextActor(layer: LayerNode, useLitMaterial = true): THREE.Group {
   const group = new THREE.Group();
   group.name = layer.id;
   group.userData.layerId = layer.id;
@@ -25,16 +25,26 @@ export function createTextActor(layer: LayerNode): THREE.Group {
 
   const alphaMap = createLayerMaskTexture(w, h, layer.mask);
   const geom = depth > 0.5 ? new THREE.BoxGeometry(w, h, depth) : new THREE.PlaneGeometry(w, h);
-  const mat = new THREE.MeshStandardMaterial({
-    map: texture ?? null,
-    color: texture ? new THREE.Color('#ffffff') : new THREE.Color(`#${layer.fill.color.replace(/^#/, '')}`),
-    transparent: true,
-    opacity: layer.opacity / 100,
-    alphaMap: alphaMap ?? null,
-    roughness: 0.4,
-    metalness: 0.05,
-    side: THREE.DoubleSide,
-  });
+  const mat =
+    useLitMaterial || depth > 0.5
+      ? new THREE.MeshStandardMaterial({
+          map: texture ?? null,
+          color: texture ? new THREE.Color('#ffffff') : new THREE.Color(`#${layer.fill.color.replace(/^#/, '')}`),
+          transparent: true,
+          opacity: layer.opacity / 100,
+          alphaMap: alphaMap ?? null,
+          roughness: 0.4,
+          metalness: 0.05,
+          side: THREE.DoubleSide,
+        })
+      : new THREE.MeshBasicMaterial({
+          map: texture ?? null,
+          color: texture ? new THREE.Color('#ffffff') : new THREE.Color(`#${layer.fill.color.replace(/^#/, '')}`),
+          transparent: true,
+          opacity: layer.opacity / 100,
+          alphaMap: alphaMap ?? null,
+          side: THREE.DoubleSide,
+        });
 
   applyBlendMode(mat, layer.blendMode);
 

@@ -1,5 +1,17 @@
 import * as THREE from 'three';
+import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import type { LightActor } from '@/model/project-document';
+
+let rectAreaInitialized = false;
+function ensureRectAreaInit(): void {
+  if (rectAreaInitialized) return;
+  rectAreaInitialized = true;
+  try {
+    RectAreaLightUniformsLib.init();
+  } catch {
+    // Safe no-op in headless/SSR verification environments
+  }
+}
 
 /**
  * Converts Kelvin color temperature (1000K..15000K, e.g. 6500K) to linear RGB multiplier.
@@ -46,15 +58,18 @@ export function createThreeLight(actor: LightActor): THREE.Object3D | null {
     const group = new THREE.Group();
     const spot = new THREE.SpotLight(
       finalColor,
-      actor.intensity * 900,
-      actor.reach > 0 ? actor.reach * 100 : 0,
+      actor.intensity * 650,
+      actor.reach > 0 ? actor.reach * 150 : 0,
       THREE.MathUtils.degToRad(Math.min(85, Math.max(5, actor.coneAngle))),
       actor.coneSoft / 100,
-      1.2,
+      1.0,
     );
     spot.position.set(px, py, pz);
     spot.target.position.set(actor.aimAt.x * 120, -actor.aimAt.y * 120, actor.aimAt.z * 120);
     spot.castShadow = actor.shadows.enabled;
+    spot.shadow.mapSize.set(1024, 1024);
+    spot.shadow.camera.near = 10;
+    spot.shadow.camera.far = 4000;
     spot.shadow.radius = (actor.shadows.soft / 100) * 8;
     group.add(spot);
     group.add(spot.target);
@@ -62,14 +77,22 @@ export function createThreeLight(actor: LightActor): THREE.Object3D | null {
   }
 
   if (actor.type === 'Point') {
-    const pt = new THREE.PointLight(finalColor, actor.intensity * 700, actor.reach > 0 ? actor.reach * 100 : 0);
+    const pt = new THREE.PointLight(
+      finalColor,
+      actor.intensity * 600,
+      actor.reach > 0 ? actor.reach * 150 : 0,
+      1.0,
+    );
     pt.position.set(px, py, pz);
     pt.castShadow = actor.shadows.enabled;
+    pt.shadow.camera.near = 10;
+    pt.shadow.camera.far = 4000;
     return pt;
   }
 
   if (actor.type === 'Area') {
-    const area = new THREE.RectAreaLight(finalColor, actor.intensity * 2.5, 420, 420);
+    ensureRectAreaInit();
+    const area = new THREE.RectAreaLight(finalColor, actor.intensity * 3.5, 640, 640);
     area.position.set(px, py, pz);
     area.lookAt(actor.aimAt.x * 120, -actor.aimAt.y * 120, actor.aimAt.z * 120);
     return area;
@@ -81,5 +104,12 @@ export function createThreeLight(actor: LightActor): THREE.Object3D | null {
   const sun = new THREE.DirectionalLight(finalColor, actor.intensity);
   sun.position.set(Math.cos(rad) * sunDist, Math.sin(rad) * sunDist * 0.6 + py * 0.25, Math.max(300, pz));
   sun.castShadow = actor.shadows.enabled;
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.camera.near = 10;
+  sun.shadow.camera.far = 4000;
+  sun.shadow.camera.left = -1200;
+  sun.shadow.camera.right = 1200;
+  sun.shadow.camera.top = 1200;
+  sun.shadow.camera.bottom = -1200;
   return sun;
 }
