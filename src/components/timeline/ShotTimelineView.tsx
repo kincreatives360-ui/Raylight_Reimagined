@@ -33,7 +33,12 @@ export function ShotTimelineView({ comp, shot, pixelsPerSecond }: ShotTimelineVi
   const trackScrollRef = useRef<HTMLDivElement>(null);
   const [hoverX, setHoverX] = useState<number | null>(null);
   const seek = usePlaybackStore((s) => s.seek);
+  const setHoverTime = usePlaybackStore((s) => s.setHoverTime);
   const followPlayhead = useEditorSettingsStore((s) => s.followPlayhead);
+
+  useEffect(() => {
+    return () => setHoverTime(null);
+  }, [setHoverTime]);
   const setActiveShot = useEditorUIStore((s) => s.setActiveShot);
   const setSidebarTab = useEditorUIStore((s) => s.setSidebarTab);
   const rows = buildShotTrackRows(shot);
@@ -81,9 +86,14 @@ export function ShotTimelineView({ comp, shot, pixelsPerSecond }: ShotTimelineVi
           const el = trackScrollRef.current;
           if (!el) return;
           const rect = el.getBoundingClientRect();
-          setHoverX(e.clientX - rect.left + el.scrollLeft - 6);
+          const x = Math.max(0, e.clientX - rect.left + el.scrollLeft - 6);
+          setHoverX(x);
+          setHoverTime(shot.startTime + x / Math.max(1, pixelsPerSecond));
         }}
-        onPointerLeave={() => setHoverX(null)}
+        onPointerLeave={() => {
+          setHoverX(null);
+          setHoverTime(null);
+        }}
         className="relative flex-1 overflow-auto px-1.5"
       >
         <div style={{ width: totalCanvasWidth }} className="relative min-h-full pb-4">
@@ -91,7 +101,10 @@ export function ShotTimelineView({ comp, shot, pixelsPerSecond }: ShotTimelineVi
             durationSec={shot.duration + 3}
             pixelsPerSecond={pixelsPerSecond}
             fps={comp.fps}
-            onSeek={(localT) => seek(shot.startTime + Math.min(shot.duration, localT))}
+            onSeek={(localT) => {
+              setHoverTime(null);
+              seek(shot.startTime + Math.min(shot.duration, localT));
+            }}
           />
 
           <HoverScrubGuide
@@ -100,7 +113,12 @@ export function ShotTimelineView({ comp, shot, pixelsPerSecond }: ShotTimelineVi
             offsetSec={shot.startTime}
             fps={comp.fps}
           />
-          <Playhead pixelsPerSecond={pixelsPerSecond} offsetSec={shot.startTime} fps={comp.fps} />
+          <Playhead
+            pixelsPerSecond={pixelsPerSecond}
+            offsetSec={shot.startTime}
+            maxDurationSec={shot.duration}
+            fps={comp.fps}
+          />
 
           {/* Dimmed clickable `zoom-out` area to the right of the bars to return to Shots level */}
           <button

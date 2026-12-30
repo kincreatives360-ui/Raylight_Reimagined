@@ -33,12 +33,25 @@ export function ShotBlock({ compId, shot, pixelsPerSecond }: ShotBlockProps) {
   const activeTool = useEditorUIStore((s) => s.activeTool);
   const blockLabels = useEditorSettingsStore((s) => s.blockLabels);
 
-  const trimRef = useRef<{ edge: 'start' | 'end'; startX: number; initialDuration: number } | null>(null);
+  const trimRef = useRef<{
+    edge: 'start' | 'end';
+    startX: number;
+    initialDuration: number;
+    initialNextDuration?: number;
+  } | null>(null);
 
   const startTrim = (edge: 'start' | 'end') => (e: PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
-    trimRef.current = { edge, startX: e.clientX, initialDuration: shot.duration };
+    const comp = useDocumentStore.getState().document.canvas.comps.find((c) => c.id === compId);
+    const idx = comp?.shots.findIndex((s) => s.id === shot.id) ?? -1;
+    const nextShot = idx >= 0 && comp ? comp.shots[idx + 1] : undefined;
+    trimRef.current = {
+      edge,
+      startX: e.clientX,
+      initialDuration: shot.duration,
+      initialNextDuration: nextShot?.duration,
+    };
     beginTransaction(`Trim ${shot.name}`);
   };
 
@@ -48,14 +61,27 @@ export function ShotBlock({ compId, shot, pixelsPerSecond }: ShotBlockProps) {
     const dx = e.clientX - trimRef.current.startX;
     const dt = dx / pixelsPerSecond;
     const sign = trimRef.current.edge === 'end' ? 1 : -1;
-    const nextDuration = Math.max(0.3, Math.round((trimRef.current.initialDuration + dt * sign) * 100) / 100);
+    const isAltRipple = e.altKey;
+    const initialNext = trimRef.current.initialNextDuration;
+    const rawNextDuration = Math.max(0.3, Math.round((trimRef.current.initialDuration + dt * sign) * 100) / 100);
     mutate(`Trim ${shot.name}`, (draft) => {
       const comp = draft.canvas.comps.find((c) => c.id === compId);
-      const target = comp?.shots.find((s) => s.id === shot.id);
-      if (comp && target) {
-        target.duration = nextDuration;
-        rippleShotStartTimes(comp);
+      if (!comp) return;
+      const idx = comp.shots.findIndex((s) => s.id === shot.id);
+      const target = idx >= 0 ? comp.shots[idx] : undefined;
+      if (!target) return;
+      if (trimRef.current?.edge === 'end' && !isAltRipple && initialNext !== undefined && comp.shots[idx + 1]) {
+        // Regular resize-end adjusts the shared cut boundary with the next shot
+        const maxDuration = trimRef.current.initialDuration + initialNext - 0.3;
+        const clamped = Math.min(maxDuration, rawNextDuration);
+        const appliedDelta = clamped - trimRef.current.initialDuration;
+        target.duration = clamped;
+        comp.shots[idx + 1].duration = Math.max(0.3, Math.round((initialNext - appliedDelta) * 100) / 100);
+      } else {
+        // Alt-drag or last shot ripples subsequent shots without shrinking them
+        target.duration = rawNextDuration;
       }
+      rippleShotStartTimes(comp);
     });
   };
 
@@ -90,7 +116,6 @@ export function ShotBlock({ compId, shot, pixelsPerSecond }: ShotBlockProps) {
               });
               return;
             }
-            usePlaybackStore.getState().seek(shot.startTime);
           }}
           onDoubleClick={() => setActiveShot(shot.id)}
           style={{

@@ -266,13 +266,17 @@ export function WebGLCanvas({ comp, className, interactive = true, gradeOverride
     const loop = () => {
       const pb = usePlaybackStore.getState();
       const c = compRef.current;
-      const renderTime = c.background.type === 'shader' && !pb.isPlaying ? performance.now() / 1000 : pb.currentTime;
+      const previewTime = pb.getPreviewTime();
+      const renderTime =
+        c.background.type === 'shader' && !pb.isPlaying && pb.hoverTime === null
+          ? performance.now() / 1000
+          : previewTime;
       draw(renderTime);
       animFrame = requestAnimationFrame(loop);
     };
     animFrame = requestAnimationFrame(loop);
 
-    const unsubTime = usePlaybackStore.getState().subscribeTime((t: number) => draw(t));
+    const unsubTime = usePlaybackStore.getState().subscribePreviewTime((t: number) => draw(t));
 
     return () => {
       cancelAnimationFrame(animFrame);

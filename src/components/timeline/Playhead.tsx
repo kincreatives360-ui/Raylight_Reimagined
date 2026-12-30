@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type PointerEvent } from 'react';
 import type { FrameRate } from '@/model/project-document';
 import { useEditorSettingsStore } from '@/stores/editor-settings-store';
 import { formatTimecode, usePlaybackStore } from '@/stores/playback-store';
@@ -6,17 +6,19 @@ import { formatTimecode, usePlaybackStore } from '@/stores/playback-store';
 export interface PlayheadProps {
   pixelsPerSecond: number;
   offsetSec?: number;
+  maxDurationSec?: number;
   fps: FrameRate;
 }
 
 /**
  * Exact Raylight Playhead: `1.75px` top-to-bottom fading primary needle (`from-primary to-primary/10`)
- * + `12px` (`h-3`) `rounded-sm` primary timecode pill (`9px` mono `tabular-nums`, `0.00s`).
+ * + draggable `12px` (`h-3`) `rounded-sm` primary timecode pill (`9px` mono `tabular-nums`, `0.00s`).
  * Subscribes imperatively to playback-store for 60fps updates with 0 React re-renders.
  */
-export function Playhead({ pixelsPerSecond, offsetSec = 0, fps }: PlayheadProps) {
+export function Playhead({ pixelsPerSecond, offsetSec = 0, maxDurationSec, fps }: PlayheadProps) {
   const lineRef = useRef<HTMLDivElement>(null);
   const pillRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ startX: number; initialTime: number } | null>(null);
   const timeFormat = useEditorSettingsStore((s) => s.timeFormat);
 
   useEffect(() => {
@@ -31,6 +33,33 @@ export function Playhead({ pixelsPerSecond, offsetSec = 0, fps }: PlayheadProps)
     return usePlaybackStore.getState().subscribeTime(updateDom);
   }, [pixelsPerSecond, offsetSec, fps, timeFormat]);
 
+  const handlePillDown = (e: PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const pb = usePlaybackStore.getState();
+    pb.setHoverTime(null);
+    dragRef.current = { startX: e.clientX, initialTime: pb.currentTime };
+  };
+
+  const handlePillMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current) return;
+    e.stopPropagation();
+    const dx = e.clientX - dragRef.current.startX;
+    const nextT = dragRef.current.initialTime + dx / Math.max(1, pixelsPerSecond);
+    const minT = offsetSec;
+    const maxT = maxDurationSec !== undefined ? offsetSec + maxDurationSec : usePlaybackStore.getState().duration;
+    usePlaybackStore.getState().seek(Math.min(maxT, Math.max(minT, nextT)));
+  };
+
+  const handlePillUp = (e: PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current) return;
+    e.stopPropagation();
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    dragRef.current = null;
+  };
+
   return (
     <div
       ref={lineRef}
@@ -39,7 +68,13 @@ export function Playhead({ pixelsPerSecond, offsetSec = 0, fps }: PlayheadProps)
     >
       <div
         ref={pillRef}
-        className="absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 flex h-3 items-center rounded-sm bg-primary px-1 font-mono text-[9px] font-medium leading-none text-white tabular-nums shadow-sm"
+        role="slider"
+        aria-label="Playhead"
+        onPointerDown={handlePillDown}
+        onPointerMove={handlePillMove}
+        onPointerUp={handlePillUp}
+        onPointerCancel={handlePillUp}
+        className="pointer-events-auto absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 flex h-3 cursor-ew-resize items-center rounded-sm bg-primary px-1 font-mono text-[9px] font-medium leading-none text-white tabular-nums shadow-sm select-none"
       >
         0.00s
       </div>

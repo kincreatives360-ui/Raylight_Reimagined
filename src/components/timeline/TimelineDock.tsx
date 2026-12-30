@@ -29,8 +29,13 @@ export function TimelineDock({ comp }: TimelineDockProps) {
   const activeShotId = useEditorUIStore((s) => s.activeShotId);
   const timelineZoom = usePlaybackStore((s) => s.timelineZoom);
   const seek = usePlaybackStore((s) => s.seek);
+  const setHoverTime = usePlaybackStore((s) => s.setHoverTime);
   const setDuration = usePlaybackStore((s) => s.setDuration);
   const setFps = usePlaybackStore((s) => s.setFps);
+
+  useEffect(() => {
+    return () => setHoverTime(null);
+  }, [setHoverTime]);
 
   const totalDuration = Math.max(
     1,
@@ -89,9 +94,14 @@ export function TimelineDock({ comp }: TimelineDockProps) {
             const el = compScrollRef.current;
             if (!el) return;
             const rect = el.getBoundingClientRect();
-            setCompHoverX(e.clientX - rect.left + el.scrollLeft - 6);
+            const x = Math.max(0, e.clientX - rect.left + el.scrollLeft - 6);
+            setCompHoverX(x);
+            setHoverTime(Math.min(totalDuration, x / Math.max(1, pixelsPerSecond)));
           }}
-          onPointerLeave={() => setCompHoverX(null)}
+          onPointerLeave={() => {
+            setCompHoverX(null);
+            setHoverTime(null);
+          }}
           className="relative flex-1 overflow-auto px-1.5"
         >
           <div
@@ -103,10 +113,13 @@ export function TimelineDock({ comp }: TimelineDockProps) {
               pixelsPerSecond={pixelsPerSecond}
               fps={comp.fps}
               markers={comp.markers}
-              onSeek={seek}
+              onSeek={(t) => {
+                setHoverTime(null);
+                seek(t);
+              }}
             />
             <HoverScrubGuide hoverX={compHoverX} pixelsPerSecond={pixelsPerSecond} fps={comp.fps} />
-            <Playhead pixelsPerSecond={pixelsPerSecond} fps={comp.fps} />
+            <Playhead pixelsPerSecond={pixelsPerSecond} maxDurationSec={totalDuration} fps={comp.fps} />
             <ShotTrack comp={comp} pixelsPerSecond={pixelsPerSecond} onAddTrack={handleAddShot} />
           </div>
         </div>

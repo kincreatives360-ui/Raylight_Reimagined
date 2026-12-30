@@ -3,6 +3,7 @@ import type { FrameRate } from '@/model/project-document';
 
 type TimeListener = (timeSec: number) => void;
 const timeListeners = new Set<TimeListener>();
+const previewTimeListeners = new Set<TimeListener>();
 
 let rafId: number | null = null;
 let lastFrameMs = 0;
@@ -24,6 +25,7 @@ export function formatTimecode(
 export interface PlaybackState {
   isPlaying: boolean;
   currentTime: number;
+  hoverTime: number | null;
   duration: number;
   fps: FrameRate;
   playbackRate: number; // -8, -4, -2, -1, 0, 1, 2, 4, 8
@@ -34,6 +36,8 @@ export interface PlaybackState {
   pause: () => void;
   togglePlay: () => void;
   seek: (timeSec: number) => void;
+  setHoverTime: (timeSec: number | null) => void;
+  getPreviewTime: () => number;
   setDuration: (durationSec: number) => void;
   setFps: (fps: FrameRate) => void;
   setLoop: (loop: boolean) => void;
@@ -43,10 +47,16 @@ export interface PlaybackState {
   shuttleStop: () => void; // K
   stepFrames: (deltaFrames: number) => void;
   subscribeTime: (listener: TimeListener) => () => void;
+  subscribePreviewTime: (listener: TimeListener) => () => void;
 }
 
 function emitTime(t: number) {
   for (const fn of timeListeners) fn(t);
+  for (const fn of previewTimeListeners) fn(t);
+}
+
+function emitPreviewTime(t: number) {
+  for (const fn of previewTimeListeners) fn(t);
 }
 
 function stopLoop() {
@@ -104,6 +114,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
   return {
     isPlaying: false,
     currentTime: 0,
+    hoverTime: null,
     duration: 18,
     fps: 30,
     playbackRate: 1,
@@ -115,10 +126,10 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
       const rate = state.playbackRate === 0 ? 1 : state.playbackRate;
       const shouldRewind = !state.loop && rate > 0 && state.currentTime >= state.duration;
       if (shouldRewind) {
-        set({ currentTime: 0, isPlaying: true, playbackRate: rate });
+        set({ currentTime: 0, hoverTime: null, isPlaying: true, playbackRate: rate });
         emitTime(0);
       } else {
-        set({ isPlaying: true, playbackRate: rate });
+        set({ hoverTime: null, isPlaying: true, playbackRate: rate });
       }
       startLoop();
     },
@@ -137,6 +148,26 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
       const clamped = Math.min(Math.max(0, timeSec), get().duration);
       set({ currentTime: clamped });
       emitTime(clamped);
+    },
+
+    setHoverTime: (timeSec) => {
+      const state = get();
+      if (timeSec === null) {
+        if (state.hoverTime === null) return;
+        set({ hoverTime: null });
+        emitPreviewTime(state.currentTime);
+        return;
+      }
+      if (state.isPlaying) return;
+      const clamped = Math.min(Math.max(0, timeSec), state.duration);
+      if (state.hoverTime !== null && Math.abs(state.hoverTime - clamped) < 1e-4) return;
+      set({ hoverTime: clamped });
+      emitPreviewTime(clamped);
+    },
+
+    getPreviewTime: () => {
+      const state = get();
+      return state.hoverTime !== null && !state.isPlaying ? state.hoverTime : state.currentTime;
     },
 
     setDuration: (durationSec) => {
@@ -187,6 +218,13 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
       timeListeners.add(listener);
       return () => {
         timeListeners.delete(listener);
+      };
+    },
+
+    subscribePreviewTime: (listener) => {
+      previewTimeListeners.add(listener);
+      return () => {
+        previewTimeListeners.delete(listener);
       };
     },
   };
