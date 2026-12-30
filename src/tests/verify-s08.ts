@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import { evaluateCubicBezier, evaluateEasing } from '@/engine/animation/easing';
+import { evaluateLayerAtTime } from '@/engine/animation/evaluator';
+import {
+  DEFAULT_SIMPLE_SPRING,
+  evaluatePhysicsSpring,
+  physicsToSimpleSpring,
+  simpleSpringToPhysics,
+} from '@/engine/animation/spring';
+import { createAnimationBlock, createLayer } from '@/model/factories';
+
+export function runStageS08Verification() {
+  // 1. Relative vs Pinned + Settle into rest vs Move away from rest (F-060, F-061)
+  const layer = createLayer('rectangle', 'Card');
+  layer.transform.x = 200;
+  const posBlock = createAnimationBlock('position', 0, 2.0);
+  posBlock.values = { x: 100, y: 0, z: 0 };
+  posBlock.direction = 'settle-into-rest';
+  posBlock.mode = 'relative';
+  posBlock.easing = { kind: 'preset', name: 'Linear' };
+  layer.animations = [posBlock];
+
+  assert.equal(evaluateLayerAtTime(layer, 0).transform.x, 300, 'Settle starts at rest + offset (200 + 100)');
+  assert.equal(evaluateLayerAtTime(layer, 1.0).transform.x, 250, 'Midpoint interpolates linearly');
+  assert.equal(evaluateLayerAtTime(layer, 2.0).transform.x, 200, 'Settle lands on Design rest X=200');
+
+  // Moving Design X by +100 shifts Relative endpoints automatically
+  layer.transform.x = 300;
+  assert.equal(evaluateLayerAtTime(layer, 0).transform.x, 400, 'Relative mode follows Design edits');
+  assert.equal(evaluateLayerAtTime(layer, 2.0).transform.x, 300);
+
+  // Pinned mode locks start X=100 regardless of Design rest X=300
+  posBlock.mode = 'pinned';
+  assert.equal(evaluateLayerAtTime(layer, 0).transform.x, 100, 'Pinned locks absolute start X=100');
+  assert.equal(evaluateLayerAtTime(layer, 2.0).transform.x, 300, 'Pinned settles to rest X=300');
+
+  // 2. Deterministic Seeded Wiggle (F-062)
+  const wLayer = createLayer('rectangle');
+  const wig = createAnimationBlock('wiggle', 0, 2.0);
+  wig.values = { amplitude: 20, frequency: 4, seed: 7 };
+  wLayer.animations = [wig];
+  const wA = evaluateLayerAtTime(wLayer, 0.75).transform.x;
+  const wB = evaluateLayerAtTime(wLayer, 0.75).transform.x;
+  assert.equal(wA, wB, 'Seeded wiggle is bit-identical across evaluations');
+
+  // 3. Text Counter & Typewriter Entrance (F-063, F-064)
+  const tLayer = createLayer('text', 'Counter');
+  tLayer.entrance = { preset: 'Typewriter', duration: 1.0, easing: { kind: 'preset', name: 'Linear' } };
+  const halfTyped = evaluateLayerAtTime(tLayer, 0.5).typography?.text ?? '';
+  assert.ok(halfTyped.length > 0 && halfTyped.length < 'Made in Raylight'.length, 'Typewriter reveals partial text');
+
+  // 4. Cubic Bezier + Cut truncation & Spring Solver (F-065, F-066)
+  assert.equal(evaluateEasing({ kind: 'preset', name: 'Hold' }, 0.5), 0);
+  assert.equal(evaluateCubicBezier(1, 0.42, 0, 0.58, 1, 0.25), 1, 'Cut bezier still normalizes to 1 at t=1');
+
+  const phys = simpleSpringToPhysics(DEFAULT_SIMPLE_SPRING);
+  const backToSimple = physicsToSimpleSpring(phys);
+  assert.ok(Math.abs(backToSimple.bounce - DEFAULT_SIMPLE_SPRING.bounce) <= 2, 'Simple <-> Physics spring round-trip');
+  const bouncyPeak = evaluatePhysicsSpring(0.32, { stiffness: 260, damping: 10, mass: 1, velocity: 0 });
+  assert.ok(bouncyPeak > 1.0, `Underdamped bouncy spring overshoots > 1.0 (got ${bouncyPeak.toFixed(3)})`);
+
+  return 'ALL STAGE S08 ASSERTIONS PASSED';
+}

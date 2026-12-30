@@ -1,0 +1,302 @@
+import {
+  CURRENT_SCHEMA_VERSION,
+  type AnimationBlock,
+  type AnimatableProperty,
+  type CameraEndpoint,
+  type CameraMoveBlock,
+  type CompNode,
+  type LayerNode,
+  type LayerType,
+  type LightActor,
+  type LightType,
+  type PostEffectId,
+  type PostEffectNode,
+  type ProjectDocument,
+  type ShotNode,
+} from '@/model/project-document';
+
+let seq = 0;
+export function createId(prefix: string): string {
+  seq += 1;
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${prefix}_${Date.now().toString(36)}_${seq}_${rand}`;
+}
+
+export function createDefaultLight(type: LightType = 'Spot'): LightActor {
+  return {
+    id: createId('light'),
+    type,
+    name: type,
+    visible: true,
+    position: { x: 1.4, y: -5.7, z: 0.8 },
+    angle: -98,
+    aimAt: { x: -1.76, y: 0.56, z: 0.8 },
+    intensity: 4.9,
+    temperature: 6500,
+    color: 'FFFFFF',
+    coneAngle: 30,
+    coneSoft: 60,
+    reach: 0,
+    shadows: { enabled: true, strength: 70, soft: 50 },
+  };
+}
+
+export function createEffectNode(effectId: PostEffectId): PostEffectNode {
+  return {
+    id: createId('fx'),
+    effectId,
+    visible: true,
+    mix: 100,
+    maskSource: 'Everywhere',
+    params: {},
+  };
+}
+
+export function createDefaultCameraEndpoint(): CameraEndpoint {
+  return {
+    anchorX: 0,
+    anchorY: 0,
+    zoom: 1,
+    roll: 0,
+    orbitX: 0,
+    orbitY: 0,
+    pan: 0,
+    tilt: 0,
+  };
+}
+
+export function createCameraMoveBlock(startTime = 0, duration = 1): CameraMoveBlock {
+  return {
+    id: createId('cammove'),
+    startTime,
+    duration,
+    start: createDefaultCameraEndpoint(),
+    end: createDefaultCameraEndpoint(),
+    moveMode: 'Dolly',
+    shakeFrom: 0,
+    shakeTo: 0,
+    easing: { kind: 'preset', name: 'Ease in and out' },
+  };
+}
+
+export function createAnimationBlock(
+  property: AnimatableProperty,
+  startTime = 0,
+  duration = 1.5,
+): AnimationBlock {
+  return {
+    id: createId('anim'),
+    property,
+    startTime,
+    duration,
+    values: {},
+    direction: 'settle-into-rest',
+    mode: 'relative',
+    easing: { kind: 'preset', name: 'Ease out' },
+  };
+}
+
+export function createLayer(type: LayerType, name?: string): LayerNode {
+  const defaultNames: Record<LayerType, string> = {
+    effects: 'Effects',
+    group: 'Group',
+    rectangle: 'Rectangle',
+    ellipse: 'Ellipse',
+    polygon: 'Polygon',
+    line: 'Line',
+    arrow: 'Arrow',
+    image: 'Image',
+    video: 'Video',
+    text: 'Text',
+    model: '3D Model',
+    audio: 'Audio',
+  };
+
+  const base: LayerNode = {
+    id: createId('layer'),
+    type,
+    name: name ?? defaultNames[type],
+    visible: true,
+    locked: false,
+    pinnedToTop: false,
+    clipStart: 0,
+    clipDuration: 4,
+    transform: {
+      x: 0,
+      y: 0,
+      z: 0,
+      rotation: 0,
+      tiltX: 0,
+      tiltY: 0,
+      scale: 100,
+      width: type === 'text' ? 726 : 320,
+      height: type === 'text' ? 112 : 180,
+      depth: 0,
+      aspectLocked: type === 'image' || type === 'video',
+      pivot: { x: 0.5, y: 0.5 },
+      stacking: '3d',
+      lockToPlane: false,
+    },
+    blendMode: 'Normal',
+    opacity: 100,
+    cornerRadius: 0,
+    fill: { enabled: type !== 'image' && type !== 'effects', color: 'D9D9D9', opacity: 100 },
+    stroke: {
+      enabled: false,
+      color: 'D9D9D9',
+      opacity: 100,
+      alignment: 'Inside',
+      width: 0.6,
+      style: 'Solid',
+      join: 'Round',
+    },
+    mask: {
+      enabled: false,
+      visible: true,
+      shape: 'rectangle',
+      invert: false,
+      feather: 0,
+      opacity: 100,
+      grow: 0,
+    },
+    layerEffects: [],
+    animations: [],
+    entrance: null,
+    exit: null,
+  };
+
+  if (type === 'effects') {
+    base.adjustmentStrength = 100;
+    base.adjustmentEffects = [];
+  } else if (type === 'group') {
+    base.children = [];
+  } else if (type === 'text') {
+    base.fill = { enabled: true, color: 'C2C2C2', opacity: 100 };
+    base.typography = {
+      text: 'Made in Raylight',
+      fontFamily: 'Poppins',
+      weight: 'Medium',
+      fontSize: 86.4,
+      letterSpacing: 0,
+      lineHeight: 1.3,
+      alignH: 'center',
+      alignV: 'middle',
+      resize: 'Auto',
+      decoration: 'none',
+      textCase: 'As typed',
+      verticalTrim: 'Standard',
+      listStyle: 'None',
+      paragraphSpacing: 0,
+      truncate: false,
+      wrapStyle: 'Auto',
+    };
+  } else if (type === 'image') {
+    base.deviceFrame = {
+      enabled: false,
+      model: 'iPhone',
+      color: null,
+      screenFit: 'stretch',
+      statusBar: false,
+      homeBar: false,
+      gloss: 50,
+      reflection: 100,
+    };
+    base.staging = null;
+  }
+
+  return base;
+}
+
+export function createDefaultShot(name = 'Shot 1', startTime = 0, duration = 4.5): ShotNode {
+  const effects = createLayer('effects', 'Effects');
+  effects.adjustmentEffects = [
+    createEffectNode('Color grade'),
+    createEffectNode('Depth of field'),
+    createEffectNode('Bloom'),
+    createEffectNode('Vignette'),
+    createEffectNode('Color split'),
+    createEffectNode('Edge fade'),
+  ];
+
+  const rect = createLayer('rectangle', 'Rectangle');
+  rect.cornerRadius = 100;
+  rect.fill.opacity = 0;
+  rect.layerEffects = [
+    {
+      id: createId('lfx'),
+      effectId: 'Liquid glass',
+      visible: true,
+      params: { frost: 27, refract: 50, disperse: 40, shine: 100 },
+    },
+  ];
+
+  const phone = createLayer('image', 'Image');
+  phone.transform.width = 551;
+  phone.transform.height = 1197;
+  phone.transform.tiltX = -38;
+  phone.transform.tiltY = 20;
+  if (phone.deviceFrame) phone.deviceFrame.enabled = true;
+
+  const group = createLayer('group', 'Group');
+  group.children = [rect, phone];
+
+  return {
+    id: createId('shot'),
+    name,
+    startTime,
+    duration,
+    colorToken: '--color-asset-layer',
+    graded: false,
+    layers: [effects, group],
+    camera: {
+      position: { x: 0, y: 0, z: 1800 },
+      target: { x: 0, y: 0, z: 0 },
+      animations: [],
+      moves: [],
+    },
+    room: { enabled: true, ambience: 100, environment: 'Studio' },
+    lights: [createDefaultLight('Spot')],
+  };
+}
+
+export function createDefaultComp(name = 'Comp 1'): CompNode {
+  return {
+    id: createId('comp'),
+    kind: 'comp',
+    name,
+    canvasPosition: { x: 0, y: 0 },
+    preset: 'Landscape',
+    width: 1920,
+    height: 1080,
+    aspectLocked: false,
+    fps: 30,
+    lensMm: 39,
+    background: { type: 'color', hex: '000102' },
+    shots: [createDefaultShot('Shot 1', 0, 4.5)],
+    markers: [],
+  };
+}
+
+export function createProjectDocument(id = createId('proj'), name = 'Untitled project'): ProjectDocument {
+  const now = new Date().toISOString();
+  return {
+    id,
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+    name,
+    workspaceId: 'local-workspace',
+    folderId: null,
+    starred: false,
+    createdAt: now,
+    updatedAt: now,
+    canvas: {
+      zoom: 0.2,
+      pan: { x: 0, y: 0 },
+      layoutGridSize: 10,
+      layoutGridVisible: false,
+      looseLayers: [],
+      comps: [createDefaultComp('Comp 1')],
+    },
+    assets: {},
+    comments: [],
+  };
+}

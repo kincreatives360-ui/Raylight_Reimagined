@@ -1,0 +1,54 @@
+import * as THREE from 'three';
+import { buildShapeGeometry } from '@/engine/actors/shape-geometry';
+import { getCachedImageTexture, getCachedVideoTexture } from '@/engine/media/VideoTexturePool';
+import { applyBlendMode } from '@/engine/webgl/BlendModes';
+import { createLayerMaskTexture } from '@/engine/webgl/MaskRenderer';
+import { createStrokeMesh } from '@/engine/webgl/StrokeRenderer';
+import type { LayerNode, MediaAsset } from '@/model/project-document';
+
+export function createMediaActor(
+  layer: LayerNode,
+  assets: Record<string, MediaAsset>,
+  timeSec = 0,
+): THREE.Group {
+  const group = new THREE.Group();
+  group.name = layer.id;
+  group.userData.layerId = layer.id;
+
+  const w = Math.max(16, layer.transform.width);
+  const h = Math.max(16, layer.transform.height);
+  const asset = layer.assetId ? assets[layer.assetId] : undefined;
+  const texture = asset?.url
+    ? layer.type === 'video'
+      ? getCachedVideoTexture(asset.url, timeSec) ?? undefined
+      : getCachedImageTexture(asset.url)
+    : undefined;
+  const alphaMap = createLayerMaskTexture(w, h, layer.mask);
+
+  const geom =
+    layer.cornerRadius > 0
+      ? buildShapeGeometry('rectangle', w, h, layer.cornerRadius, 0)
+      : new THREE.PlaneGeometry(w, h);
+
+  const mat = new THREE.MeshStandardMaterial({
+    map: texture ?? null,
+    color: texture ? new THREE.Color('#ffffff') : new THREE.Color('#182030'),
+    roughness: 0.35,
+    metalness: 0.1,
+    transparent: layer.opacity < 100 || Boolean(alphaMap),
+    opacity: layer.opacity / 100,
+    alphaMap: alphaMap ?? null,
+    side: THREE.DoubleSide,
+  });
+
+  applyBlendMode(mat, layer.blendMode);
+
+  const mesh = new THREE.Mesh(geom, mat);
+  mesh.userData.layerId = layer.id;
+  group.add(mesh);
+
+  const strokeMesh = createStrokeMesh(w, h, layer.cornerRadius, layer.stroke);
+  if (strokeMesh) group.add(strokeMesh);
+
+  return group;
+}
