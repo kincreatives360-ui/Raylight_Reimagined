@@ -189,3 +189,4 @@ export function ShotTimelineView({ comp, shot, pixelsPerSecond }: ShotTimelineVi
       </Button>
     </div>
   );
+}
