@@ -70,16 +70,32 @@ export function runStageS10Verification(): string {
         fontSize: 42,
         fillHex: '#FFFFFF',
       },
+      {
+        name: 'Nested frame',
+        type: 'FRAME',
+        x: 650,
+        y: 100,
+        width: 500,
+        height: 500,
+        children: [
+          { name: 'Nested card', type: 'RECTANGLE', x: 700, y: 150, width: 100, height: 80 },
+        ],
+      },
     ],
   });
 
   assert(imported.kind === 'screen', `Expected screen comp kind, got ${imported.kind}`);
   assert(imported.width === 1440 && imported.height === 900, 'Imported comp dimensions mismatch');
-  assert(imported.shots[0].layers.length === 2, 'Expected 2 imported layers');
+  assert(imported.shots[0].layers.length === 3, 'Expected 3 imported layers');
   assert(imported.shots[0].layers[0].type === 'rectangle', 'First layer should be rectangle');
   assert(imported.shots[0].layers[0].cornerRadius === 24, 'Corner radius should transfer');
+  assert(imported.shots[0].layers[0].transform.x === -420, 'Shape is centered from its Figma top-left position');
+  assert(imported.shots[0].layers[0].transform.y === -210, 'Shape vertical center is aligned to the Figma frame');
   assert(imported.shots[0].layers[1].type === 'text', 'Second layer should be text');
   assert(imported.shots[0].layers[1].typography?.text === 'Ship Faster', 'Text content should transfer');
+  assert(imported.shots[0].layers[1].transform.x === -420, 'Text is centered from its Figma top-left position');
+  assert(imported.shots[0].layers[2].type === 'group', 'Nested Figma frame imports as a group');
+  assert(imported.shots[0].layers[2].children?.[0].name === 'Nested card', 'Nested frame children are retained');
 
   return `Stage S10 PASS: ${RAYLIGHT_COMMANDS.length} commands, 720p/1080p/4K export dimensions, cloud/browser codec routing, and Figma frame importer verified.`;
 }

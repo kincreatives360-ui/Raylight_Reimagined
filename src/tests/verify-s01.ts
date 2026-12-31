@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { applyFullGradeToRgba } from '@/engine/postfx/shaders/grading/primary-grade.glsl';
 import { ALL_BACKGROUND_SHADERS, getBackgroundShader } from '@/engine/shaders/backgrounds';
+import { CURATED_BACKGROUND_IMAGES, resolveImageBackgroundUrl } from '@/engine/shaders/backgrounds/curated-images';
 import { normalizeBgHex, resolveBgShaderUniforms } from '@/engine/shaders/backgrounds/types';
 import { removeLayerById } from '@/lib/layer-tree-ops';
 import { coerceProjectDocument } from '@/model/coerce';
@@ -218,6 +219,20 @@ export function runStageS01Verification() {
   const voxelsDef = getBackgroundShader('Voxels');
   const clearedVoxels = resolveBgShaderUniforms(voxelsDef, { type: 'shader', shaderId: 'Voxels', params: {} });
   assert.equal(clearedVoxels.params[3], 100, 'unused uP3 slot resets to 100');
+
+  assert.equal(CURATED_BACKGROUND_IMAGES.length, 18, '18 curated background image presets available');
+  assert.ok(
+    resolveImageBackgroundUrl({ type: 'image', assetId: '', presetId: 'red-distortion-2' }).startsWith('data:image/'),
+    'Curated preset resolves to offline data URL',
+  );
+  assert.equal(
+    resolveImageBackgroundUrl(
+      { type: 'image', assetId: 'custom_1', presetId: 'bg-1' },
+      { custom_1: { id: 'custom_1', name: 'bg.png', kind: 'image', url: 'blob:test-bg', createdAt: '' } },
+    ),
+    'blob:test-bg',
+    'Uploaded assetId takes precedence over presetId',
+  );
 
   return 'ALL STAGE S01 ASSERTIONS PASSED';
 }

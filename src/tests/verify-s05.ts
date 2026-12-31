@@ -33,6 +33,17 @@ export function runStageS05Verification() {
   assert.ok(removeLayerById(shot.layers, extra.id) !== null);
   assert.equal(countAssetUsage([shot], 'asset_123'), 0);
 
+  const nestedChild = createLayer('rectangle', 'Nested child');
+  const innerGroup = createLayer('group', 'Inner');
+  innerGroup.children = [nestedChild];
+  const outerGroup = createLayer('group', 'Outer');
+  outerGroup.children = [innerGroup];
+  shot.layers.push(outerGroup);
+  assert.equal(ungroupLayerInShot(shot, innerGroup.id), true, 'Nested group can be ungrouped');
+  assert.equal(outerGroup.children?.[0].id, nestedChild.id, 'Nested group children replace it in place');
+  assert.equal(ungroupLayerInShot(shot, outerGroup.id), true, 'Parent group can then be ungrouped');
+  assert.ok(shot.layers.some((layer) => layer.id === nestedChild.id));
+
   // 2. Insert Element Catalog (8 categories + 9 icon packs)
   assert.equal(ELEMENT_CATEGORIES.length, 8);
   assert.equal(ICON_PACKS.length, 9);

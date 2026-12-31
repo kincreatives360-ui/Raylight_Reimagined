@@ -96,6 +96,8 @@ uniform vec2 uQuadSize;
 uniform vec2 uContentSize;
 uniform float uCornerRadius;
 uniform float uIsEllipse;
+uniform float uIsPolygon;
+uniform float uPolygonSides;
 uniform float uBlurPx;
 uniform float uBlurMode; // 0=Uniform, 1=Progressive, 2=Directional, 3=Radial
 uniform float uBlurAngle;
@@ -130,6 +132,7 @@ uniform float uSpectrumOffset;
 uniform vec3 uSpec0;
 uniform vec3 uSpec1;
 uniform vec3 uSpec2;
+uniform float uBackdropAmount;
 
 float ign(vec2 fragCoord) {
   return fract(52.9829189 * fract(dot(fragCoord, vec2(0.06711056, 0.00583715))));
@@ -140,12 +143,20 @@ float sdRoundedBox(vec2 p, vec2 b, float r) {
   return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
 }
 
+float sdRegularPolygon(vec2 p, float radius, float sides) {
+  float sector = 6.28318530718 / max(3.0, sides);
+  float angle = atan(p.y, p.x);
+  return cos(floor(0.5 + angle / sector) * sector - angle) * length(p) - radius;
+}
+
 vec4 sampleLayerAt(vec2 localPos) {
   vec2 halfC = uContentSize * 0.5;
   float r = min(uCornerRadius, min(halfC.x, halfC.y));
   float d = uIsEllipse > 0.5
     ? (length(localPos / max(vec2(1.0), halfC)) - 1.0) * min(halfC.x, halfC.y)
-    : sdRoundedBox(localPos, halfC, r);
+    : uIsPolygon > 0.5
+      ? sdRegularPolygon(localPos, min(halfC.x, halfC.y), uPolygonSides)
+      : sdRoundedBox(localPos, halfC, r);
   float edgeAlpha = 1.0 - smoothstep(-0.75, 0.75, d);
   if (edgeAlpha <= 0.001) return vec4(0.0);
 
@@ -256,6 +267,9 @@ void main() {
     rgb *= scan * sub;
   }
 
+  // Frosted-glass tint remains active when other surface effects share this shader.
+  rgb = mix(rgb, vec3(1.0), uBackdropAmount);
+
   gl_FragColor = vec4(clamp(rgb, 0.0, 2.0), col.a * uOpacity);
 }
 `;
@@ -315,8 +329,10 @@ function createSoftFieldMesh(opts: {
 function applyVertexDeformation(
   mesh: THREE.Mesh,
   layer: LayerNode,
-  w: number,
-  h: number,
+  quadW: number,
+  quadH: number,
+  contentW: number,
+  contentH: number,
   timeSec: number,
 ): void {
   const warpFx = layer.layerEffects.find((fx) => fx.effectId === 'Warp' && fx.visible);
@@ -325,10 +341,10 @@ function applyVertexDeformation(
 
   // Replace simple 1x1 plane with subdivided 24x24 grid for smooth vertex deformation
   mesh.geometry.dispose();
-  const geom = new THREE.PlaneGeometry(w, h, 24, 24);
+  const geom = new THREE.PlaneGeometry(quadW, quadH, 24, 24);
   const pos = geom.attributes.position;
-  const halfW = Math.max(1, w * 0.5);
-  const halfH = Math.max(1, h * 0.5);
+  const halfW = Math.max(1, contentW * 0.5);
+  const halfH = Math.max(1, contentH * 0.5);
 
   for (let i = 0; i < pos.count; i++) {
     let x = pos.getX(i);
@@ -343,7 +359,7 @@ function applyVertexDeformation(
       const size = Math.max(0.1, Number(warpFx.params.size ?? 39) / 50);
       const r = Math.hypot(nx, ny);
       if (mode === 'Bulge') {
-        const lift = Math.exp(-(r * r) / (size * size)) * force * Math.min(w, h) * 0.22;
+        const lift = Math.exp(-(r * r) / (size * size)) * force * Math.min(contentW, contentH) * 0.22;
         z += lift;
       } else if (mode === 'Ripple') {
         z += Math.sin(r * 10.0 / size - timeSec * 2.5) * force * 24;
@@ -488,8 +504,10 @@ export function applyPerLayerEffects(
   const screenFx = visibleFx.find((fx) => fx.effectId === 'Screen');
   const spectrumFx = visibleFx.find((fx) => fx.effectId === 'Spectrum');
   const backdropBlurFx = visibleFx.find((fx) => fx.effectId === 'Backdrop blur');
+  let activeQuadW = w;
+  let activeQuadH = h;
 
-  if (blurFx || filtersFx || gradeFx || screenFx || spectrumFx || hasGpuMask) {
+  if (blurFx || filtersFx || gradeFx || screenFx || spectrumFx || backdropBlurFx || hasGpuMask) {
     const blurPx = blurFx ? Number(blurFx.params.radius ?? 16) : 0;
     const blurModeStr = blurFx ? String(blurFx.params.mode ?? 'Uniform') : 'Uniform';
     const blurMode =
@@ -499,6 +517,8 @@ export function applyPerLayerEffects(
     const pad = blurPx > 0.25 ? blurPx * 2.5 + 8 + maskPad : maskPad;
     const quadW = w + pad * 2;
     const quadH = h + pad * 2;
+    activeQuadW = quadW;
+    activeQuadH = quadH;
 
     const lookId = gradeFx ? (String(gradeFx.params.look ?? 'None') as GradeLookId) : 'None';
     const lookPreset = LOOK_PRESETS[lookId];
@@ -530,11 +550,13 @@ export function applyPerLayerEffects(
         tMap: { value: texture },
         uHasMap: { value: texture ? 1 : 0 },
         uFillColor: { value: new THREE.Color(`#${fillHex.replace(/^#/, '')}`) },
-        uOpacity: { value: layerOpacity * (layer.type === 'rectangle' || layer.type === 'ellipse' ? (layer.fill.enabled ? layer.fill.opacity / 100 : 0) : 1) },
+        uOpacity: { value: layerOpacity * (layer.type === 'rectangle' || layer.type === 'ellipse' || layer.type === 'polygon' ? (layer.fill.enabled ? layer.fill.opacity / 100 : 0) : 1) },
         uQuadSize: { value: new THREE.Vector2(quadW, quadH) },
         uContentSize: { value: new THREE.Vector2(w, h) },
         uCornerRadius: { value: layer.cornerRadius },
         uIsEllipse: { value: isEllipse ? 1 : 0 },
+        uIsPolygon: { value: layer.type === 'polygon' ? 1 : 0 },
+        uPolygonSides: { value: Math.max(3, layer.polygonSides ?? 3) },
         uBlurPx: { value: blurPx },
         uBlurMode: { value: blurMode },
         uBlurAngle: { value: blurAngleRad },
@@ -561,6 +583,7 @@ export function applyPerLayerEffects(
         uSpec0: { value: new THREE.Color(sc0) },
         uSpec1: { value: new THREE.Color(sc1) },
         uSpec2: { value: new THREE.Color(sc2) },
+        uBackdropAmount: { value: backdropBlurFx ? Math.min(0.4, Number(backdropBlurFx.params.radius ?? 24) / 160) : 0 },
       },
     });
 
@@ -581,15 +604,10 @@ export function applyPerLayerEffects(
         flow: Number(spectrumFx.params.flow ?? 0),
       };
     }
-  } else if (backdropBlurFx && primaryMesh.material instanceof THREE.MeshStandardMaterial) {
-    const r = Math.min(1, Math.max(0.05, Number(backdropBlurFx.params.radius ?? 24) / 60));
-    primaryMesh.material.transparent = true;
-    primaryMesh.material.opacity = Math.min(primaryMesh.material.opacity, 0.72);
-    primaryMesh.material.roughness = Math.max(primaryMesh.material.roughness, r);
   }
 
   // 4. Warp & Fabric smooth vertex deformation
-  applyVertexDeformation(primaryMesh, layer, w, h, timeSec);
+  applyVertexDeformation(primaryMesh, layer, activeQuadW, activeQuadH, w, h, timeSec);
 
   // 5. Trails (multi-echo decaying trail meshes)
   const trailsFx = visibleFx.find((fx) => fx.effectId === 'Trails');

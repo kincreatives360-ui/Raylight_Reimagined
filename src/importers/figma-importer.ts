@@ -27,10 +27,12 @@ export function importFigmaFrame(frame: FigmaNodeInput): CompNode {
   const convert = (node: FigmaNodeInput): LayerNode => {
     if (node.type === 'TEXT') {
       const t = createLayer('text', node.name || 'Text');
-      t.transform.x = (node.x ?? 0) - comp.width / 2;
-      t.transform.y = (node.y ?? 0) - comp.height / 2;
-      t.transform.width = node.width ?? 320;
-      t.transform.height = node.height ?? 60;
+      const w = node.width ?? 320;
+      const h = node.height ?? 60;
+      t.transform.x = (node.x ?? 0) + w / 2 - comp.width / 2;
+      t.transform.y = (node.y ?? 0) + h / 2 - comp.height / 2;
+      t.transform.width = w;
+      t.transform.height = h;
       if (t.typography) {
         t.typography.text = node.characters ?? node.name ?? 'Text';
         if (node.fontSize) t.typography.fontSize = node.fontSize;
@@ -38,16 +40,18 @@ export function importFigmaFrame(frame: FigmaNodeInput): CompNode {
       if (node.fillHex) t.fill.color = node.fillHex.replace(/^#/, '');
       return t;
     }
-    if (node.type === 'GROUP' && node.children) {
+    if ((node.type === 'GROUP' || node.type === 'FRAME') && node.children) {
       const g = createLayer('group', node.name || 'Group');
       g.children = node.children.map(convert);
       return g;
     }
     const r = createLayer('rectangle', node.name || 'Rectangle');
-    r.transform.x = (node.x ?? 0) - comp.width / 2;
-    r.transform.y = (node.y ?? 0) - comp.height / 2;
-    r.transform.width = node.width ?? 200;
-    r.transform.height = node.height ?? 120;
+    const w = node.width ?? 200;
+    const h = node.height ?? 120;
+    r.transform.x = (node.x ?? 0) + w / 2 - comp.width / 2;
+    r.transform.y = (node.y ?? 0) + h / 2 - comp.height / 2;
+    r.transform.width = w;
+    r.transform.height = h;
     if (node.cornerRadius) r.cornerRadius = Math.min(100, node.cornerRadius);
     if (node.fillHex) r.fill.color = node.fillHex.replace(/^#/, '');
     return r;

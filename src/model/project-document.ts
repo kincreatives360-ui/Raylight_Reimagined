@@ -400,6 +400,7 @@ export interface ShotNode {
   duration: number;
   colorToken: '--color-shot' | '--color-asset-layer' | '--color-text';
   graded: boolean;
+  background?: CompBackground;
   layers: LayerNode[];
   camera: CameraActor;
   room: RoomActor;
@@ -408,7 +409,15 @@ export interface ShotNode {
 
 export type CompBackground =
   | { type: 'color'; hex: string }
-  | { type: 'image'; assetId: string }
+  | {
+      type: 'image';
+      assetId: string;
+      presetId?: string;
+      fit?: 'cover' | 'contain';
+      dim?: number;
+      blur?: number;
+      backdropHex?: string;
+    }
   | {
       type: 'shader';
       shaderId: BackgroundShaderId;

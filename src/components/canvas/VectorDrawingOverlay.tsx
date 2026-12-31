@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { findLayerById, updateLayerById } from '@/lib/layer-tree-ops';
 import { createLayer } from '@/model/factories';
 import type { CompNode, LayerType } from '@/model/project-document';
+import { computeCompMatteRect } from '@/engine/webgl/CameraController';
 import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
 
@@ -42,12 +43,11 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
 
   const toCompCoords = (clientX: number, clientY: number) => {
     const rect = svgRef.current?.getBoundingClientRect();
-    if (!rect || rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0, sx: 0, sy: 0 };
-    const sx = ((clientX - rect.left) / rect.width) * 1000;
-    const sy = ((clientY - rect.top) / rect.height) * 562;
-    const x = ((clientX - rect.left) / rect.width - 0.5) * comp.width;
-    const y = ((clientY - rect.top) / rect.height - 0.5) * comp.height;
-    return { x, y, sx, sy };
+    if (!rect || rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0 };
+    const matte = computeCompMatteRect(rect.width, rect.height, comp.width, comp.height, 12);
+    const x = ((clientX - rect.left - matte.left) / Math.max(1, matte.width) - 0.5) * comp.width;
+    const y = ((clientY - rect.top - matte.top) / Math.max(1, matte.height) - 0.5) * comp.height;
+    return { x, y };
   };
 
   const commitPenPath = (closed: boolean) => {
@@ -128,8 +128,8 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
     const editLayer = shot ? findLayerById(shot.layers, vectorEditLayerId) : null;
     if (editLayer?.vectorPoints && editLayer.vectorPoints.length >= 2) {
       const toSvg = (px: number, py: number) => ({
-        x: ((editLayer.transform.x + px) / comp.width + 0.5) * 1000,
-        y: ((editLayer.transform.y + py) / comp.height + 0.5) * 562,
+        x: editLayer.transform.x + px + comp.width / 2,
+        y: editLayer.transform.y + py + comp.height / 2,
       });
 
       return (
@@ -137,8 +137,9 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
           <svg
             ref={svgRef}
             aria-label="Vector edit overlay"
-            viewBox="0 0 1000 562"
+            viewBox={`0 0 ${comp.width} ${comp.height}`}
             preserveAspectRatio="xMidYMid meet"
+            style={{ padding: 12, boxSizing: 'border-box' }}
             onPointerMove={(e) => {
               if (draggingVertexIdx === null) return;
               const { x, y } = toCompCoords(e.clientX, e.clientY);
@@ -159,8 +160,8 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
           >
             <rect
               data-vector-edit-background="true"
-              width="1000"
-              height="562"
+              width={comp.width}
+              height={comp.height}
               fill="transparent"
               onClick={() => setVectorEditLayerId(null)}
             />
@@ -214,19 +215,20 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
   if (activeTool === 'pen') {
     const firstPt = penPoints[0];
     const svgPts = penPoints.map((p) => ({
-      x: (p.x / comp.width + 0.5) * 1000,
-      y: (p.y / comp.height + 0.5) * 562,
+      x: p.x + comp.width / 2,
+      y: p.y + comp.height / 2,
     }));
     const cursorSvg = penCursor
-      ? { x: (penCursor.x / comp.width + 0.5) * 1000, y: (penCursor.y / comp.height + 0.5) * 562 }
+      ? { x: penCursor.x + comp.width / 2, y: penCursor.y + comp.height / 2 }
       : null;
 
     return (
       <svg
         ref={svgRef}
         aria-label="Pen drawing overlay"
-        viewBox="0 0 1000 562"
+        viewBox={`0 0 ${comp.width} ${comp.height}`}
         preserveAspectRatio="xMidYMid meet"
+        style={{ padding: 12, boxSizing: 'border-box' }}
         onPointerMove={(e) => {
           const { x, y } = toCompCoords(e.clientX, e.clientY);
           setPenCursor({ x, y });
@@ -390,15 +392,16 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
   };
 
   const preview = shapeDrag ? computeShapeBox(shapeDrag) : null;
-  const toSvgX = (wx: number) => (wx / comp.width + 0.5) * 1000;
-  const toSvgY = (wy: number) => (wy / comp.height + 0.5) * 562;
+  const toSvgX = (wx: number) => wx + comp.width / 2;
+  const toSvgY = (wy: number) => wy + comp.height / 2;
 
   return (
     <svg
       ref={svgRef}
       aria-label="Shape drawing overlay"
-      viewBox="0 0 1000 562"
+      viewBox={`0 0 ${comp.width} ${comp.height}`}
       preserveAspectRatio="xMidYMid meet"
+      style={{ padding: 12, boxSizing: 'border-box' }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -409,8 +412,8 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
           <ellipse
             cx={toSvgX(preview.left + preview.width / 2)}
             cy={toSvgY(preview.top + preview.height / 2)}
-            rx={(preview.width / comp.width) * 500}
-            ry={(preview.height / comp.height) * 281}
+            rx={preview.width / 2}
+            ry={preview.height / 2}
             fill="rgba(217, 217, 217, 0.25)"
             stroke="var(--primary)"
             strokeWidth="1.5"
@@ -428,8 +431,8 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
           <rect
             x={toSvgX(preview.left)}
             y={toSvgY(preview.top)}
-            width={(preview.width / comp.width) * 1000}
-            height={(preview.height / comp.height) * 562}
+            width={preview.width}
+            height={preview.height}
             fill="rgba(217, 217, 217, 0.25)"
             stroke="var(--primary)"
             strokeWidth="1.5"

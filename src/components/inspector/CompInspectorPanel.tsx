@@ -1,12 +1,11 @@
 import { toast } from 'sonner';
+import { BackgroundSection } from '@/components/inspector/BackgroundSection';
 import { Button } from '@/components/ui/Button';
-import { ColorRow } from '@/components/ui/ColorRow';
 import { Icon } from '@/components/ui/Icon';
 import { Input } from '@/components/ui/Input';
 import { NumberField } from '@/components/ui/NumberField';
 import { Select } from '@/components/ui/Select';
-import { ALL_BACKGROUND_SHADERS, getBackgroundShader } from '@/engine/shaders/backgrounds';
-import type { BackgroundShaderId, CompNode, CompPresetId, FrameRate } from '@/model/project-document';
+import type { CompNode, CompPresetId, FrameRate } from '@/model/project-document';
 import { useRouter } from '@/router';
 import { useDocumentStore } from '@/stores/document-store';
 import { useWebGLStore } from '@/stores/webgl-store';
@@ -65,10 +64,6 @@ export function CompInspectorPanel({
       if (target) fn(target);
     });
   };
-
-  const bgHex = comp.background.type === 'color' ? comp.background.hex : '000102';
-  const activeShaderDef =
-    comp.background.type === 'shader' ? getBackgroundShader(comp.background.shaderId) : null;
 
   return (
     <div className="space-y-4 text-xs">
@@ -215,105 +210,19 @@ export function CompInspectorPanel({
         </div>
       ) : null}
 
-      {/* Background: Color | Image | Shader (18 Shaders + Uniform Scrubbers) */}
-      <div className="space-y-2">
-        <label className="text-[11px] text-muted-foreground">Background</label>
-        <div className="grid grid-cols-3 gap-0.5 rounded-md bg-secondary/70 p-0.5">
-          {(['color', 'image', 'shader'] as const).map((bgType) => (
-            <Button
-              key={bgType}
-              variant="ghost"
-              size="xs"
-              aria-pressed={comp.background.type === bgType}
-              onClick={() =>
-                updateComp(`Background ${bgType}`, (c) => {
-                  if (bgType === 'color') c.background = { type: 'color', hex: bgHex };
-                  else if (bgType === 'image') c.background = { type: 'image', assetId: '' };
-                  else c.background = { type: 'shader', shaderId: 'Silk', params: { speed: 1 } };
-                })
-              }
-              className="h-5 capitalize text-[11px]"
-            >
-              {bgType}
-            </Button>
-          ))}
-        </div>
-
-        {comp.background.type === 'color' ? (
-          <ColorRow
-            hex={bgHex}
-            showKeyframe={showKeyframes}
-            onChangeHex={(hex) => updateComp('Background color', (c) => { c.background = { type: 'color', hex }; })}
-          />
-        ) : comp.background.type === 'shader' && activeShaderDef ? (
-          <div className="space-y-2">
-            <Select
-              ariaLabel="Background shader"
-              value={comp.background.shaderId}
-              options={ALL_BACKGROUND_SHADERS.map((s) => s.id)}
-              onValueChange={(val) =>
-                updateComp('Change shader', (c) => {
-                  c.background = {
-                    type: 'shader',
-                    shaderId: val as BackgroundShaderId,
-                    params: { speed: 1 },
-                  };
-                })
-              }
-              className="h-6"
-            />
-
-            {activeShaderDef.defaultPalette && activeShaderDef.defaultPalette.length > 0 ? (
-              <div className="space-y-1">
-                <span className="text-[10px] text-muted-foreground">Palette</span>
-                <div className="space-y-1">
-                  {(comp.background.type === 'shader' && comp.background.palette?.length
-                    ? comp.background.palette
-                    : activeShaderDef.defaultPalette
-                  ).map((swatchHex, idx) => (
-                    <ColorRow
-                      key={idx}
-                      hex={swatchHex}
-                      onChangeHex={(nextHex) =>
-                        updateComp('Shader palette', (c) => {
-                          if (c.background.type !== 'shader') return;
-                          const pal = c.background.palette?.length
-                            ? [...c.background.palette]
-                            : [...(activeShaderDef.defaultPalette ?? [])];
-                          pal[idx] = nextHex;
-                          c.background.palette = pal;
-                        })
-                      }
-                    />
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
-            <div className="grid grid-cols-2 gap-1">
-              {activeShaderDef.params.map((p) => (
-                <NumberField
-                  key={p.key}
-                  prefix={p.label}
-                  unit={p.unit}
-                  value={Number(
-                    (comp.background.type === 'shader' ? comp.background.params[p.key] : undefined) ??
-                      p.defaultValue,
-                  )}
-                  min={p.min}
-                  max={p.max}
-                  step={p.step ?? 1}
-                  onChange={(val) =>
-                    updateComp(`Shader ${p.label}`, (c) => {
-                      if (c.background.type === 'shader') c.background.params[p.key] = val;
-                    })
-                  }
-                />
-              ))}
-            </div>
-          </div>
-        ) : null}
-      </div>
+      {/* Background: Color | Image | Shader */}
+      <BackgroundSection
+        mode="comp"
+        background={comp.background}
+        showKeyframes={showKeyframes}
+        onBeginTx={beginTransaction}
+        onEndTx={(ok) => (ok ? commitTransaction() : abortTransaction())}
+        onChangeBackground={(label, next) =>
+          updateComp(label, (c) => {
+            if (next) c.background = next;
+          })
+        }
+      />
 
       {/* Layout Guide Section (Canvas Overview & Design Mode) */}
       {!inComp || !showFrameRate ? (

@@ -8,7 +8,7 @@ import { createTextActor } from '@/engine/actors/TextActor';
 import { evaluateLayerAtTime } from '@/engine/animation/evaluator';
 import { createThreeLight } from '@/engine/lighting/LightActor';
 import { applyRoomEnvironment } from '@/engine/lighting/RoomEnvironment';
-import { getCachedImageTexture, getCachedVideoTexture } from '@/engine/media/VideoTexturePool';
+import { getCachedVideoTexture } from '@/engine/media/VideoTexturePool';
 import { applyLayerTransform } from '@/engine/webgl/TransformEngine';
 import type { CompNode, LayerNode, MediaAsset, ShotNode } from '@/model/project-document';
 import { useVideoGradeStore } from '@/stores/video-grade-store';
@@ -238,8 +238,9 @@ export function buildShotScene(
 
   // Lit 3D background backdrop plane so Spot / Point / Area / Sun / Room lights illuminate
   // and cast shadows onto solid color and image backgrounds when custom lighting is active.
-  if (comp.background.type === 'color' && hasCustomLighting) {
-    const cleanHex = (comp.background.hex ?? '000102').replace(/^#/, '');
+  const effectiveBg = shot.background ?? comp.background;
+  if (effectiveBg.type === 'color' && hasCustomLighting) {
+    const cleanHex = (effectiveBg.hex ?? '000102').replace(/^#/, '');
     const backdropGeom = new THREE.PlaneGeometry(comp.width * 6, comp.height * 6);
     const backdropMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(`#${cleanHex}`),
@@ -251,28 +252,14 @@ export function buildShotScene(
     backdrop.receiveShadow = true;
     backdrop.userData.isBackgroundBackdrop = true;
     scene.add(backdrop);
-  } else if (comp.background.type === 'image') {
-    const asset = assets[comp.background.assetId];
-    const tex = asset?.url ? getCachedImageTexture(asset.url) : undefined;
-    if (tex) {
-      const backdropGeom = new THREE.PlaneGeometry(comp.width * 2, comp.height * 2);
-      const backdropMat = hasCustomLighting
-        ? new THREE.MeshStandardMaterial({
-            map: tex,
-            color: new THREE.Color('#ffffff'),
-            roughness: 0.65,
-            metalness: 0.05,
-          })
-        : new THREE.MeshBasicMaterial({
-            map: tex,
-            color: new THREE.Color('#ffffff'),
-          });
-      const backdrop = new THREE.Mesh(backdropGeom, backdropMat);
-      backdrop.position.set(0, 0, -240);
-      backdrop.receiveShadow = true;
-      backdrop.userData.isBackgroundBackdrop = true;
-      scene.add(backdrop);
-    }
+  } else if (effectiveBg.type === 'image' && hasCustomLighting) {
+    const backdropGeom = new THREE.PlaneGeometry(comp.width * 6, comp.height * 6);
+    const backdropMat = new THREE.ShadowMaterial({ opacity: 0.45 });
+    const backdrop = new THREE.Mesh(backdropGeom, backdropMat);
+    backdrop.position.set(0, 0, -240);
+    backdrop.receiveShadow = true;
+    backdrop.userData.isBackgroundBackdrop = true;
+    scene.add(backdrop);
   }
 
   // Layer hierarchy (evaluated declaratively at shot-local time)

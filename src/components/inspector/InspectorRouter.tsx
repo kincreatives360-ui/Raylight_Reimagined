@@ -1,4 +1,5 @@
 import { AnimateTabInspector } from '@/components/inspector/AnimateTabInspector';
+import { BackgroundSection } from '@/components/inspector/BackgroundSection';
 import { CameraMoveInspector } from '@/components/inspector/CameraMoveInspector';
 import { CompInspectorPanel } from '@/components/inspector/CompInspectorPanel';
 import { EffectsLayerInspector } from '@/components/inspector/EffectsLayerInspector';
@@ -14,15 +15,11 @@ import { StrokeSection } from '@/components/inspector/sections/StrokeSection';
 import { TiltSection } from '@/components/inspector/sections/TiltSection';
 import { TypographySection } from '@/components/inspector/sections/TypographySection';
 import { Button } from '@/components/ui/Button';
-import { ColorRow } from '@/components/ui/ColorRow';
 import { Icon } from '@/components/ui/Icon';
-import { Select } from '@/components/ui/Select';
-import { ALL_BACKGROUND_SHADERS } from '@/engine/shaders/backgrounds';
 import { findLayerById, updateLayerById } from '@/lib/layer-tree-ops';
 import { createAnimationBlock } from '@/model/factories';
 import type {
   AnimatableProperty,
-  BackgroundShaderId,
   CompNode,
   LayerNode,
   ShotNode,
@@ -66,79 +63,43 @@ function findShotHeroLayer(shot: ShotNode): LayerNode | null {
 
 function ShotFooterSections({
   comp,
+  shot,
   showKeyframes,
   onOpenExport,
   topBorder = true,
 }: {
   comp: CompNode;
+  shot: ShotNode;
   showKeyframes: boolean;
   onOpenExport?: () => void;
   topBorder?: boolean;
 }) {
   const mutate = useDocumentStore((s) => s.mutate);
-  const bgHex = comp.background.type === 'color' ? comp.background.hex : '000102';
-
-  const updateComp = (label: string, fn: (c: CompNode) => void) => {
-    mutate(label, (draft) => {
-      const target = draft.canvas.comps.find((c) => c.id === comp.id);
-      if (target) fn(target);
-    });
-  };
+  const beginTransaction = useDocumentStore((s) => s.beginTransaction);
+  const commitTransaction = useDocumentStore((s) => s.commitTransaction);
+  const abortTransaction = useDocumentStore((s) => s.abortTransaction);
+  const fallbackHex = comp.background.type === 'color' ? comp.background.hex : '000102';
 
   return (
     <div className={topBorder ? 'space-y-3 border-t border-border pt-3 text-xs' : 'space-y-3 text-xs'}>
-      <div className="space-y-2" data-ui="inspector.shot-background">
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-medium text-muted-foreground">Background</span>
-          <div className="grid grid-cols-3 gap-0.5 rounded-md bg-secondary/70 p-0.5">
-            {(['color', 'image', 'shader'] as const).map((bgType) => (
-              <Button
-                key={bgType}
-                variant="ghost"
-                size="xs"
-                aria-pressed={comp.background.type === bgType}
-                onClick={() =>
-                  updateComp(`Background ${bgType}`, (c) => {
-                    if (bgType === 'color') c.background = { type: 'color', hex: bgHex };
-                    else if (bgType === 'image') c.background = { type: 'image', assetId: '' };
-                    else c.background = { type: 'shader', shaderId: 'Silk', params: { speed: 1 } };
-                  })
-                }
-                className="h-5 px-1.5 capitalize text-[10px]"
-              >
-                {bgType}
-              </Button>
-            ))}
-          </div>
-        </div>
-        {comp.background.type === 'color' ? (
-          <ColorRow
-            hex={bgHex}
-            showKeyframe={showKeyframes}
-            onChangeHex={(hex) =>
-              updateComp('Background color', (c) => {
-                c.background = { type: 'color', hex };
-              })
-            }
-          />
-        ) : comp.background.type === 'shader' ? (
-          <Select
-            ariaLabel="Background shader"
-            value={comp.background.shaderId}
-            options={ALL_BACKGROUND_SHADERS.map((s) => s.id)}
-            onValueChange={(val) =>
-              updateComp('Change shader', (c) => {
-                c.background = {
-                  type: 'shader',
-                  shaderId: val as BackgroundShaderId,
-                  params: { speed: 1 },
-                };
-              })
-            }
-            className="h-6"
-          />
-        ) : null}
-      </div>
+      <BackgroundSection
+        mode="shot"
+        background={shot.background}
+        fallbackHex={fallbackHex}
+        showKeyframes={showKeyframes}
+        showShaderControls={false}
+        onBeginTx={beginTransaction}
+        onEndTx={(ok) => (ok ? commitTransaction() : abortTransaction())}
+        onChangeBackground={(label, next) =>
+          mutate(label, (draft) => {
+            const targetShot = draft.canvas.comps
+              .find((c) => c.id === comp.id)
+              ?.shots.find((s) => s.id === shot.id);
+            if (!targetShot) return;
+            targetShot.background = next;
+          })
+        }
+      />
 
       <div className="space-y-1.5 border-t border-border pt-3" data-ui="inspector.export-shot">
         <div className="text-[11px] font-medium text-muted-foreground">Export shot</div>
@@ -254,6 +215,7 @@ export function InspectorRouter({
           <div data-ui="inspector.empty-shot-design" className="space-y-3 text-xs">
             <ShotFooterSections
               comp={comp}
+              shot={selectedShot}
               showKeyframes={showKeyframes}
               onOpenExport={onOpenExport}
               topBorder={false}
@@ -421,6 +383,7 @@ export function InspectorRouter({
       {isShotLevelSelection ? (
         <ShotFooterSections
           comp={comp}
+          shot={foundShot}
           showKeyframes={showKeyframes}
           onOpenExport={onOpenExport}
         />

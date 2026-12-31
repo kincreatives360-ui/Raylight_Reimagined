@@ -120,42 +120,56 @@ async function encodeAudioBufferToMuxer(
     numberOfChannels: audioBuffer.numberOfChannels,
     bitrate: 192_000,
   };
-  const support = await AudioEncoder.isConfigSupported(config).catch(() => ({ supported: false }));
-  if (!support.supported) return false;
-
+  let encoderError: Error | null = null;
   const encoder = new AudioEncoder({
-    output: (chunk, meta) => addChunk(chunk, meta),
-    error: () => {},
+    output: (chunk, meta) => {
+      try {
+        addChunk(chunk, meta);
+      } catch (error) {
+        encoderError = error instanceof Error ? error : new Error(String(error));
+      }
+    },
+    error: (error) => {
+      encoderError = error;
+    },
   });
-  encoder.configure(config);
 
-  const numChannels = audioBuffer.numberOfChannels;
-  const totalSamples = audioBuffer.length;
-  const chunkFrames = 4096;
-  const planar = new Float32Array(chunkFrames * numChannels);
+  try {
+    encoder.configure(config);
+    const numChannels = audioBuffer.numberOfChannels;
+    const totalSamples = audioBuffer.length;
+    const chunkFrames = 4096;
+    const planar = new Float32Array(chunkFrames * numChannels);
 
-  for (let offset = 0; offset < totalSamples; offset += chunkFrames) {
-    const frames = Math.min(chunkFrames, totalSamples - offset);
-    const slice = frames === chunkFrames ? planar : new Float32Array(frames * numChannels);
-    for (let ch = 0; ch < numChannels; ch++) {
-      const chData = audioBuffer.getChannelData(ch);
-      slice.set(chData.subarray(offset, offset + frames), ch * frames);
+    for (let offset = 0; offset < totalSamples; offset += chunkFrames) {
+      if (encoderError) throw encoderError;
+      const frames = Math.min(chunkFrames, totalSamples - offset);
+      const slice = frames === chunkFrames ? planar : new Float32Array(frames * numChannels);
+      for (let ch = 0; ch < numChannels; ch++) {
+        const chData = audioBuffer.getChannelData(ch);
+        slice.set(chData.subarray(offset, offset + frames), ch * frames);
+      }
+      const audioData = new AudioData({
+        format: 'f32-planar',
+        sampleRate: audioBuffer.sampleRate,
+        numberOfFrames: frames,
+        numberOfChannels: numChannels,
+        timestamp: Math.round((offset / audioBuffer.sampleRate) * 1_000_000),
+        data: slice,
+      });
+      try {
+        encoder.encode(audioData);
+      } finally {
+        audioData.close();
+      }
     }
-    const audioData = new AudioData({
-      format: 'f32-planar',
-      sampleRate: audioBuffer.sampleRate,
-      numberOfFrames: frames,
-      numberOfChannels: numChannels,
-      timestamp: Math.round((offset / audioBuffer.sampleRate) * 1_000_000),
-      data: slice,
-    });
-    encoder.encode(audioData);
-    audioData.close();
-  }
 
-  await encoder.flush();
-  encoder.close();
-  return true;
+    await encoder.flush();
+    if (encoderError) throw encoderError;
+    return true;
+  } finally {
+    if (encoder.state !== 'closed') encoder.close();
+  }
 }
 
 /**
@@ -196,9 +210,18 @@ async function exportWithWebCodecs(
   if (!selectedVideoCodec) return null;
 
   const mixedAudio = await renderOfflineAudioMix(totalDuration);
-  const canMuxAudio = Boolean(
-    mixedAudio && typeof AudioEncoder !== 'undefined' && typeof AudioData !== 'undefined',
-  );
+  let audioConfig: AudioEncoderConfig | null = null;
+  if (mixedAudio && typeof AudioEncoder !== 'undefined' && typeof AudioData !== 'undefined') {
+    const candidate: AudioEncoderConfig = {
+      codec: isWebM ? 'opus' : 'mp4a.40.2',
+      sampleRate: mixedAudio.sampleRate,
+      numberOfChannels: mixedAudio.numberOfChannels,
+      bitrate: 192_000,
+    };
+    const support = await AudioEncoder.isConfigSupported(candidate).catch(() => ({ supported: false }));
+    if (support.supported) audioConfig = candidate;
+  }
+  const canMuxAudio = audioConfig !== null;
 
   if (isWebM) {
     const { Muxer, ArrayBufferTarget } = await import('webm-muxer');
@@ -222,45 +245,61 @@ async function exportWithWebCodecs(
         : {}),
     });
 
+    let encoderError: Error | null = null;
     const videoEncoder = new VideoEncoder({
-      output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
-      error: (err) => {
-        throw err;
+      output: (chunk, meta) => {
+        try {
+          muxer.addVideoChunk(chunk, meta);
+        } catch (error) {
+          encoderError = error instanceof Error ? error : new Error(String(error));
+        }
+      },
+      error: (error) => {
+        encoderError = error;
       },
     });
-    videoEncoder.configure({
-      codec: selectedVideoCodec,
-      width,
-      height,
-      bitrate: BITRATE_MAP[opts.compression],
-      framerate: opts.fps,
-    });
-
-    const frameDurUs = Math.round((1 / opts.fps) * 1_000_000);
-    const keyInterval = Math.max(1, opts.fps * 2);
-
-    for (let i = 0; i < totalFrames; i++) {
-      const t = i / opts.fps;
-      const canvas = host.renderFrame(opts.comp, t, width, height);
-      const frame = new VideoFrame(canvas, {
-        timestamp: Math.round(t * 1_000_000),
-        duration: frameDurUs,
+    try {
+      videoEncoder.configure({
+        codec: selectedVideoCodec,
+        width,
+        height,
+        bitrate: BITRATE_MAP[opts.compression],
+        framerate: opts.fps,
       });
-      videoEncoder.encode(frame, { keyFrame: i % keyInterval === 0 });
-      frame.close();
 
-      while (videoEncoder.encodeQueueSize > 8) {
-        await new Promise((r) => setTimeout(r, 4));
+      const frameDurUs = Math.round((1 / opts.fps) * 1_000_000);
+      const keyInterval = Math.max(1, opts.fps * 2);
+
+      for (let i = 0; i < totalFrames; i++) {
+        if (encoderError) throw encoderError;
+        const t = i / opts.fps;
+        const canvas = host.renderFrame(opts.comp, t, width, height);
+        const frame = new VideoFrame(canvas, {
+          timestamp: Math.round(t * 1_000_000),
+          duration: frameDurUs,
+        });
+        try {
+          videoEncoder.encode(frame, { keyFrame: i % keyInterval === 0 });
+        } finally {
+          frame.close();
+        }
+
+        while (videoEncoder.encodeQueueSize > 8) {
+          if (encoderError) throw encoderError;
+          await new Promise((r) => setTimeout(r, 4));
+        }
+        opts.onProgress?.(Math.round(((i + 1) / totalFrames) * (canMuxAudio ? 92 : 100)));
+        if (i % 4 === 0) await new Promise((r) => setTimeout(r, 0));
       }
-      opts.onProgress?.(Math.round(((i + 1) / totalFrames) * (canMuxAudio ? 92 : 100)));
-      if (i % 4 === 0) await new Promise((r) => setTimeout(r, 0));
+
+      await videoEncoder.flush();
+      if (encoderError) throw encoderError;
+    } finally {
+      if (videoEncoder.state !== 'closed') videoEncoder.close();
     }
 
-    await videoEncoder.flush();
-    videoEncoder.close();
-
     if (canMuxAudio && mixedAudio) {
-      await encodeAudioBufferToMuxer(mixedAudio, 'opus', (chunk, meta) =>
+      await encodeAudioBufferToMuxer(mixedAudio, audioConfig!.codec, (chunk, meta) =>
         muxer.addAudioChunk(chunk, meta),
       );
       opts.onProgress?.(100);
@@ -292,45 +331,61 @@ async function exportWithWebCodecs(
     fastStart: 'in-memory',
   });
 
+  let encoderError: Error | null = null;
   const videoEncoder = new VideoEncoder({
-    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
-    error: (err) => {
-      throw err;
+    output: (chunk, meta) => {
+      try {
+        muxer.addVideoChunk(chunk, meta);
+      } catch (error) {
+        encoderError = error instanceof Error ? error : new Error(String(error));
+      }
+    },
+    error: (error) => {
+      encoderError = error;
     },
   });
-  videoEncoder.configure({
-    codec: selectedVideoCodec,
-    width,
-    height,
-    bitrate: BITRATE_MAP[opts.compression],
-    framerate: opts.fps,
-  });
-
-  const frameDurUs = Math.round((1 / opts.fps) * 1_000_000);
-  const keyInterval = Math.max(1, opts.fps * 2);
-
-  for (let i = 0; i < totalFrames; i++) {
-    const t = i / opts.fps;
-    const canvas = host.renderFrame(opts.comp, t, width, height);
-    const frame = new VideoFrame(canvas, {
-      timestamp: Math.round(t * 1_000_000),
-      duration: frameDurUs,
+  try {
+    videoEncoder.configure({
+      codec: selectedVideoCodec,
+      width,
+      height,
+      bitrate: BITRATE_MAP[opts.compression],
+      framerate: opts.fps,
     });
-    videoEncoder.encode(frame, { keyFrame: i % keyInterval === 0 });
-    frame.close();
 
-    while (videoEncoder.encodeQueueSize > 8) {
-      await new Promise((r) => setTimeout(r, 4));
+    const frameDurUs = Math.round((1 / opts.fps) * 1_000_000);
+    const keyInterval = Math.max(1, opts.fps * 2);
+
+    for (let i = 0; i < totalFrames; i++) {
+      if (encoderError) throw encoderError;
+      const t = i / opts.fps;
+      const canvas = host.renderFrame(opts.comp, t, width, height);
+      const frame = new VideoFrame(canvas, {
+        timestamp: Math.round(t * 1_000_000),
+        duration: frameDurUs,
+      });
+      try {
+        videoEncoder.encode(frame, { keyFrame: i % keyInterval === 0 });
+      } finally {
+        frame.close();
+      }
+
+      while (videoEncoder.encodeQueueSize > 8) {
+        if (encoderError) throw encoderError;
+        await new Promise((r) => setTimeout(r, 4));
+      }
+      opts.onProgress?.(Math.round(((i + 1) / totalFrames) * (canMuxAudio ? 92 : 100)));
+      if (i % 4 === 0) await new Promise((r) => setTimeout(r, 0));
     }
-    opts.onProgress?.(Math.round(((i + 1) / totalFrames) * (canMuxAudio ? 92 : 100)));
-    if (i % 4 === 0) await new Promise((r) => setTimeout(r, 0));
+
+    await videoEncoder.flush();
+    if (encoderError) throw encoderError;
+  } finally {
+    if (videoEncoder.state !== 'closed') videoEncoder.close();
   }
 
-  await videoEncoder.flush();
-  videoEncoder.close();
-
   if (canMuxAudio && mixedAudio) {
-    await encodeAudioBufferToMuxer(mixedAudio, 'mp4a.40.2', (chunk, meta) =>
+    await encodeAudioBufferToMuxer(mixedAudio, audioConfig!.codec, (chunk, meta) =>
       muxer.addAudioChunk(chunk, meta),
     );
     opts.onProgress?.(100);

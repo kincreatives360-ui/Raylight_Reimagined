@@ -11,6 +11,8 @@ import { TslPostFXPipeline } from '@/engine/webgpu/tsl-postfx';
 import type { CompNode, MediaAsset } from '@/model/project-document';
 import { isGradeModified, useVideoGradeStore, type ColorGradeState } from '@/stores/video-grade-store';
 
+let warnedRoomPmremUnavailable = false;
+
 export interface WebGPUEngineHostOptions {
   canvas: HTMLCanvasElement;
   forceWebGL?: boolean;
@@ -154,6 +156,10 @@ export class WebGPUEngineHost {
     }
 
     const scene = this.ensureScene(comp, evalTimeSec, assets);
+    if (activeShot?.room.enabled && !warnedRoomPmremUnavailable) {
+      warnedRoomPmremUnavailable = true;
+      console.warn('WebGPU/TSL renderer does not build the WebGL PMREM room environment; Room lighting is omitted.');
+    }
     const localTimeSec = activeShot ? Math.max(0, evalTimeSec - activeShot.startTime) : 0;
     const evaluatedCam = evaluateCameraAtTime(activeShot?.camera, localTimeSec);
     configureCompCamera(this.camera, comp.width, comp.height, comp.lensMm, orbit, evaluatedCam, viewportFrame);
@@ -175,7 +181,9 @@ export class WebGPUEngineHost {
       (activeEffects.length > 0 && (fxLayer?.adjustmentStrength ?? 100) > 0) ||
       resolvedGrade !== null;
 
+    const effectiveBg = activeShot?.background ?? comp.background;
     if (needsPostFX) {
+      this.bgHost.applyToScene(scene, effectiveBg, timeSec, width, height, assets);
       this.postFX.render(
         scene,
         this.camera,
@@ -185,7 +193,9 @@ export class WebGPUEngineHost {
         resolvedGrade,
       );
     } else {
-      this.bgHost.render(this.renderer, comp.background, timeSec, width, height);
+      scene.background = null;
+      (scene as THREE.Scene & { backgroundNode?: unknown }).backgroundNode = null;
+      this.bgHost.render(this.renderer, effectiveBg, timeSec, width, height, assets);
       this.renderer.autoClear = false;
       this.renderer.render(scene, this.camera);
     }

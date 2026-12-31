@@ -8,8 +8,10 @@ import {
   type OrbitOffset,
   type ViewportFrameSpec,
 } from '@/engine/webgl/CameraController';
+import { getCachedImageTexture } from '@/engine/media/VideoTexturePool';
 import { disposeObjectTree, findActiveShot } from '@/engine/webgl/SceneGraphBuilder';
-import type { CompNode } from '@/model/project-document';
+import type { CompNode, MediaAsset } from '@/model/project-document';
+import { useDocumentStore } from '@/stores/document-store';
 import { isGradeModified, useVideoGradeStore, type ColorGradeState } from '@/stores/video-grade-store';
 
 export interface RenderCompFrameOptions {
@@ -29,6 +31,7 @@ export interface RenderCompFrameOptions {
   editingDofEffectId?: string | null;
   interactive?: boolean;
   viewportFrame?: ViewportFrameSpec;
+  assets?: Record<string, MediaAsset>;
 }
 
 /**
@@ -118,10 +121,19 @@ export function renderCompFrame(opts: RenderCompFrameOptions): void {
 
   try {
     const backgroundTime = bgTimeSec ?? timeSec;
+    const effectiveBackground = activeShot?.background ?? comp.background;
+    const assets = opts.assets ?? useDocumentStore.getState().document.assets;
+
+    // Trigger preload of image background texture so subscribeMediaTextureReady fires when decoded
+    if (effectiveBackground.type === 'image' && effectiveBackground.assetId) {
+      const url = assets[effectiveBackground.assetId]?.url;
+      if (url) getCachedImageTexture(url);
+    }
+
     if (needsPostFX) {
       const inputTarget = postFX.getInputTarget(width, height, renderer.getPixelRatio());
       renderer.setRenderTarget(inputTarget);
-      backgroundHost.render(renderer, comp.background, backgroundTime, width, height);
+      backgroundHost.render(renderer, effectiveBackground, backgroundTime, width, height, assets);
       renderer.autoClear = false;
       renderer.render(scene, camera);
       postFX.composeToScreen(
@@ -137,7 +149,7 @@ export function renderCompFrame(opts: RenderCompFrameOptions): void {
       );
     } else {
       renderer.setRenderTarget(null);
-      backgroundHost.render(renderer, comp.background, backgroundTime, width, height);
+      backgroundHost.render(renderer, effectiveBackground, backgroundTime, width, height, assets);
       renderer.autoClear = false;
       renderer.render(scene, camera);
     }

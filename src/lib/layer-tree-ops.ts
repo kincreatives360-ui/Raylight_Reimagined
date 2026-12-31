@@ -77,12 +77,19 @@ export function groupLayersInShot(shot: ShotNode, selectedIds: string[]): LayerN
 }
 
 export function ungroupLayerInShot(shot: ShotNode, groupId: string): boolean {
-  const idx = shot.layers.findIndex((l) => l.id === groupId && l.type === 'group');
-  if (idx === -1) return false;
-  const grp = shot.layers[idx];
-  const children = grp.children ?? [];
-  shot.layers.splice(idx, 1, ...children);
-  return true;
+  const ungroupInList = (list: LayerNode[]): boolean => {
+    const idx = list.findIndex((layer) => layer.id === groupId && layer.type === 'group');
+    if (idx >= 0) {
+      const children = list[idx].children ?? [];
+      list.splice(idx, 1, ...children);
+      return true;
+    }
+    for (const layer of list) {
+      if (layer.children && ungroupInList(layer.children)) return true;
+    }
+    return false;
+  };
+  return ungroupInList(shot.layers);
 }
 
 export function flattenOrderedLayerIds(layers: LayerNode[]): string[] {
