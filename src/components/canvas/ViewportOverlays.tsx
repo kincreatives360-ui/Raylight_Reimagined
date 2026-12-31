@@ -16,6 +16,7 @@ export interface ViewportOverlaysProps {
   showSafeZones: boolean;
   showPixelGrid?: boolean;
   showLayoutGuides?: boolean;
+  layoutGridSize?: number;
   isVertical9x16?: boolean;
   zoomPercent?: number;
   guides?: MeasurementGuide[];
@@ -27,11 +28,13 @@ export function ViewportOverlays({
   showSafeZones,
   showPixelGrid = false,
   showLayoutGuides = false,
+  layoutGridSize = 10,
   isVertical9x16 = false,
   guides = [],
 }: ViewportOverlaysProps) {
   const stepWorld = camera.zoom < 0.25 ? 500 : camera.zoom < 0.75 ? 200 : camera.zoom < 2 ? 100 : 50;
   const ticks = Array.from({ length: 16 }, (_, i) => i * stepWorld);
+  const gridPx = Math.max(4, Math.min(200, layoutGridSize));
 
   return (
     <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
@@ -43,7 +46,7 @@ export function ViewportOverlays({
           style={{
             backgroundImage:
               'linear-gradient(to right, rgba(255,255,255,0.18) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.18) 1px, transparent 1px)',
-            backgroundSize: '16px 16px',
+            backgroundSize: `${gridPx}px ${gridPx}px`,
           }}
         />
       ) : null}

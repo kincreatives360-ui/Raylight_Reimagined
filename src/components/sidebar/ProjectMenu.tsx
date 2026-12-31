@@ -1,9 +1,13 @@
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/Button';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu';
 import { Icon } from '@/components/ui/Icon';
@@ -70,19 +74,35 @@ export function ProjectMenu({
       </DropdownMenuTrigger>
 
       <DropdownMenuContent align="start" className="w-56">
-        <DropdownMenuItem data-ui="topbar.workspace.canvas" onSelect={() => onSwitchWorkspace('canvas')}>
+        <DropdownMenuItem
+          data-ui="topbar.workspace.canvas"
+          disabled={workspace === 'canvas'}
+          onSelect={() => onSwitchWorkspace('canvas')}
+        >
           <span>Canvas</span>
           <span className="font-mono text-[10px] text-muted-foreground">⌥1</span>
         </DropdownMenuItem>
-        <DropdownMenuItem data-ui="topbar.workspace.generate" onSelect={() => onSwitchWorkspace('generate')}>
+        <DropdownMenuItem
+          data-ui="topbar.workspace.generate"
+          disabled={workspace === 'generate'}
+          onSelect={() => onSwitchWorkspace('generate')}
+        >
           <span>Create</span>
           <span className="font-mono text-[10px] text-muted-foreground">⌥2</span>
         </DropdownMenuItem>
-        <DropdownMenuItem data-ui="topbar.workspace.audio" onSelect={() => onSwitchWorkspace('audio')}>
+        <DropdownMenuItem
+          data-ui="topbar.workspace.audio"
+          disabled={workspace === 'audio'}
+          onSelect={() => onSwitchWorkspace('audio')}
+        >
           <span>Audio</span>
           <span className="font-mono text-[10px] text-muted-foreground">⌥3</span>
         </DropdownMenuItem>
-        <DropdownMenuItem data-ui="topbar.workspace.footage" onSelect={() => onSwitchWorkspace('footage')}>
+        <DropdownMenuItem
+          data-ui="topbar.workspace.footage"
+          disabled={workspace === 'footage'}
+          onSelect={() => onSwitchWorkspace('footage')}
+        >
           <span>Video</span>
           <span className="font-mono text-[10px] text-muted-foreground">⌥4</span>
         </DropdownMenuItem>
@@ -98,10 +118,24 @@ export function ProjectMenu({
         <DropdownMenuItem data-ui="topbar.project-menu.videos" onSelect={() => navigate('/videos')}>
           Videos
         </DropdownMenuItem>
-        <DropdownMenuItem data-ui="topbar.project-menu.open" onSelect={onOpenAepImport}>
-          <span>Open After Effects (.aep)</span>
-          <span className="rounded-xs bg-primary/20 px-1 text-[9px] text-primary">Beta</span>
-        </DropdownMenuItem>
+
+        {/* Nested Open > Submenu (matches raylight.app compact menu height) */}
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger data-ui="topbar.project-menu.open">
+            <span>Open</span>
+            <Icon name="chevron-right" size={11} className="text-muted-foreground" />
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="w-56">
+            <DropdownMenuItem onSelect={() => toast.info('Connect a local codebase URL via Screen capture')}>
+              <span>Page from your codebase</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onOpenAepImport}>
+              <span>After Effects project (.aep)</span>
+              <span className="rounded-xs bg-primary/20 px-1 text-[9px] text-primary">Beta</span>
+            </DropdownMenuItem>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+
         <DropdownMenuItem data-ui="topbar.project-menu.duplicate" onSelect={onDuplicateProject}>
           Duplicate
         </DropdownMenuItem>
@@ -125,48 +159,53 @@ export function ProjectMenu({
 
         <DropdownMenuSeparator />
 
-        {/* View Toggles (all 9 empirically observed Raylight View items) */}
-        <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-          View
-        </div>
-        <DropdownMenuItem onSelect={() => togglePane('leftSidebar')}>
-          <span>Left sidebar</span>
-          {showLeftSidebar ? <Icon name="check" size={12} /> : null}
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => togglePane('rightSidebar')}>
-          <span>Right sidebar</span>
-          {showRightSidebar ? <Icon name="check" size={12} /> : null}
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => togglePane('timeline')}>
-          <span>Timeline</span>
-          {showTimeline ? <Icon name="check" size={12} /> : null}
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => togglePane('canvas')}>
-          <span>Canvas</span>
-          {showCanvas ? <Icon name="check" size={12} /> : null}
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => toggleFlag('showPixelGrid')}>
-          <span>Pixel grid {showPixelGrid ? '✓' : ''}</span>
-          <span className="font-mono text-[10px] text-muted-foreground">⇧&apos;</span>
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => toggleFlag('snapToPixelGrid')}>
-          <span>Snap to pixel grid {snapToPixelGrid ? '✓' : ''}</span>
-          <span className="font-mono text-[10px] text-muted-foreground">⇧⌘&apos;</span>
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => toggleFlag('showLayoutGuides')}>
-          <span>Layout guides {showLayoutGuides ? '✓' : ''}</span>
-          <span className="font-mono text-[10px] text-muted-foreground">⇧G</span>
-        </DropdownMenuItem>
-        <DropdownMenuItem disabled={!isVertical9x16} onSelect={() => toggleFlag('showSafeZones')}>
-          <span>Safe zones (9:16 only)</span>
-          {showSafeZones ? <Icon name="check" size={12} /> : null}
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => togglePane('previewMode')}>
-          <span>Preview mode</span>
-          {previewMode ? <Icon name="check" size={12} /> : null}
-        </DropdownMenuItem>
-
-        <DropdownMenuSeparator />
+        {/* Nested View > Submenu (all 9 Raylight View toggles, prevents 720p overflow) */}
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger data-ui="topbar.project-menu.view">
+            <span>View</span>
+            <Icon name="chevron-right" size={11} className="text-muted-foreground" />
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="w-56">
+            <DropdownMenuItem onSelect={() => togglePane('leftSidebar')}>
+              <span>Left sidebar</span>
+              {showLeftSidebar ? <Icon name="check" size={12} /> : null}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => togglePane('rightSidebar')}>
+              <span>Right sidebar</span>
+              {showRightSidebar ? <Icon name="check" size={12} /> : null}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => togglePane('timeline')}>
+              <span>Timeline</span>
+              {showTimeline ? <Icon name="check" size={12} /> : null}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => togglePane('canvas')}>
+              <span>Canvas</span>
+              {showCanvas ? <Icon name="check" size={12} /> : null}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => toggleFlag('showPixelGrid')}>
+              <span>Pixel grid {showPixelGrid ? '✓' : ''}</span>
+              <span className="font-mono text-[10px] text-muted-foreground">⇧&apos;</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => toggleFlag('snapToPixelGrid')}>
+              <span>Snap to pixel grid {snapToPixelGrid ? '✓' : ''}</span>
+              <span className="font-mono text-[10px] text-muted-foreground">⇧⌘&apos;</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => toggleFlag('showLayoutGuides')}>
+              <span>Layout guides {showLayoutGuides ? '✓' : ''}</span>
+              <span className="font-mono text-[10px] text-muted-foreground">⇧G</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!isVertical9x16} onSelect={() => toggleFlag('showSafeZones')}>
+              <span>Safe zones (9:16 only)</span>
+              {showSafeZones ? <Icon name="check" size={12} /> : null}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => togglePane('previewMode')}>
+              <span>Preview mode</span>
+              {previewMode ? <Icon name="check" size={12} /> : null}
+            </DropdownMenuItem>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
 
         <DropdownMenuItem data-ui="topbar.project-menu.editor-settings" onSelect={onOpenSettings}>
           Editor settings

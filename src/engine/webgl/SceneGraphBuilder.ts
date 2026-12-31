@@ -8,7 +8,7 @@ import { createTextActor } from '@/engine/actors/TextActor';
 import { evaluateLayerAtTime } from '@/engine/animation/evaluator';
 import { createThreeLight } from '@/engine/lighting/LightActor';
 import { applyRoomEnvironment } from '@/engine/lighting/RoomEnvironment';
-import { getCachedImageTexture } from '@/engine/media/VideoTexturePool';
+import { getCachedImageTexture, getCachedVideoTexture } from '@/engine/media/VideoTexturePool';
 import { applyLayerTransform } from '@/engine/webgl/TransformEngine';
 import type { CompNode, LayerNode, MediaAsset, ShotNode } from '@/model/project-document';
 
@@ -22,12 +22,105 @@ export function findActiveShot(comp: CompNode, timeSec: number): ShotNode | null
   return comp.shots[comp.shots.length - 1];
 }
 
+function hasTimeVaryingDeform(layer: LayerNode): boolean {
+  return layer.layerEffects.some(
+    (fx) =>
+      fx.visible &&
+      (fx.effectId === 'Fabric' || (fx.effectId === 'Warp' && String(fx.params.mode ?? 'Bulge') === 'Ripple')),
+  );
+}
+
+function computeLayerStructuralKey(layer: LayerNode, localTimeSec: number): string {
+  const t = layer.transform;
+  const text = layer.typography?.text ?? '';
+  const deformTick = hasTimeVaryingDeform(layer) ? `|t:${Math.round(localTimeSec * 60)}` : '';
+  return `${t.width.toFixed(1)}|${t.height.toFixed(1)}|${t.depth.toFixed(1)}|${layer.cornerRadius.toFixed(1)}|${text}${deformTick}`;
+}
+
+function snapshotInitialOpacity(root: THREE.Object3D, layerOpacityPct: number): void {
+  const scale = Math.max(0.001, layerOpacityPct / 100);
+  root.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.material) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of mats) {
+      if (mat instanceof THREE.ShaderMaterial && mat.uniforms?.uOpacity) {
+        if (mat.userData.baseOpacityAt100 === undefined) {
+          mat.userData.baseOpacityAt100 = Number(mat.uniforms.uOpacity.value ?? 1) / scale;
+        }
+      } else if ('opacity' in mat && typeof mat.opacity === 'number') {
+        if (mat.userData.baseOpacityAt100 === undefined) {
+          mat.userData.baseOpacityAt100 = mat.opacity / scale;
+        }
+      }
+    }
+  });
+}
+
+function updateLayerVisualsInPlace(
+  root: THREE.Object3D,
+  evaluated: LayerNode,
+  assets: Record<string, MediaAsset>,
+  localTimeSec: number,
+): void {
+  const nextScale = Math.min(1, Math.max(0, evaluated.opacity / 100));
+  const prevOpacity = root.userData.lastOpacityPct as number | undefined;
+  const opacityChanged = prevOpacity === undefined || Math.abs(prevOpacity - evaluated.opacity) > 0.05;
+
+  // Seek cached video texture in place without rebuilding geometry/material
+  if (evaluated.type === 'video' && evaluated.assetId) {
+    const asset = assets[evaluated.assetId];
+    if (asset?.url) {
+      getCachedVideoTexture(asset.url, localTimeSec);
+    }
+  }
+
+  root.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.material) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+
+    for (const mat of mats) {
+      if (opacityChanged) {
+        if (mat instanceof THREE.ShaderMaterial && mat.uniforms?.uOpacity) {
+          const base = Number(mat.userData.baseOpacityAt100 ?? 1);
+          mat.uniforms.uOpacity.value = base * nextScale;
+        } else if ('opacity' in mat && typeof mat.opacity === 'number') {
+          const base = Number(mat.userData.baseOpacityAt100 ?? 1);
+          mat.opacity = base * nextScale;
+          if (mat.opacity < 0.999 && !mat.transparent) {
+            mat.transparent = true;
+            mat.needsUpdate = true;
+          }
+        }
+      }
+
+      // Update time-varying per-layer shader uniforms in place (Agent glow, Spectrum)
+      const fxAnim = child.userData.fxAnim as
+        | { kind: 'agentGlow'; speed: number }
+        | { kind: 'spectrum'; baseOffset: number; flow: number }
+        | undefined;
+      if (fxAnim && mat instanceof THREE.ShaderMaterial) {
+        if (fxAnim.kind === 'agentGlow' && mat.uniforms.uSweepAngle) {
+          mat.uniforms.uSweepAngle.value = localTimeSec * fxAnim.speed * 2.4;
+        } else if (fxAnim.kind === 'spectrum' && mat.uniforms.uSpectrumOffset) {
+          mat.uniforms.uSpectrumOffset.value = fxAnim.baseOffset + fxAnim.flow * localTimeSec;
+        }
+      }
+    }
+  });
+
+  root.userData.lastOpacityPct = evaluated.opacity;
+}
+
 function buildLayerObject(
   layer: LayerNode,
   assets: Record<string, MediaAsset>,
   localTimeSec: number,
   useLitMaterials: boolean,
 ): THREE.Object3D {
+  let obj: THREE.Object3D;
+
   if (layer.type === 'group') {
     const grp = new THREE.Group();
     grp.name = layer.id;
@@ -37,34 +130,32 @@ function buildLayerObject(
       applyLayerTransform(childObj, child, idx);
       grp.add(childObj);
     });
-    return grp;
-  }
-
-  if (layer.type === 'effects' || layer.type === 'audio') {
+    obj = grp;
+  } else if (layer.type === 'effects' || layer.type === 'audio') {
     const empty = new THREE.Group();
     empty.name = layer.id;
-    return empty;
-  }
-
-  if (layer.type === 'text') {
-    return createTextActor(layer, useLitMaterials, localTimeSec);
-  }
-
-  if (layer.type === 'model') {
-    return createModelActor(layer, assets);
-  }
-
-  if (layer.type === 'image' || layer.type === 'video') {
+    obj = empty;
+  } else if (layer.type === 'text') {
+    obj = createTextActor(layer, useLitMaterials, localTimeSec);
+  } else if (layer.type === 'model') {
+    obj = createModelActor(layer, assets);
+  } else if (layer.type === 'image' || layer.type === 'video') {
     const actor = layer.deviceFrame?.enabled
-      ? createDeviceFrameActor(layer, assets)
+      ? createDeviceFrameActor(layer, assets, localTimeSec)
       : createMediaActor(layer, assets, localTimeSec, useLitMaterials);
     if (layer.staging) {
       actor.add(createStagingActor(layer.staging));
     }
-    return actor;
+    obj = actor;
+  } else {
+    obj = createShapeActor(layer, useLitMaterials, localTimeSec);
   }
 
-  return createShapeActor(layer, useLitMaterials, localTimeSec);
+  obj.userData.layerId = layer.id;
+  obj.userData.structuralKey = computeLayerStructuralKey(layer, localTimeSec);
+  obj.userData.lastOpacityPct = layer.opacity;
+  snapshotInitialOpacity(obj, layer.opacity);
+  return obj;
 }
 
 /**
@@ -89,6 +180,7 @@ export function buildShotScene(
   comp: CompNode,
   timeSec: number,
   assets: Record<string, MediaAsset> = {},
+  renderer?: THREE.WebGLRenderer,
 ): THREE.Scene {
   const scene = new THREE.Scene();
   const shot = findActiveShot(comp, timeSec);
@@ -98,10 +190,16 @@ export function buildShotScene(
   const activeUserLights = shot.lights.filter((l) => l.visible && l.intensity > 0);
   const hasCustomLighting = hasActiveRoom || activeUserLights.length > 0;
 
+  scene.userData.compRef = comp;
+  scene.userData.shotId = shot.id;
+  scene.userData.assetsRef = assets;
+  scene.userData.useLitMaterials = hasCustomLighting;
+  scene.userData.lastTimeSec = timeSec;
+
   if (hasCustomLighting) {
-    // User-controlled Room HDRI environment rig (6 environments)
+    // User-controlled Room HDRI environment rig (6 environments + PMREM IBL)
     if (hasActiveRoom) {
-      applyRoomEnvironment(scene, shot.room);
+      applyRoomEnvironment(scene, shot.room, renderer);
     }
 
     // User-controlled 3D lights (Spot, Point, Area, Sun)
@@ -165,14 +263,159 @@ export function buildShotScene(
   return scene;
 }
 
-export function disposeScene(scene: THREE.Scene): void {
-  scene.traverse((obj) => {
+function updateLayerListInPlace(
+  parent: THREE.Object3D,
+  layers: LayerNode[],
+  assets: Record<string, MediaAsset>,
+  localTimeSec: number,
+  useLitMaterials: boolean,
+): boolean {
+  const byId = new Map<string, THREE.Object3D>();
+  for (const child of parent.children) {
+    if (typeof child.userData.layerId === 'string') {
+      byId.set(child.userData.layerId, child);
+    }
+  }
+
+  for (let idx = 0; idx < layers.length; idx++) {
+    const layer = layers[idx];
+    const existing = byId.get(layer.id);
+    if (!existing) return false;
+
+    const evaluated = evaluateLayerAtTime(layer, localTimeSec);
+
+    if (evaluated.type === 'group') {
+      applyLayerTransform(existing, evaluated, idx);
+      if (evaluated.children && !updateLayerListInPlace(existing, evaluated.children, assets, localTimeSec, useLitMaterials)) {
+        return false;
+      }
+      continue;
+    }
+
+    const nextKey = computeLayerStructuralKey(evaluated, localTimeSec);
+    if (existing.userData.structuralKey !== nextKey) {
+      // Only rebuild this individual layer when geometry/text actually changed (e.g. Typewriter/Size/Fabric)
+      const replacement = buildLayerObject(evaluated, assets, localTimeSec, useLitMaterials);
+      applyLayerTransform(replacement, evaluated, idx);
+      parent.remove(existing);
+      disposeObjectTree(existing);
+      parent.add(replacement);
+    } else {
+      applyLayerTransform(existing, evaluated, idx);
+      updateLayerVisualsInPlace(existing, evaluated, assets, localTimeSec);
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Updates an existing Three.js Scene in place for `timeSec` without tearing down geometries,
+ * materials, lights, or shadow maps. Returns `false` if a full structural rebuild is required.
+ */
+export function updateShotScene(
+  scene: THREE.Scene,
+  comp: CompNode,
+  timeSec: number,
+  assets: Record<string, MediaAsset> = {},
+): boolean {
+  const shot = findActiveShot(comp, timeSec);
+  if (!shot) return false;
+
+  if (
+    scene.userData.compRef !== comp ||
+    scene.userData.shotId !== shot.id ||
+    scene.userData.assetsRef !== assets
+  ) {
+    return false;
+  }
+
+  // O(1) fast-path when time hasn't changed (e.g. camera orbit or PostFX tweaks while paused)
+  if (typeof scene.userData.lastTimeSec === 'number' && Math.abs(scene.userData.lastTimeSec - timeSec) < 1e-5) {
+    return true;
+  }
+
+  const localTimeSec = Math.max(0, timeSec - shot.startTime);
+  const useLitMaterials = Boolean(scene.userData.useLitMaterials);
+  const updated = updateLayerListInPlace(scene, shot.layers, assets, localTimeSec, useLitMaterials);
+  if (updated) {
+    scene.userData.lastTimeSec = timeSec;
+  }
+  return updated;
+}
+
+/**
+ * Disposes all GPU resources owned by an Object3D subtree (geometries, materials,
+ * scene-owned CanvasTextures, and light shadow maps) while protecting shared cached assets.
+ */
+export function disposeObjectTree(root: THREE.Object3D): void {
+  const disposedGeoms = new Set<THREE.BufferGeometry>();
+  const disposedMats = new Set<THREE.Material>();
+  const disposedTexs = new Set<THREE.Texture>();
+
+  root.traverse((obj) => {
+    obj.userData.disposed = true;
+
+    const light = obj as THREE.Light;
+    if (light.isLight && light.shadow?.map) {
+      light.shadow.map.dispose();
+      light.shadow.map = null;
+    }
+
+    if (obj.userData.sharedAsset) return;
+
     const mesh = obj as THREE.Mesh;
-    if (mesh.geometry) mesh.geometry.dispose();
+    if (mesh.geometry && !disposedGeoms.has(mesh.geometry)) {
+      disposedGeoms.add(mesh.geometry);
+      mesh.geometry.dispose();
+    }
     if (mesh.material) {
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      for (const m of mats) m.dispose();
+      for (const m of mats) {
+        if (disposedMats.has(m)) continue;
+        disposedMats.add(m);
+        for (const val of Object.values(m)) {
+          if (
+            val &&
+            typeof val === 'object' &&
+            'isTexture' in val &&
+            (val as THREE.Texture).userData?.ownedByScene &&
+            !disposedTexs.has(val as THREE.Texture)
+          ) {
+            disposedTexs.add(val as THREE.Texture);
+            (val as THREE.Texture).dispose();
+          }
+        }
+        if (m instanceof THREE.ShaderMaterial && m.uniforms) {
+          for (const u of Object.values(m.uniforms)) {
+            const val = u?.value;
+            if (
+              val &&
+              typeof val === 'object' &&
+              'isTexture' in val &&
+              (val as THREE.Texture).userData?.ownedByScene &&
+              !disposedTexs.has(val as THREE.Texture)
+            ) {
+              disposedTexs.add(val as THREE.Texture);
+              (val as THREE.Texture).dispose();
+            }
+          }
+        }
+        m.dispose();
+      }
     }
   });
+
+  if ((root as THREE.Scene).isScene) {
+    const env = (root as THREE.Scene).environment;
+    if (env && env.userData?.ownedByScene && !disposedTexs.has(env)) {
+      env.dispose();
+      (root as THREE.Scene).environment = null;
+    }
+  }
+}
+
+export function disposeScene(scene: THREE.Scene): void {
+  disposeObjectTree(scene);
   scene.clear();
 }

@@ -1,11 +1,46 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
+import { notifyMediaReady } from '@/engine/media/VideoTexturePool';
 import type { LayerNode, MediaAsset } from '@/model/project-document';
 
-const gltfLoader = new GLTFLoader();
-const objLoader = new OBJLoader();
 const modelCache = new Map<string, Promise<THREE.Group | null>>();
+
+type GltfLoaderInstance = import('three/examples/jsm/loaders/GLTFLoader.js').GLTFLoader;
+type ObjLoaderInstance = import('three/examples/jsm/loaders/OBJLoader.js').OBJLoader;
+
+let gltfLoaderPromise: Promise<GltfLoaderInstance> | null = null;
+let objLoaderPromise: Promise<ObjLoaderInstance> | null = null;
+
+async function getGltfLoader(): Promise<GltfLoaderInstance> {
+  if (!gltfLoaderPromise) {
+    gltfLoaderPromise = (async () => {
+      const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+      const loader = new GLTFLoader();
+      try {
+        const [{ DRACOLoader }, { MeshoptDecoder }] = await Promise.all([
+          import('three/examples/jsm/loaders/DRACOLoader.js'),
+          import('three/examples/jsm/libs/meshopt_decoder.module.js'),
+        ]);
+        const draco = new DRACOLoader();
+        draco.setDecoderPath('/draco/');
+        loader.setDRACOLoader(draco);
+        loader.setMeshoptDecoder(MeshoptDecoder);
+      } catch {
+        // Optional decoders unavailable in headless/SSR environments
+      }
+      return loader;
+    })();
+  }
+  return gltfLoaderPromise;
+}
+
+async function getObjLoader(): Promise<ObjLoaderInstance> {
+  if (!objLoaderPromise) {
+    objLoaderPromise = import('three/examples/jsm/loaders/OBJLoader.js').then(
+      ({ OBJLoader }) => new OBJLoader(),
+    );
+  }
+  return objLoaderPromise;
+}
 
 function normalizeModelRoot(root: THREE.Group): THREE.Group {
   const box = new THREE.Box3().setFromObject(root);
@@ -19,6 +54,7 @@ function normalizeModelRoot(root: THREE.Group): THREE.Group {
   root.scale.setScalar(normScale);
   root.position.copy(center.multiplyScalar(-normScale));
   root.traverse((obj) => {
+    obj.userData.sharedAsset = true;
     const mesh = obj as THREE.Mesh;
     if (mesh.isMesh) {
       mesh.castShadow = true;
@@ -33,23 +69,32 @@ export function loadModelTemplate(url: string): Promise<THREE.Group | null> {
   if (existing) return existing;
 
   const isObj = /\.obj($|\?)/i.test(url);
-  const promise = new Promise<THREE.Group | null>((resolve) => {
-    if (isObj) {
-      objLoader.load(
-        url,
-        (obj) => resolve(normalizeModelRoot(obj)),
-        undefined,
-        () => resolve(null),
-      );
-      return;
+  const promise = (async () => {
+    try {
+      if (isObj) {
+        const loader = await getObjLoader();
+        return await new Promise<THREE.Group | null>((resolve) => {
+          loader.load(
+            url,
+            (obj) => resolve(normalizeModelRoot(obj)),
+            undefined,
+            () => resolve(null),
+          );
+        });
+      }
+      const loader = await getGltfLoader();
+      return await new Promise<THREE.Group | null>((resolve) => {
+        loader.load(
+          url,
+          (gltf) => resolve(normalizeModelRoot(gltf.scene)),
+          undefined,
+          () => resolve(null),
+        );
+      });
+    } catch {
+      return null;
     }
-    gltfLoader.load(
-      url,
-      (gltf) => resolve(normalizeModelRoot(gltf.scene)),
-      undefined,
-      () => resolve(null),
-    );
-  });
+  })();
 
   modelCache.set(url, promise);
   return promise;
@@ -66,13 +111,14 @@ export function createModelActor(
   const asset = layer.assetId ? assets[layer.assetId] : undefined;
   if (asset?.url) {
     loadModelTemplate(asset.url).then((tpl) => {
-      if (tpl) {
-        const clone = tpl.clone(true);
-        clone.traverse((obj) => {
-          obj.userData.layerId = layer.id;
-        });
-        group.add(clone);
-      }
+      if (!tpl || group.userData.disposed) return;
+      const clone = tpl.clone(true);
+      clone.traverse((obj) => {
+        obj.userData.layerId = layer.id;
+        obj.userData.sharedAsset = true;
+      });
+      group.add(clone);
+      notifyMediaReady();
     });
   } else {
     // Fallback geometric preview until user assigns a .glb/.gltf/.obj file

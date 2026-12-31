@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/Dialog';
+import { Icon } from '@/components/ui/Icon';
 import { createId } from '@/model/factories';
 import type { PerLayerEffectInstance } from '@/model/project-document';
 
@@ -85,6 +86,14 @@ export function EffectStylesDialog({
       <DialogContent className="max-w-sm space-y-3 text-xs">
         <DialogHeader>
           <DialogTitle>Effect styles</DialogTitle>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Close effect styles"
+            onClick={() => onOpenChange(false)}
+          >
+            <Icon name="x" size={12} />
+          </Button>
         </DialogHeader>
         <div className="space-y-1.5">
           {EFFECT_STYLE_PRESETS.map((preset) => (

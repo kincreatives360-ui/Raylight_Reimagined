@@ -5,6 +5,7 @@ import { CommentPinsOverlay } from '@/components/canvas/CommentPinsOverlay';
 import { EmptyOnboarding } from '@/components/canvas/EmptyOnboarding';
 import { FloatingToolbar } from '@/components/canvas/FloatingToolbar';
 import { FreeOrbitBar } from '@/components/canvas/FreeOrbitBar';
+import { ImageContextPill } from '@/components/canvas/ImageContextPill';
 import { InfiniteCanvas } from '@/components/canvas/InfiniteCanvas';
 import { LightHandlesOverlay } from '@/components/canvas/LightHandlesOverlay';
 import { VectorDrawingOverlay } from '@/components/canvas/VectorDrawingOverlay';
@@ -29,7 +30,14 @@ import { TimelineDock } from '@/components/timeline/TimelineDock';
 import { TrackGutter } from '@/components/timeline/TrackGutter';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/DropdownMenu';
 import { Icon } from '@/components/ui/Icon';
+import { Input } from '@/components/ui/Input';
 import { ScrollArea } from '@/components/ui/ScrollArea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/Tooltip';
 import { findActiveShot } from '@/engine/webgl/SceneGraphBuilder';
@@ -37,6 +45,7 @@ import { WebGLCanvas } from '@/engine/webgl/WebGLCanvas';
 import { rippleShotStartTimes, splitShotAtTime } from '@/engine/timeline/timeline-ops';
 import {
   duplicateLayerInShot,
+  findLayerById,
   groupLayersInShot,
   moveLayerOrder,
   removeLayerById,
@@ -50,10 +59,9 @@ import { useRouter, type WorkspaceId } from '@/router';
 import { startAutosaveService } from '@/services/autosave';
 import { deleteProjectFromIDB, loadProjectFromIDB, loadSnapshotsFromIDB, saveProjectToIDB, saveSnapshotToIDB } from '@/services/storage-idb';
 import { useDocumentStore } from '@/stores/document-store';
-import { useEditorSettingsStore } from '@/stores/editor-settings-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
 import { useEyedropperStore } from '@/stores/eyedropper-store';
-import { formatTimecode, usePlaybackStore } from '@/stores/playback-store';
+import { usePlaybackStore } from '@/stores/playback-store';
 import { useWebGLStore } from '@/stores/webgl-store';
 
 const CreateWorkspace = lazy(() =>
@@ -76,6 +84,7 @@ export function EditorRoute({
   const { navigate } = useRouter();
   const { setTheme } = useTheme();
   const [showLayerSearch, setShowLayerSearch] = useState(false);
+  const [overviewSearch, setOverviewSearch] = useState('');
   const [exportOpen, setExportOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
@@ -111,9 +120,9 @@ export function EditorRoute({
   const showSafeZones = useWebGLStore((s) => s.showSafeZones);
   const showPixelGrid = useWebGLStore((s) => s.showPixelGrid);
   const showLayoutGuides = useWebGLStore((s) => s.showLayoutGuides);
+  const layoutGridSize = useWebGLStore((s) => s.layoutGridSize);
   const toggleFlag = useWebGLStore((s) => s.toggleFlag);
 
-  const timeFormat = useEditorSettingsStore((s) => s.timeFormat);
   const eyedropperActive = useEyedropperStore((s) => s.active);
   const cancelSampling = useEyedropperStore((s) => s.cancelSampling);
 
@@ -127,6 +136,7 @@ export function EditorRoute({
   const setTimelineZoom = usePlaybackStore((s) => s.setTimelineZoom);
   const setActiveTool = useEditorUIStore((s) => s.setActiveTool);
   const activeTool = useEditorUIStore((s) => s.activeTool);
+  const selectedLayerIds = useEditorUIStore((s) => s.selectedLayerIds);
   const selectLayer = useEditorUIStore((s) => s.selectLayer);
   const clearSelection = useEditorUIStore((s) => s.clearSelection);
   const togglePane = useEditorUIStore((s) => s.togglePane);
@@ -261,6 +271,13 @@ export function EditorRoute({
         return;
       }
       if (e.key === 'Escape') {
+        if (
+          window.document.querySelector(
+            '[role="dialog"], [role="alertdialog"], [role="menu"], [data-radix-popper-content-wrapper]',
+          )
+        ) {
+          return;
+        }
         if (useEyedropperStore.getState().active) {
           cancelSampling();
           return;
@@ -477,12 +494,8 @@ export function EditorRoute({
           return;
         }
       }
-      // Single-key tool & playback navigation hotkeys (no Cmd/Ctrl/Alt)
+      // Single-key tool hotkeys (no Cmd/Ctrl/Alt); transport/shuttle hotkeys live in TransportBar.tsx
       if (!e.metaKey && !e.ctrlKey && !e.altKey) {
-        if (e.key === 'Home') { e.preventDefault(); seek(0); return; }
-        if (e.key === 'End') { e.preventDefault(); seek(usePlaybackStore.getState().duration); return; }
-        if (e.key === 'ArrowLeft') { e.preventDefault(); usePlaybackStore.getState().stepFrames(e.shiftKey ? -10 : -1); return; }
-        if (e.key === 'ArrowRight') { e.preventDefault(); usePlaybackStore.getState().stepFrames(e.shiftKey ? 10 : 1); return; }
         const lower = e.key.toLowerCase();
         if (e.shiftKey && lower === 'a') { setActiveTool('animate'); return; }
         if (e.shiftKey && lower === 'c') { setActiveTool('cut'); return; }
@@ -490,14 +503,8 @@ export function EditorRoute({
         if (e.shiftKey && lower === 'l') { setActiveTool('arrow'); return; }
         if (e.shiftKey && lower === 'i') { setSidebarTab('assets'); return; }
         if (!e.shiftKey) {
-          if (lower === 'j') { usePlaybackStore.getState().shuttleBackward(); return; }
-          if (lower === 'l') { usePlaybackStore.getState().shuttleForward(); return; }
-          if (lower === 'k') {
-            if (usePlaybackStore.getState().isPlaying) {
-              usePlaybackStore.getState().shuttleStop();
-            } else {
-              setActiveTool('scale');
-            }
+          if (lower === 'k' && !usePlaybackStore.getState().isPlaying) {
+            setActiveTool('scale');
             return;
           }
           if (lower === 'v') { setActiveTool('select'); return; }
@@ -819,21 +826,8 @@ export function EditorRoute({
           isVertical9x16={Boolean(activeComp && activeComp.height > activeComp.width)}
           onSwitchWorkspace={switchWorkspace}
           onNavigateProjects={() => navigate('/projects')}
-          onNewProject={() => {
-            const next = createProjectDocument();
-            loadDocument(next);
-            navigate(`/editor/${next.id}`);
-          }}
-          onDuplicateProject={() => {
-            const clone = structuredClone(useDocumentStore.getState().document);
-            clone.id = createId('proj');
-            clone.name = `${clone.name} (Copy)`;
-            clone.updatedAt = new Date().toISOString();
-            saveProjectToIDB(clone).catch(() => {});
-            loadDocument(clone);
-            navigate(`/editor/${clone.id}`);
-            toast.success(`Duplicated as "${clone.name}"`);
-          }}
+          onNewProject={handleNewProject}
+          onDuplicateProject={handleDuplicateProject}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenAepImport={() => setAepOpen(true)}
         />
@@ -942,8 +936,25 @@ export function EditorRoute({
             {inComp && activeComp ? (
               <LayersTree comp={activeComp} showSearch={showLayerSearch} />
             ) : (
-              <div className="space-y-0.5 text-xs">
-                {document.canvas.comps.map((comp) => (
+              <div className="space-y-1 text-xs">
+                {showLayerSearch ? (
+                  <div className="px-1 pb-1">
+                    <Input
+                      autoFocus
+                      aria-label="Search comps"
+                      placeholder="Search comps"
+                      value={overviewSearch}
+                      onChange={(e) => setOverviewSearch(e.target.value)}
+                    />
+                  </div>
+                ) : null}
+                {document.canvas.comps
+                  .filter((comp) =>
+                    !overviewSearch.trim()
+                      ? true
+                      : comp.name.toLowerCase().includes(overviewSearch.trim().toLowerCase()),
+                  )
+                  .map((comp) => (
                   <div
                     key={comp.id}
                     data-ui="layers.comp-row"
@@ -1013,15 +1024,6 @@ export function EditorRoute({
               <VectorDrawingOverlay comp={activeComp} shotId={resolveTargetShot(activeComp)?.id ?? null} />
               <CameraHandlesOverlay comp={activeComp} />
               <LightHandlesOverlay comp={activeComp} />
-              <div className="pointer-events-none absolute left-2 top-2 flex items-center gap-1.5">
-                <Badge variant="primary">
-                  {modeRules.isDesignMode ? 'Design · 3D WebGL' : 'Animate · 3D WebGL'}
-                </Badge>
-                <Badge variant="muted">
-                  {activeComp.width}×{activeComp.height} · F {activeComp.lensMm}mm ·{' '}
-                  {formatTimecode(currentTime, timeFormat, activeComp.fps)}
-                </Badge>
-              </div>
             </div>
 
             <CommentPinsOverlay compId={activeComp.id} />
@@ -1033,6 +1035,7 @@ export function EditorRoute({
               showSafeZones={showSafeZones}
               showPixelGrid={showPixelGrid}
               showLayoutGuides={showLayoutGuides}
+              layoutGridSize={layoutGridSize}
               isVertical9x16={activeComp.height > activeComp.width}
             />
 
@@ -1102,13 +1105,20 @@ export function EditorRoute({
         />
       )}
 
+      {(() => {
+        if (!inComp || !activeComp || selectedLayerIds.length !== 1) return null;
+        const shot = resolveTargetShot(activeComp);
+        const selLayer = shot ? findLayerById(shot.layers, selectedLayerIds[0]) : null;
+        if (!shot || !selLayer || (selLayer.type !== 'image' && selLayer.type !== 'video')) return null;
+        return <ImageContextPill compId={activeComp.id} shotId={shot.id} layer={selLayer} />;
+      })()}
+
       <FloatingToolbar
         inComp={inComp}
         onAddEffectsLayer={handleAddEffectsLayer}
         onAddLight={handleAddLight}
         onAddLayer={handleAddLayer}
         onOpenCommandMenu={() => setCommandOpen(true)}
-        onOpenShortcuts={() => setShortcutsOpen(true)}
       />
     </div>
   );
@@ -1143,17 +1153,60 @@ export function EditorRoute({
 
   return (
     <div className="relative h-svh w-screen overflow-hidden">
-      <EditorShell
-        leftSidebar={leftSidebar}
-        leftBottomDock={leftBottomDock}
-        centerViewport={centerViewport}
-        bottomDock={bottomDock}
-        rightInspector={rightInspector}
-        showLeftSidebar={showLeftSidebar && !previewMode}
-        showRightSidebar={showRightSidebar && !previewMode}
-        showBottomDock={modeRules.showBottomDock && showTimeline && !previewMode}
-        showCanvas={showCanvas}
-      />
+      <div
+        className="h-full w-full"
+        aria-hidden={workspace !== 'canvas'}
+        inert={workspace !== 'canvas' ? true : undefined}
+      >
+        <EditorShell
+          leftSidebar={leftSidebar}
+          leftBottomDock={leftBottomDock}
+          centerViewport={centerViewport}
+          bottomDock={bottomDock}
+          centerCornerOverlay={
+            <div className="absolute bottom-3 right-3 z-30">
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    data-ui="help.open"
+                    variant="secondary"
+                    size="icon-sm"
+                    aria-label="Help"
+                    className="size-6 rounded-full border border-border text-xs font-semibold shadow-md"
+                  >
+                    ?
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" side="top" sideOffset={8}>
+                  <DropdownMenuItem data-ui="help.academy" onSelect={() => toast.info('Raylight Academy (/academy)')}>
+                    Raylight academy
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    data-ui="help.keyboard-shortcuts"
+                    onSelect={() => setShortcutsOpen(true)}
+                  >
+                    Keyboard shortcuts
+                  </DropdownMenuItem>
+                  <DropdownMenuItem data-ui="help.send-feedback" onSelect={() => toast.info('Send feedback')}>
+                    Send feedback
+                  </DropdownMenuItem>
+                  <DropdownMenuItem data-ui="help.discord" onSelect={() => toast.info('Join the Discord')}>
+                    Join the Discord
+                  </DropdownMenuItem>
+                  <DropdownMenuItem data-ui="help.contact" onSelect={() => toast.info('Contact us')}>
+                    Contact us
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          }
+          rightInspector={rightInspector}
+          showLeftSidebar={showLeftSidebar && !previewMode}
+          showRightSidebar={showRightSidebar && !previewMode}
+          showBottomDock={modeRules.showBottomDock && showTimeline && !previewMode}
+          showCanvas={showCanvas}
+        />
+      </div>
 
       {workspace !== 'canvas' ? (
         <Suspense
@@ -1203,7 +1256,7 @@ export function EditorRoute({
           onOpenChange={setExportOpen}
           comp={activeComp}
           currentTime={currentTime}
-          initialFormat={modeRules.isDesignMode ? 'image' : 'mp4'}
+          initialFormat={!inComp || modeRules.isDesignMode ? 'image' : 'mp4'}
         />
       ) : null}
 

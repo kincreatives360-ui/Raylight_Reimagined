@@ -56,7 +56,13 @@ export async function exportVideoInBrowser(opts: VideoExportOptions): Promise<st
     }
 
     const canvas = host.renderFrame(opts.comp, 0, width, height);
-    const stream = canvas.captureStream(opts.fps);
+    const stream = canvas.captureStream(0);
+    const videoTrack = stream.getVideoTracks()[0] as
+      | (MediaStreamTrack & { requestFrame?: () => void })
+      | undefined;
+    const supportsManualFrame = typeof videoTrack?.requestFrame === 'function';
+    const captureStream = supportsManualFrame ? stream : canvas.captureStream(opts.fps);
+
     const preferredMime =
       opts.codec === 'vp9-10bit'
         ? 'video/webm;codecs=vp9'
@@ -64,7 +70,7 @@ export async function exportVideoInBrowser(opts: VideoExportOptions): Promise<st
           ? 'video/mp4'
           : 'video/webm;codecs=vp9';
 
-    const recorder = new MediaRecorder(stream, {
+    const recorder = new MediaRecorder(captureStream, {
       mimeType: MediaRecorder.isTypeSupported(preferredMime) ? preferredMime : 'video/webm',
       videoBitsPerSecond: BITRATE_MAP[opts.compression],
     });
@@ -84,6 +90,9 @@ export async function exportVideoInBrowser(opts: VideoExportOptions): Promise<st
     for (let i = 0; i < totalFrames; i++) {
       const t = i / opts.fps;
       host.renderFrame(opts.comp, t, width, height);
+      if (supportsManualFrame) {
+        videoTrack?.requestFrame?.();
+      }
       opts.onProgress?.(Math.round(((i + 1) / totalFrames) * 100));
       await new Promise((r) => setTimeout(r, frameIntervalMs));
     }
@@ -96,6 +105,7 @@ export async function exportVideoInBrowser(opts: VideoExportOptions): Promise<st
     a.href = url;
     a.download = `${opts.comp.name.replace(/\s+/g, '-').toLowerCase()}-${opts.resolution}.${ext}`;
     a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
     return url;
   } finally {
     await wakeLock?.release().catch(() => {});

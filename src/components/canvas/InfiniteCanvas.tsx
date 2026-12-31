@@ -40,6 +40,7 @@ export function InfiniteCanvas({
   const showPixelGrid = useWebGLStore((s) => s.showPixelGrid);
   const snapToPixelGrid = useWebGLStore((s) => s.snapToPixelGrid);
   const showLayoutGuides = useWebGLStore((s) => s.showLayoutGuides);
+  const layoutGridSize = useWebGLStore((s) => s.layoutGridSize);
   const showRulers = useWebGLStore((s) => s.showRulers);
 
   const camera: CanvasCamera = { zoom: canvasZoom, pan: canvasPan };
@@ -296,7 +297,10 @@ export function InfiniteCanvas({
             isDropTarget={false}
             onSelect={() => onSelectComp(comp.id)}
             onOpen={() => onOpenComp(comp.id)}
-            onAskSidekick={() => toast.info(`Sidekick prompt ready for ${comp.name} (Stage S15)`)}
+            onAskSidekick={() => {
+              onSelectComp(comp.id);
+              useEditorUIStore.getState().setSidebarTab('agent');
+            }}
             onDragStart={() => beginTransaction(`Move ${comp.name}`)}
             onDragDelta={(dx, dy) => {
               mutate(`Move ${comp.name}`, (d) => {
@@ -305,12 +309,12 @@ export function InfiniteCanvas({
                 target.canvasPosition.x = snapValue(
                   target.canvasPosition.x + dx,
                   snapToPixelGrid,
-                  document.canvas.layoutGridSize,
+                  layoutGridSize,
                 );
                 target.canvasPosition.y = snapValue(
                   target.canvasPosition.y + dy,
                   snapToPixelGrid,
-                  document.canvas.layoutGridSize,
+                  layoutGridSize,
                 );
               });
             }}
@@ -358,6 +362,9 @@ export function InfiniteCanvas({
         camera={camera}
         showRulers={showRulers}
         showSafeZones={false}
+        showPixelGrid={showPixelGrid}
+        showLayoutGuides={showLayoutGuides}
+        layoutGridSize={layoutGridSize}
         zoomPercent={Math.round(camera.zoom * 100)}
       />
     </div>

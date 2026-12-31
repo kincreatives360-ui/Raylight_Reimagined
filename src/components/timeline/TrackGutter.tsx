@@ -19,7 +19,21 @@ export interface FlattenedTrackRow {
   lightId?: string;
 }
 
-export function buildShotTrackRows(shot: ShotNode): FlattenedTrackRow[] {
+function findLayerRecursive(layers: LayerNode[], targetId: string): LayerNode | null {
+  for (const l of layers) {
+    if (l.id === targetId) return l;
+    if (l.children) {
+      const hit = findLayerRecursive(l.children, targetId);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+export function buildShotTrackRows(
+  shot: ShotNode,
+  focusedGroupId?: string | null,
+): FlattenedTrackRow[] {
   const rows: FlattenedTrackRow[] = [];
   const walk = (layers: LayerNode[], depth: number) => {
     for (const l of layers) {
@@ -30,7 +44,12 @@ export function buildShotTrackRows(shot: ShotNode): FlattenedTrackRow[] {
       if (l.children) walk(l.children, depth + 1);
     }
   };
-  walk(shot.layers, 0);
+  const focusedGroup = focusedGroupId ? findLayerRecursive(shot.layers, focusedGroupId) : null;
+  if (focusedGroup) {
+    walk([focusedGroup], 0);
+  } else {
+    walk(shot.layers, 0);
+  }
   rows.push({ kind: 'camera', id: 'camera', label: 'Camera', depth: 0 });
   if (shot.room.enabled) rows.push({ kind: 'room', id: 'room', label: 'Room', depth: 0 });
   for (const light of shot.lights) {
@@ -64,8 +83,10 @@ export function TrackGutter({ compId, shot }: TrackGutterProps) {
   const selectRoom = useEditorUIStore((s) => s.selectRoom);
   const selectCameraMove = useEditorUIStore((s) => s.selectCameraMove);
   const clearSelection = useEditorUIStore((s) => s.clearSelection);
+  const focusedGroupId = useEditorUIStore((s) => s.focusedGroupId);
+  const setFocusedGroupId = useEditorUIStore((s) => s.setFocusedGroupId);
 
-  const rows = buildShotTrackRows(shot);
+  const rows = buildShotTrackRows(shot, focusedGroupId);
 
   useEffect(() => {
     return subscribeTimelineScrollTop((scrollTop, source) => {
@@ -216,20 +237,51 @@ export function TrackGutter({ compId, shot }: TrackGutterProps) {
             </span>
 
             {row.kind === 'layer' && row.layer ? (
-              <button
-                type="button"
-                aria-label={row.layer.visible ? `Hide ${row.label}` : `Show ${row.label}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleVisibility(row.layer!.id);
-                }}
-                className={cn(
-                  'flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-xs text-muted-foreground hover:bg-background/60 hover:text-foreground',
-                  row.layer.visible ? 'opacity-0 group-hover:opacity-100' : 'opacity-100 text-primary',
-                )}
-              >
-                <Icon name={row.layer.visible ? 'eye' : 'eye-off'} size={12} />
-              </button>
+              <div className="flex shrink-0 items-center gap-0.5">
+                {row.layer.type === 'group' ? (
+                  <button
+                    type="button"
+                    data-ui="timeline.gutter.focus-group"
+                    title={
+                      focusedGroupId === row.layer.id
+                        ? 'Exit group focus'
+                        : 'Focus timeline on this group'
+                    }
+                    aria-label={
+                      focusedGroupId === row.layer.id
+                        ? `Exit focus on ${row.label}`
+                        : `Focus timeline on ${row.label}`
+                    }
+                    aria-pressed={focusedGroupId === row.layer.id}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setFocusedGroupId(focusedGroupId === row.layer!.id ? null : row.layer!.id);
+                    }}
+                    className={cn(
+                      'flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-xs text-muted-foreground hover:bg-background/60 hover:text-foreground',
+                      focusedGroupId === row.layer.id
+                        ? 'bg-primary/20 text-primary opacity-100'
+                        : 'opacity-0 group-hover:opacity-100',
+                    )}
+                  >
+                    <Icon name="orbit" size={11} />
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  aria-label={row.layer.visible ? `Hide ${row.label}` : `Show ${row.label}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleVisibility(row.layer!.id);
+                  }}
+                  className={cn(
+                    'flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-xs text-muted-foreground hover:bg-background/60 hover:text-foreground',
+                    row.layer.visible ? 'opacity-0 group-hover:opacity-100' : 'opacity-100 text-primary',
+                  )}
+                >
+                  <Icon name={row.layer.visible ? 'eye' : 'eye-off'} size={12} />
+                </button>
+              </div>
             ) : row.kind === 'room' ? (
               <button
                 type="button"

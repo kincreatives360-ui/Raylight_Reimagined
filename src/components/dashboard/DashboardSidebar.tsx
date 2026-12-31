@@ -210,7 +210,18 @@ export function DashboardSidebar({ activeNav }: DashboardSidebarProps) {
             </div>
             {(
               [
-                { id: 'profile', label: 'Profile', route: '/projects', icon: 'agent', action: () => toast.info(`Signed in as ${activeWorkspace.email}`) },
+                {
+                  id: 'profile',
+                  label: 'Profile',
+                  route: '/projects',
+                  icon: 'agent',
+                  action: () => {
+                    setArea('creative');
+                    setActiveFolder(null);
+                    navigate('/projects');
+                    toast.info(`Signed in as ${activeWorkspace.email}`);
+                  },
+                },
                 { id: 'videos', label: 'Videos', route: '/videos', icon: 'play' },
                 { id: 'templates', label: 'My content', route: '/templates', icon: 'layers' },
                 { id: 'sounds', label: 'Sounds', route: '/sounds', icon: 'timeline' },

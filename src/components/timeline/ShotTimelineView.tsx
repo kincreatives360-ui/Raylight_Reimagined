@@ -41,7 +41,8 @@ export function ShotTimelineView({ comp, shot, pixelsPerSecond }: ShotTimelineVi
   }, [setHoverTime]);
   const setActiveShot = useEditorUIStore((s) => s.setActiveShot);
   const setSidebarTab = useEditorUIStore((s) => s.setSidebarTab);
-  const rows = buildShotTrackRows(shot);
+  const focusedGroupId = useEditorUIStore((s) => s.focusedGroupId);
+  const rows = buildShotTrackRows(shot, focusedGroupId);
 
   // Sync vertical scroll with Left Sidebar TrackGutter
   useEffect(() => {

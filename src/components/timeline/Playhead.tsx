@@ -26,7 +26,10 @@ export function Playhead({ pixelsPerSecond, offsetSec = 0, maxDurationSec, fps }
       const localT = Math.max(0, t - offsetSec);
       const px = localT * pixelsPerSecond;
       if (lineRef.current) lineRef.current.style.transform = `translateX(${px}px)`;
-      if (pillRef.current) pillRef.current.textContent = formatTimecode(t, timeFormat, fps);
+      if (pillRef.current) {
+        pillRef.current.textContent = formatTimecode(t, timeFormat, fps);
+        pillRef.current.style.transform = px < 18 ? 'translate(0, -50%)' : 'translate(-50%, -50%)';
+      }
     };
 
     updateDom(usePlaybackStore.getState().currentTime);
@@ -74,7 +77,7 @@ export function Playhead({ pixelsPerSecond, offsetSec = 0, maxDurationSec, fps }
         onPointerMove={handlePillMove}
         onPointerUp={handlePillUp}
         onPointerCancel={handlePillUp}
-        className="pointer-events-auto absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 flex h-3 cursor-ew-resize items-center rounded-sm bg-primary px-1 font-mono text-[9px] font-medium leading-none text-white tabular-nums shadow-sm select-none"
+        className="pointer-events-auto absolute left-0 top-0 -translate-y-1/2 flex h-3 cursor-ew-resize items-center rounded-sm bg-primary px-1 font-mono text-[9px] font-medium leading-none text-white tabular-nums shadow-sm select-none"
       >
         0.00s
       </div>

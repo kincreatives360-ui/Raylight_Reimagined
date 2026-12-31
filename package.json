@@ -7,6 +7,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit && node scripts/lint-check.mjs",
+    "test": "node scripts/verify-all.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

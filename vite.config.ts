@@ -15,6 +15,13 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          if (
+            id.includes('node_modules/three/examples') ||
+            id.includes('three.webgpu') ||
+            id.includes('three.tsl')
+          ) {
+            return undefined;
+          }
           if (id.includes('node_modules/three')) return 'vendor-three';
           if (id.includes('node_modules/@xyflow')) return 'vendor-xyflow';
           if (id.includes('node_modules/@radix-ui')) return 'vendor-radix';
@@ -27,14 +34,7 @@ export default defineConfig({
   server: {
     port: 5173,
     watch: {
-      ignored: [
-        '**/01-recon/**',
-        '**/02-evidence/**',
-        '**/03-docs/**',
-        '**/04-components/**',
-        '**/05-engines/**',
-        '**/06-build-kit/**',
-      ],
+      ignored: ['**/resources/**'],
     },
   },
 });

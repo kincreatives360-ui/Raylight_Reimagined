@@ -30,6 +30,8 @@ export function GradeTimeline({ comp, selectedShotId, onSelectShot }: GradeTimel
   const toggleBypassGrade = useVideoGradeStore((s) => s.toggleBypassGrade);
   const showMask = useVideoGradeStore((s) => s.showMask);
   const toggleShowMask = useVideoGradeStore((s) => s.toggleShowMask);
+  const showScopes = useVideoGradeStore((s) => s.showScopes);
+  const toggleShowScopes = useVideoGradeStore((s) => s.toggleShowScopes);
   const gradesByKey = useVideoGradeStore((s) => s.gradesByKey);
 
   const activeGradeKey = `shot:${selectedShotId ?? comp?.shots[0]?.id ?? 'default'}`;
@@ -103,6 +105,15 @@ export function GradeTimeline({ comp, selectedShotId, onSelectShot }: GradeTimel
             onClick={toggleBypassGrade}
           >
             Bypass grade (\)
+          </Button>
+          <Button
+            data-ui="footage.transport.scopes"
+            size="xs"
+            variant={showScopes ? 'primary' : 'secondary'}
+            aria-pressed={showScopes}
+            onClick={toggleShowScopes}
+          >
+            Scopes
           </Button>
           <Slider
             aria-label="Timeline zoom"

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { MultiPassBlurEngine } from '@/engine/postfx/blur-engine';
 import { sortPostEffectsCanonical } from '@/engine/postfx/canonical-order';
-import { POST_EFFECT_SCHEMAS } from '@/engine/postfx/effect-schemas';
+import { POST_EFFECT_SCHEMAS, type EffectParamControl } from '@/engine/postfx/effect-schemas';
 import { buildGradientLutBytes, parseGradientStops } from '@/engine/postfx/gradient-map';
 import type { ParsedCubeLut } from '@/engine/postfx/lut-parser';
 import { POST_EFFECT_SHADERS } from '@/engine/postfx/shaders';
@@ -11,8 +11,36 @@ import {
   buildCurvesLutData,
 } from '@/engine/postfx/shaders/grading/primary-grade.glsl';
 import { FULLSCREEN_QUAD_VERTEX_SHADER } from '@/engine/shaders/backgrounds/types';
-import type { LayerNode, PostEffectNode } from '@/model/project-document';
+import type { LayerNode, PostEffectId, PostEffectNode } from '@/model/project-document';
 import { LOOK_PRESETS, type ColorGradeState, type GradeLookId } from '@/stores/video-grade-store';
+
+interface PartitionedSchemaControls {
+  numeric: EffectParamControl[];
+  select: EffectParamControl[];
+  switch: EffectParamControl[];
+  color: EffectParamControl[];
+}
+
+const schemaControlsCache = new Map<PostEffectId, PartitionedSchemaControls>();
+
+function getPartitionedSchemaControls(effectId: PostEffectId): PartitionedSchemaControls {
+  const cached = schemaControlsCache.get(effectId);
+  if (cached) return cached;
+  const params = POST_EFFECT_SCHEMAS[effectId].params;
+  const partitioned: PartitionedSchemaControls = {
+    numeric: params.filter((p) => p.kind === 'scrub'),
+    select: params.filter((p) => p.kind === 'select'),
+    switch: params.filter((p) => p.kind === 'switch'),
+    color: params.filter((p) => p.kind === 'color'),
+  };
+  schemaControlsCache.set(effectId, partitioned);
+  return partitioned;
+}
+
+function buildCurvesCacheKey(curves: ColorGradeState['curves']): string {
+  const { master, r, g, b } = curves;
+  return `${master.shadows},${master.midtones},${master.highlights}|${r.shadows},${r.midtones},${r.highlights}|${g.shadows},${g.midtones},${g.highlights}|${b.shadows},${b.midtones},${b.highlights}`;
+}
 
 export interface DofRenderContext {
   cameraNear: number;
@@ -168,11 +196,14 @@ export class PostFXComposer {
 
   private gradeMaterial: THREE.ShaderMaterial | null = null;
   private curvesTexture: THREE.DataTexture | null = null;
+  private lastCurvesKey = '';
   private gradientLutTexture: THREE.DataTexture | null = null;
   private lastGradientKey = '';
   private identityLut3D: THREE.Data3DTexture | null = null;
   private activeLutRef: ParsedCubeLut | null = null;
   private activeLut3D: THREE.Data3DTexture | null = null;
+  private readonly whiteColor = new THREE.Color(1, 1, 1);
+  private readonly scratchColor = new THREE.Color();
 
   constructor() {
     this.quadScene.add(this.quadMesh);
@@ -183,6 +214,7 @@ export class PostFXComposer {
     const h = Math.max(1, Math.round(height));
     if (this.rtA && this.rtA.width === w && this.rtA.height === h) return;
 
+    this.rtA?.depthTexture?.dispose();
     this.rtA?.dispose();
     this.rtB?.dispose();
     this.rtMaskTemp?.dispose();
@@ -405,7 +437,7 @@ export class PostFXComposer {
           intensity: Number(fx.params.intensity ?? 1),
           spread: isDeep ? 1.55 : 1.0,
           deepOctaves: isDeep,
-          tint: new THREE.Color(1, 1, 1),
+          tint: this.whiteColor,
           blendMode: 'add',
           mixAmount: effectMix,
         });
@@ -413,23 +445,21 @@ export class PostFXComposer {
         const radiusPx = Number(fx.params.radius ?? 40);
         const hex = String(fx.params.color ?? 'FFFFFF').replace(/^#/, '');
         const blendMode = fx.params.blend === 'Add' ? 'add' : 'screen';
+        this.scratchColor.set(`#${hex}`);
         this.blurEngine.renderBloomOrGlow(renderer, readRt.texture, effectTarget, bufW, bufH, {
           thresholdPct: Number(fx.params.threshold ?? 60),
           intensity: Number(fx.params.intensity ?? 1),
           spread: Math.min(2.2, Math.max(0.55, radiusPx / 32)),
           deepOctaves: radiusPx > 45,
-          tint: new THREE.Color(`#${hex}`),
+          tint: this.scratchColor,
           blendMode,
           mixAmount: effectMix,
         });
       } else {
         const frag = POST_EFFECT_SHADERS[fx.effectId] ?? PASSTHROUGH_FRAG;
         const mat = this.getMaterial(fx.effectId, frag);
-        const schema = POST_EFFECT_SCHEMAS[fx.effectId];
-        const numericCtrls = schema.params.filter((p) => p.kind === 'scrub');
-        const selectCtrls = schema.params.filter((p) => p.kind === 'select');
-        const switchCtrls = schema.params.filter((p) => p.kind === 'switch');
-        const colorCtrls = schema.params.filter((p) => p.kind === 'color');
+        const { numeric: numericCtrls, select: selectCtrls, switch: switchCtrls, color: colorCtrls } =
+          getPartitionedSchemaControls(fx.effectId);
 
         const readNum = (i: number) => {
           const ctrl = numericCtrls[i];
@@ -553,9 +583,13 @@ export class PostFXComposer {
 
       mat.uniforms.uCurvesEnabled.value = grade.curvesEnabled ? 1 : 0;
       if (grade.curvesEnabled && this.curvesTexture) {
-        const nextCurveBytes = buildCurvesLutData(grade.curves);
-        (this.curvesTexture.image.data as Uint8Array).set(nextCurveBytes);
-        this.curvesTexture.needsUpdate = true;
+        const curvesKey = buildCurvesCacheKey(grade.curves);
+        if (this.lastCurvesKey !== curvesKey) {
+          const nextCurveBytes = buildCurvesLutData(grade.curves);
+          (this.curvesTexture.image.data as Uint8Array).set(nextCurveBytes);
+          this.curvesTexture.needsUpdate = true;
+          this.lastCurvesKey = curvesKey;
+        }
       }
 
       const useLut = grade.lutEnabled && grade.parsedLut !== null && grade.lutIntensity > 0;
@@ -594,6 +628,7 @@ export class PostFXComposer {
   }
 
   dispose(): void {
+    this.rtA?.depthTexture?.dispose();
     this.rtA?.dispose();
     this.rtB?.dispose();
     this.rtMaskTemp?.dispose();

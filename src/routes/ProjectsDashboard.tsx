@@ -266,19 +266,21 @@ export function ProjectsDashboard() {
           </div>
         </main>
       ) : (
-        <ProjectGrid
-          title={activeFolder ? activeFolder.name : 'All projects'}
-          projects={workspaceProjects}
-          onNewProject={handleNewProject}
-          onOpenProject={(id) => navigate(`/editor/${id}`)}
-          onRenameProject={handleRenameProject}
-          onDuplicateProject={handleDuplicateProject}
-          onDeleteProject={handleDeleteProject}
-          onToggleStarProject={handleToggleStar}
-          onMoveProjectFolder={handleMoveFolder}
-          onMoveProjectWorkspace={handleMoveWorkspace}
-          onPublishTemplate={handlePublishTemplate}
-        />
+        <main className="flex flex-1 flex-col overflow-hidden">
+          <ProjectGrid
+            title={activeFolder ? activeFolder.name : 'All projects'}
+            projects={workspaceProjects}
+            onNewProject={handleNewProject}
+            onOpenProject={(id) => navigate(`/editor/${id}`)}
+            onRenameProject={handleRenameProject}
+            onDuplicateProject={handleDuplicateProject}
+            onDeleteProject={handleDeleteProject}
+            onToggleStarProject={handleToggleStar}
+            onMoveProjectFolder={handleMoveFolder}
+            onMoveProjectWorkspace={handleMoveWorkspace}
+            onPublishTemplate={handlePublishTemplate}
+          />
+        </main>
       )}
     </div>
   );

@@ -7,7 +7,9 @@ import { NumberField } from '@/components/ui/NumberField';
 import { Select } from '@/components/ui/Select';
 import { ALL_BACKGROUND_SHADERS, getBackgroundShader } from '@/engine/shaders/backgrounds';
 import type { BackgroundShaderId, CompNode, CompPresetId, FrameRate } from '@/model/project-document';
+import { useRouter } from '@/router';
 import { useDocumentStore } from '@/stores/document-store';
+import { useWebGLStore } from '@/stores/webgl-store';
 
 export const COMP_PRESETS: ReadonlyArray<{ id: CompPresetId; w: number; h: number }> = [
   { id: 'Square (1:1)', w: 1080, h: 1080 },
@@ -47,10 +49,15 @@ export function CompInspectorPanel({
   showFrameRate,
   showKeyframes,
 }: CompInspectorPanelProps) {
+  const { navigate } = useRouter();
   const mutate = useDocumentStore((s) => s.mutate);
   const beginTransaction = useDocumentStore((s) => s.beginTransaction);
   const commitTransaction = useDocumentStore((s) => s.commitTransaction);
   const abortTransaction = useDocumentStore((s) => s.abortTransaction);
+  const showLayoutGuides = useWebGLStore((s) => s.showLayoutGuides);
+  const layoutGridSize = useWebGLStore((s) => s.layoutGridSize);
+  const setLayoutGridSize = useWebGLStore((s) => s.setLayoutGridSize);
+  const toggleFlag = useWebGLStore((s) => s.toggleFlag);
 
   const updateComp = (label: string, fn: (c: CompNode) => void) => {
     mutate(label, (draft) => {
@@ -100,7 +107,15 @@ export function CompInspectorPanel({
         <Select
           ariaLabel="Comp preset"
           value={comp.preset}
-          options={COMP_PRESETS.map((p) => p.id)}
+          options={COMP_PRESETS.map((p) => ({
+            value: p.id,
+            label:
+              p.id === 'Landscape'
+                ? 'Landscape 16:9'
+                : p.id === 'Portrait'
+                  ? 'Portrait 9:16'
+                  : p.id,
+          }))}
           onValueChange={(val) => {
             const preset = COMP_PRESETS.find((p) => p.id === val);
             if (!preset) return;
@@ -114,21 +129,10 @@ export function CompInspectorPanel({
         />
       </div>
 
-      {/* Size W/H + Lock Aspect Ratio */}
+      {/* Size W/H + Inline Lock Aspect Ratio (matches raylight.app) */}
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between">
-          <label className="text-[11px] text-muted-foreground">Size</label>
-          <Button
-            size="icon-sm"
-            variant={comp.aspectLocked ? 'primary' : 'ghost'}
-            aria-label="Lock aspect ratio"
-            aria-pressed={comp.aspectLocked}
-            onClick={() => updateComp('Toggle aspect lock', (c) => { c.aspectLocked = !c.aspectLocked; })}
-          >
-            <Icon name="link" size={12} />
-          </Button>
-        </div>
-        <div className="grid grid-cols-2 gap-1.5">
+        <label className="text-[11px] text-muted-foreground">Size</label>
+        <div className="grid grid-cols-[1fr_1fr_auto] items-center gap-1.5">
           <NumberField
             prefix="W"
             value={comp.width}
@@ -163,6 +167,15 @@ export function CompInspectorPanel({
               })
             }
           />
+          <Button
+            size="icon-sm"
+            variant={comp.aspectLocked ? 'primary' : 'ghost'}
+            aria-label="Lock aspect ratio"
+            aria-pressed={comp.aspectLocked}
+            onClick={() => updateComp('Toggle aspect lock', (c) => { c.aspectLocked = !c.aspectLocked; })}
+          >
+            <Icon name="link" size={12} />
+          </Button>
         </div>
       </div>
 
@@ -302,6 +315,38 @@ export function CompInspectorPanel({
         ) : null}
       </div>
 
+      {/* Layout Guide Section (Canvas Overview & Design Mode) */}
+      {!inComp || !showFrameRate ? (
+        <div data-ui="sidebar.layout-guide" className="space-y-1.5 border-t border-border/60 pt-3">
+          <div className="flex items-center justify-between">
+            <label className="text-[11px] text-muted-foreground">Layout guide</label>
+            <Button
+              size="icon-sm"
+              variant={showLayoutGuides ? 'primary' : 'ghost'}
+              aria-label={showLayoutGuides ? 'Hide layout guides' : 'Show layout guides'}
+              aria-pressed={showLayoutGuides}
+              onClick={() => toggleFlag('showLayoutGuides')}
+            >
+              <Icon name={showLayoutGuides ? 'eye' : 'eye-off'} size={12} />
+            </Button>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="flex h-6 items-center gap-1 rounded-md bg-secondary/70 px-2 text-[11px] text-muted-foreground">
+              <Icon name="frame" size={11} />
+              Grid
+            </span>
+            <NumberField
+              unit="px"
+              value={layoutGridSize}
+              min={2}
+              max={200}
+              onChange={setLayoutGridSize}
+              className="flex-1"
+            />
+          </div>
+        </div>
+      ) : null}
+
       {/* Canvas Overview MCP Card */}
       {!inComp ? (
         <div className="space-y-1.5 rounded-lg border border-border bg-card p-3">
@@ -309,7 +354,15 @@ export function CompInspectorPanel({
           <p className="text-[11px] text-muted-foreground">
             Agents can edit your shots or build videos from scratch with MCP tools.
           </p>
-          <Button size="xs" variant="secondary" className="w-full" onClick={() => toast.info('MCP Server (Stage S15)')}>
+          <Button
+            size="xs"
+            variant="secondary"
+            className="w-full"
+            onClick={() => {
+              navigate('/projects?area=api');
+              toast.info('Opened API & MCP agent setup');
+            }}
+          >
             Set up agents
           </Button>
         </div>

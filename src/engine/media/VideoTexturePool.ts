@@ -3,12 +3,26 @@ import * as THREE from 'three';
 const imageTextures = new Map<string, THREE.Texture>();
 const videoTextures = new Map<string, { video: HTMLVideoElement; texture: THREE.VideoTexture }>();
 const loader = new THREE.TextureLoader();
+const readyListeners = new Set<() => void>();
+
+export function notifyMediaReady(): void {
+  for (const fn of readyListeners) {
+    fn();
+  }
+}
+
+export function subscribeMediaTextureReady(listener: () => void): () => void {
+  readyListeners.add(listener);
+  return () => {
+    readyListeners.delete(listener);
+  };
+}
 
 export function getCachedImageTexture(url: string): THREE.Texture {
   const existing = imageTextures.get(url);
   if (existing) return existing;
 
-  const tex = loader.load(url);
+  const tex = loader.load(url, () => notifyMediaReady());
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   imageTextures.set(url, tex);
@@ -29,6 +43,8 @@ export function getCachedVideoTexture(url: string, timeSec = 0): THREE.VideoText
     video.loop = true;
     video.playsInline = true;
     video.preload = 'auto';
+    video.addEventListener('loadeddata', notifyMediaReady);
+    video.addEventListener('seeked', notifyMediaReady);
     const texture = new THREE.VideoTexture(video);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.minFilter = THREE.LinearFilter;

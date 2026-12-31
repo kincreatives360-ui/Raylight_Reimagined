@@ -53,6 +53,7 @@ export function VideoWorkspace({
   const setTargetScope = useVideoGradeStore((s) => s.setTargetScope);
   const bypassGrade = useVideoGradeStore((s) => s.bypassGrade);
   const setBypassGrade = useVideoGradeStore((s) => s.setBypassGrade);
+  const showScopes = useVideoGradeStore((s) => s.showScopes);
 
   const activeShot =
     activeComp?.shots.find((s) => s.id === selectedShotId) ?? activeComp?.shots[0] ?? null;
@@ -336,7 +337,9 @@ export function VideoWorkspace({
           }}
         />
 
-        <ColorScopes grade={grade} bypass={bypassGrade} viewportHostRef={viewportHostRef} />
+        {showScopes ? (
+          <ColorScopes grade={grade} bypass={bypassGrade} viewportHostRef={viewportHostRef} />
+        ) : null}
       </div>
 
       {/* Right: Grade Inspector */}

@@ -18,6 +18,9 @@ export function EditorSettingsDialog({ open, onOpenChange }: EditorSettingsDialo
   const setPreviewResolution = useWebGLStore((s) => s.setPreviewResolution);
   const rendererEngine = useWebGLStore((s) => s.rendererEngine);
   const setRendererEngine = useWebGLStore((s) => s.setRendererEngine);
+  const activeBackend = useWebGLStore((s) => s.activeBackend);
+  const gpuTier = useWebGLStore((s) => s.gpuTier);
+  const gpuDeviceClass = useWebGLStore((s) => s.gpuDeviceClass);
   const toolbarPosition = useWebGLStore((s) => s.toolbarPosition);
   const setToolbarPosition = useWebGLStore((s) => s.setToolbarPosition);
   const showRulers = useWebGLStore((s) => s.showRulers);
@@ -53,7 +56,13 @@ export function EditorSettingsDialog({ open, onOpenChange }: EditorSettingsDialo
               </div>
             </div>
             <div className="flex items-center justify-between">
-              <span>Renderer</span>
+              <div className="flex flex-col">
+                <span>Renderer</span>
+                <span className="text-[10px] text-muted-foreground">
+                  {activeBackend.toUpperCase()}
+                  {gpuTier ? ` · ${gpuTier} (${gpuDeviceClass ?? 'auto'})` : ''}
+                </span>
+              </div>
               <div className="flex gap-1">
                 <Button size="xs" variant={rendererEngine === 'current' ? 'primary' : 'secondary'} onClick={() => setRendererEngine('current')}>Current</Button>
                 <Button size="xs" variant={rendererEngine === 'new-engine' ? 'primary' : 'secondary'} onClick={() => setRendererEngine('new-engine')}>New engine</Button>

@@ -1,17 +1,18 @@
 import * as THREE from 'three';
 import { buildShapeGeometry } from '@/engine/actors/shape-geometry';
 import { DEVICE_FRAME_SPECS } from '@/engine/assets/devices/device-specs';
-import { getCachedImageTexture } from '@/engine/media/VideoTexturePool';
+import { getCachedImageTexture, getCachedVideoTexture } from '@/engine/media/VideoTexturePool';
 import type { LayerNode, MediaAsset } from '@/model/project-document';
 
 /**
  * Procedural PBR 3D Device Frame Actor supporting all 8 Raylight models
  * (`iPhone`..`Billboard`), custom body color, `Screen settings` (Status bar / Home bar),
- * and `Gloss & reflection` (`clearcoat`, `clearcoatRoughness`, `envMapIntensity`).
+ * video & image screens, and `Gloss & reflection` (`clearcoat`, `clearcoatRoughness`, `envMapIntensity`).
  */
 export function createDeviceFrameActor(
   layer: LayerNode,
   assets: Record<string, MediaAsset>,
+  timeSec = 0,
 ): THREE.Group {
   const group = new THREE.Group();
   group.name = layer.id;
@@ -40,9 +41,13 @@ export function createDeviceFrameActor(
   chassisMesh.userData.layerId = layer.id;
   group.add(chassisMesh);
 
-  // 2. Glossy Screen Surface
+  // 2. Glossy Screen Surface (supports both image and video layers)
   const asset = layer.assetId ? assets[layer.assetId] : undefined;
-  const screenTex = asset?.url ? getCachedImageTexture(asset.url) : createFallbackScreenTexture(w, h, frame?.statusBar, frame?.homeBar);
+  const screenTex = asset?.url
+    ? layer.type === 'video'
+      ? getCachedVideoTexture(asset.url, timeSec) ?? createFallbackScreenTexture(w, h, frame?.statusBar, frame?.homeBar)
+      : getCachedImageTexture(asset.url)
+    : createFallbackScreenTexture(w, h, frame?.statusBar, frame?.homeBar);
   const gloss = (frame?.gloss ?? 50) / 100;
   const reflection = (frame?.reflection ?? 100) / 100;
 
@@ -136,6 +141,7 @@ function createFallbackScreenTexture(
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData.ownedByScene = true;
   tex.needsUpdate = true;
   return tex;
 }

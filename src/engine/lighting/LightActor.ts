@@ -1,16 +1,19 @@
 import * as THREE from 'three';
-import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
+import { notifyMediaReady } from '@/engine/media/VideoTexturePool';
 import type { LightActor } from '@/model/project-document';
 
-let rectAreaInitialized = false;
+let rectAreaInitStarted = false;
 function ensureRectAreaInit(): void {
-  if (rectAreaInitialized) return;
-  rectAreaInitialized = true;
-  try {
-    RectAreaLightUniformsLib.init();
-  } catch {
-    // Safe no-op in headless/SSR verification environments
-  }
+  if (rectAreaInitStarted) return;
+  rectAreaInitStarted = true;
+  import('three/examples/jsm/lights/RectAreaLightUniformsLib.js')
+    .then(({ RectAreaLightUniformsLib }) => {
+      RectAreaLightUniformsLib.init();
+      notifyMediaReady();
+    })
+    .catch(() => {
+      // Safe no-op in headless/SSR verification environments
+    });
 }
 
 /**
@@ -70,6 +73,8 @@ export function createThreeLight(actor: LightActor): THREE.Object3D | null {
     spot.shadow.mapSize.set(1024, 1024);
     spot.shadow.camera.near = 10;
     spot.shadow.camera.far = 4000;
+    spot.shadow.bias = -0.0005;
+    spot.shadow.normalBias = 0.02;
     spot.shadow.radius = (actor.shadows.soft / 100) * 8;
     group.add(spot);
     group.add(spot.target);
@@ -85,8 +90,11 @@ export function createThreeLight(actor: LightActor): THREE.Object3D | null {
     );
     pt.position.set(px, py, pz);
     pt.castShadow = actor.shadows.enabled;
+    pt.shadow.mapSize.set(512, 512);
     pt.shadow.camera.near = 10;
     pt.shadow.camera.far = 4000;
+    pt.shadow.bias = -0.0008;
+    pt.shadow.normalBias = 0.02;
     return pt;
   }
 
@@ -107,6 +115,8 @@ export function createThreeLight(actor: LightActor): THREE.Object3D | null {
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.camera.near = 10;
   sun.shadow.camera.far = 4000;
+  sun.shadow.bias = -0.0005;
+  sun.shadow.normalBias = 0.02;
   sun.shadow.camera.left = -1200;
   sun.shadow.camera.right = 1200;
   sun.shadow.camera.top = 1200;

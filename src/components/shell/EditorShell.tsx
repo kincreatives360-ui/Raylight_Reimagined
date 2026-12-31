@@ -6,6 +6,7 @@ export interface EditorShellProps {
   leftBottomDock?: ReactNode;
   centerViewport: ReactNode;
   bottomDock?: ReactNode;
+  centerCornerOverlay?: ReactNode;
   rightInspector: ReactNode;
   showLeftSidebar?: boolean;
   showRightSidebar?: boolean;
@@ -40,6 +41,7 @@ export function EditorShell({
   leftBottomDock,
   centerViewport,
   bottomDock,
+  centerCornerOverlay,
   rightInspector,
   showLeftSidebar = true,
   showRightSidebar = true,
@@ -104,7 +106,7 @@ export function EditorShell({
         </aside>
       ) : null}
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
         {showCanvas ? (
           <main className="relative min-h-0 flex-1 overflow-hidden bg-canvas">
             {centerViewport}
@@ -134,6 +136,8 @@ export function EditorShell({
             {bottomDock}
           </section>
         ) : null}
+
+        {centerCornerOverlay}
       </div>
 
       {showRightSidebar ? (

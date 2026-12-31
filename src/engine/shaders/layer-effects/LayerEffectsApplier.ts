@@ -416,6 +416,7 @@ export function applyPerLayerEffects(
       sweepStrength: 0.85,
     });
     agMesh.position.set(0, 0, -(depthZ + 2.5));
+    agMesh.userData.fxAnim = { kind: 'agentGlow', speed };
     group.add(agMesh);
   }
 
@@ -494,6 +495,13 @@ export function applyPerLayerEffects(
       primaryMesh.material.dispose();
     }
     primaryMesh.material = surfaceMat;
+    if (spectrumFx) {
+      primaryMesh.userData.fxAnim = {
+        kind: 'spectrum',
+        baseOffset: Number(spectrumFx.params.offset ?? 0) / 100,
+        flow: Number(spectrumFx.params.flow ?? 0),
+      };
+    }
   } else if (backdropBlurFx && primaryMesh.material instanceof THREE.MeshStandardMaterial) {
     const r = Math.min(1, Math.max(0.05, Number(backdropBlurFx.params.radius ?? 24) / 60));
     primaryMesh.material.transparent = true;
@@ -528,7 +536,7 @@ export function applyPerLayerEffects(
         depthWrite: false,
         side: THREE.DoubleSide,
       });
-      const echo = new THREE.Mesh(primaryMesh.geometry.clone(), echoMat);
+      const echo = new THREE.Mesh(primaryMesh.geometry, echoMat);
       echo.position.set(-offsetPx * i, 0, -(depthZ + 1 + i * 0.5));
       group.add(echo);
     }

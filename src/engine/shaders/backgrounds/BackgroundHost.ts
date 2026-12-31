@@ -3,9 +3,9 @@ import { getBackgroundShader } from '@/engine/shaders/backgrounds';
 import { FULLSCREEN_QUAD_VERTEX_SHADER } from '@/engine/shaders/backgrounds/types';
 import type { CompBackground } from '@/model/project-document';
 
-function hexToColor(hex?: string, fallback = '000102'): THREE.Color {
+function setColorFromHex(target: THREE.Color, hex?: string, fallback = '000102'): THREE.Color {
   const clean = (hex ?? fallback).replace(/^#/, '');
-  return new THREE.Color(`#${clean}`);
+  return target.set(`#${clean}`);
 }
 
 /**
@@ -16,6 +16,7 @@ export class BackgroundHost {
   private readonly bgScene = new THREE.Scene();
   private readonly bgCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly geometry = new THREE.PlaneGeometry(2, 2);
+  private readonly clearColor = new THREE.Color(0x000102);
   private mesh: THREE.Mesh | null = null;
   private activeShaderId: string | null = null;
   private material: THREE.ShaderMaterial | null = null;
@@ -28,7 +29,7 @@ export class BackgroundHost {
     height: number,
   ): void {
     if (background.type === 'color') {
-      renderer.setClearColor(hexToColor(background.hex), 1);
+      renderer.setClearColor(setColorFromHex(this.clearColor, background.hex), 1);
       renderer.clear(true, true, true);
       return;
     }
@@ -44,7 +45,7 @@ export class BackgroundHost {
       this.material?.dispose();
       const palette = (background.palette ?? def.defaultPalette ?? ['000102', '2E6BE6', '7C3AED', 'EC4899', '06B6D4'])
         .slice(0, 5)
-        .map((h) => hexToColor(h));
+        .map((h) => setColorFromHex(new THREE.Color(), h));
       while (palette.length < 5) palette.push(new THREE.Color(0x000102));
 
       this.material = new THREE.ShaderMaterial({
@@ -55,8 +56,8 @@ export class BackgroundHost {
         uniforms: {
           uTime: { value: 0 },
           uResolution: { value: new THREE.Vector2(width, height) },
-          uColor: { value: hexToColor(def.defaultColor) },
-          uAccent: { value: hexToColor(def.defaultAccent, '2E6BE6') },
+          uColor: { value: setColorFromHex(new THREE.Color(), def.defaultColor) },
+          uAccent: { value: setColorFromHex(new THREE.Color(), def.defaultAccent, '2E6BE6') },
           uPalette: { value: palette },
           uP0: { value: 100 },
           uP1: { value: 100 },
@@ -74,25 +75,42 @@ export class BackgroundHost {
 
     const params = background.params ?? {};
     const speed = Number(params.speed ?? 1);
-    const nonSpeed = def.params.filter((p) => p.key !== 'speed' && p.key !== 'angle');
 
     this.material.uniforms.uTime.value = timeSec * speed;
     this.material.uniforms.uResolution.value.set(width, height);
-    if (typeof params.color === 'string') this.material.uniforms.uColor.value.copy(hexToColor(params.color));
-    if (typeof params.accent === 'string') this.material.uniforms.uAccent.value.copy(hexToColor(params.accent));
+    if (typeof params.color === 'string') {
+      setColorFromHex(this.material.uniforms.uColor.value as THREE.Color, params.color);
+    }
+    if (typeof params.accent === 'string') {
+      setColorFromHex(this.material.uniforms.uAccent.value as THREE.Color, params.accent);
+    }
     if (background.palette && background.palette.length > 0) {
       const targetPalette = this.material.uniforms.uPalette.value as THREE.Color[];
       for (let i = 0; i < 5; i++) {
         const hex = background.palette[i] ?? background.palette[background.palette.length - 1] ?? '000102';
-        targetPalette[i].copy(hexToColor(hex));
+        setColorFromHex(targetPalette[i], hex);
       }
     }
-    this.material.uniforms.uP0.value = Number(params[nonSpeed[0]?.key] ?? nonSpeed[0]?.defaultValue ?? 100);
-    this.material.uniforms.uP1.value = Number(params[nonSpeed[1]?.key] ?? nonSpeed[1]?.defaultValue ?? 100);
-    this.material.uniforms.uP2.value = Number(params[nonSpeed[2]?.key] ?? nonSpeed[2]?.defaultValue ?? 100);
-    this.material.uniforms.uP3.value = Number(params[nonSpeed[3]?.key] ?? nonSpeed[3]?.defaultValue ?? 100);
-    const angleSpec = def.params.find((p) => p.key === 'angle');
-    this.material.uniforms.uAngle.value = Number(params.angle ?? angleSpec?.defaultValue ?? 0);
+
+    let slot = 0;
+    let angleDefault = 0;
+    for (let i = 0; i < def.params.length; i++) {
+      const p = def.params[i];
+      if (p.key === 'speed') continue;
+      if (p.key === 'angle') {
+        angleDefault = Number(p.defaultValue ?? 0);
+        continue;
+      }
+      if (slot < 4) {
+        this.material.uniforms[`uP${slot}`].value = Number(params[p.key] ?? p.defaultValue ?? 100);
+        slot++;
+      }
+    }
+    while (slot < 4) {
+      this.material.uniforms[`uP${slot}`].value = 100;
+      slot++;
+    }
+    this.material.uniforms.uAngle.value = Number(params.angle ?? angleDefault);
 
     renderer.autoClear = false;
     renderer.clear(true, true, true);

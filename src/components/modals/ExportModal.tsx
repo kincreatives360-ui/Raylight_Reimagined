@@ -146,10 +146,12 @@ export function ExportModal({
         </DialogHeader>
 
         {/* Format Radio Selector */}
-        <div role="radiogroup" className="grid grid-cols-3 gap-1 rounded-md bg-secondary/70 p-0.5">
+        <div role="radiogroup" aria-label="Export format" className="grid grid-cols-3 gap-1 rounded-md bg-secondary/70 p-0.5">
           {(['mp4', 'gif', 'image'] as const).map((f) => (
             <Button
               key={f}
+              role="radio"
+              aria-checked={format === f}
               data-ui={`export.format.${f}`}
               size="xs"
               variant={format === f ? 'primary' : 'ghost'}
@@ -206,6 +208,7 @@ export function ExportModal({
                     key={r}
                     data-ui={`export.fps.${r}`}
                     size="xs"
+                    aria-pressed={fps === r}
                     variant={fps === r ? 'primary' : 'secondary'}
                     onClick={() => setFps(r)}
                   >
@@ -224,6 +227,7 @@ export function ExportModal({
                     key={res}
                     data-ui={`export.resolution.${res}`}
                     size="xs"
+                    aria-pressed={resolution === res}
                     variant={resolution === res ? 'primary' : 'secondary'}
                     onClick={() => setResolution(res)}
                   >
@@ -249,6 +253,7 @@ export function ExportModal({
                     key={id}
                     data-ui={`export.compression.${id}`}
                     size="xs"
+                    aria-pressed={compression === id}
                     variant={compression === id ? 'primary' : 'secondary'}
                     onClick={() => setCompression(id)}
                   >
@@ -287,12 +292,12 @@ export function ExportModal({
         ) : format === 'gif' ? (
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-1.5">
-              <Button size="xs" variant={gifFps === 15 ? 'primary' : 'secondary'} onClick={() => setGifFps(15)}>15 fps</Button>
-              <Button size="xs" variant={gifFps === 30 ? 'primary' : 'secondary'} onClick={() => setGifFps(30)}>30 fps</Button>
+              <Button size="xs" aria-pressed={gifFps === 15} variant={gifFps === 15 ? 'primary' : 'secondary'} onClick={() => setGifFps(15)}>15 fps</Button>
+              <Button size="xs" aria-pressed={gifFps === 30} variant={gifFps === 30 ? 'primary' : 'secondary'} onClick={() => setGifFps(30)}>30 fps</Button>
             </div>
             <div className="grid grid-cols-3 gap-1">
               {(['480p', '720p', '1080p'] as const).map((r) => (
-                <Button key={r} size="xs" variant={gifRes === r ? 'primary' : 'secondary'} onClick={() => setGifRes(r)}>{r}</Button>
+                <Button key={r} size="xs" aria-pressed={gifRes === r} variant={gifRes === r ? 'primary' : 'secondary'} onClick={() => setGifRes(r)}>{r}</Button>
               ))}
             </div>
             <div className="flex items-center justify-between">
@@ -309,31 +314,31 @@ export function ExportModal({
             <p className="text-[11px] text-muted-foreground">Exports the frame at the playhead.</p>
             <div className="grid grid-cols-3 gap-1">
               {([1, 2, 3] as const).map((s) => (
-                <Button key={s} size="xs" variant={imgScale === s ? 'primary' : 'secondary'} onClick={() => setImgScale(s)}>
+                <Button key={s} size="xs" aria-pressed={imgScale === s} variant={imgScale === s ? 'primary' : 'secondary'} onClick={() => setImgScale(s)}>
                   {s}x
                 </Button>
               ))}
             </div>
             <div className="grid grid-cols-3 gap-1">
               {(['png', 'jpg', 'webp'] as const).map((f) => (
-                <Button key={f} size="xs" variant={imgFormat === f ? 'primary' : 'secondary'} onClick={() => setImgFormat(f)} className="uppercase">
+                <Button key={f} size="xs" aria-pressed={imgFormat === f} variant={imgFormat === f ? 'primary' : 'secondary'} onClick={() => setImgFormat(f)} className="uppercase">
                   {f}
                 </Button>
               ))}
             </div>
             <div className="grid grid-cols-2 gap-1">
-              <Button size="xs" variant={imgDest === 'file' ? 'primary' : 'secondary'} onClick={() => setImgDest('file')}>File</Button>
-              <Button size="xs" variant={imgDest === 'clipboard' ? 'primary' : 'secondary'} onClick={() => setImgDest('clipboard')}>Clipboard</Button>
+              <Button size="xs" aria-pressed={imgDest === 'file'} variant={imgDest === 'file' ? 'primary' : 'secondary'} onClick={() => setImgDest('file')}>File</Button>
+              <Button size="xs" aria-pressed={imgDest === 'clipboard'} variant={imgDest === 'clipboard' ? 'primary' : 'secondary'} onClick={() => setImgDest('clipboard')}>Clipboard</Button>
             </div>
           </div>
         )}
 
         {/* Made in Raylight Badge Option */}
         <div className="grid grid-cols-2 gap-1 border-t border-border pt-2">
-          <Button data-ui="export.badge.badge" size="xs" variant={!removeBadge ? 'primary' : 'secondary'} onClick={() => setRemoveBadge(false)}>
+          <Button data-ui="export.badge.badge" size="xs" aria-pressed={!removeBadge} variant={!removeBadge ? 'primary' : 'secondary'} onClick={() => setRemoveBadge(false)}>
             Keep badge (free)
           </Button>
-          <Button data-ui="export.badge.clean" size="xs" variant={removeBadge ? 'primary' : 'secondary'} onClick={() => setRemoveBadge(true)}>
+          <Button data-ui="export.badge.clean" size="xs" aria-pressed={removeBadge} variant={removeBadge ? 'primary' : 'secondary'} onClick={() => setRemoveBadge(true)}>
             Remove · {format === 'image' ? '100' : '500'} cr
           </Button>
         </div>

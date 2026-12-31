@@ -21,6 +21,7 @@ export function createTextActor(layer: LayerNode, useLitMaterial = true, timeSec
   const texture = canvas ? new THREE.CanvasTexture(canvas) : null;
   if (texture) {
     texture.colorSpace = THREE.SRGBColorSpace;
+    texture.userData.ownedByScene = true;
     texture.needsUpdate = true;
   }
 

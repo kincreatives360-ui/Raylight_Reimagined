@@ -12,6 +12,7 @@ import { Icon } from '@/components/ui/Icon';
 import { ScrollArea } from '@/components/ui/ScrollArea';
 import type { CompNode } from '@/model/project-document';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
+import { useWebGLStore } from '@/stores/webgl-store';
 
 export interface InspectorShellProps {
   comp: CompNode | null;
@@ -42,6 +43,10 @@ export function InspectorShell({
   const selectedCameraMoveId = useEditorUIStore((s) => s.selectedCameraMoveId);
   const inspectorTab = useEditorUIStore((s) => s.inspectorTab);
   const setInspectorTab = useEditorUIStore((s) => s.setInspectorTab);
+  const showPixelGrid = useWebGLStore((s) => s.showPixelGrid);
+  const snapToPixelGrid = useWebGLStore((s) => s.snapToPixelGrid);
+  const showLayoutGuides = useWebGLStore((s) => s.showLayoutGuides);
+  const toggleFlag = useWebGLStore((s) => s.toggleFlag);
 
   const showModeTabs =
     inComp &&
@@ -96,7 +101,7 @@ export function InspectorShell({
 
         <div className="flex items-center gap-1.5">
           {!inComp ? (
-            <DropdownMenu>
+            <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
                 <Button
                   data-ui="sidebar.zoom.menu"
@@ -130,6 +135,28 @@ export function InspectorShell({
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setCanvasZoom(2)}>
                   <span>Zoom to 200%</span>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  data-ui="sidebar.zoom.pixel-grid"
+                  onSelect={() => toggleFlag('showPixelGrid')}
+                >
+                  <span>{showPixelGrid ? '✓ ' : ''}Pixel grid</span>
+                  <span className="font-mono text-[10px] text-muted-foreground">⇧&apos;</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  data-ui="sidebar.zoom.snap-pixel-grid"
+                  onSelect={() => toggleFlag('snapToPixelGrid')}
+                >
+                  <span>{snapToPixelGrid ? '✓ ' : ''}Snap to pixel grid</span>
+                  <span className="font-mono text-[10px] text-muted-foreground">⇧⌘&apos;</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  data-ui="sidebar.zoom.layout-guides"
+                  onSelect={() => toggleFlag('showLayoutGuides')}
+                >
+                  <span>{showLayoutGuides ? '✓ ' : ''}Layout guides</span>
+                  <span className="font-mono text-[10px] text-muted-foreground">⇧G</span>
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -173,7 +200,7 @@ export function InspectorShell({
         </div>
       ) : null}
 
-      <ScrollArea className="flex-1 p-3">
+      <ScrollArea className="min-w-0 flex-1 overflow-x-hidden p-3">
         {comp ? (
           <InspectorRouter
             comp={comp}

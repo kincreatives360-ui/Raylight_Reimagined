@@ -1,12 +1,5 @@
-import { toast } from 'sonner';
 import { ToolSplitMenu } from '@/components/canvas/ToolSplitMenu';
 import { Button } from '@/components/ui/Button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/DropdownMenu';
 import { Icon } from '@/components/ui/Icon';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/Tooltip';
 import { cn } from '@/lib/cn';
@@ -20,7 +13,6 @@ export interface FloatingToolbarProps {
   onAddEffectsLayer?: () => void;
   onAddLayer?: (type: LayerType) => void;
   onOpenCommandMenu?: () => void;
-  onOpenShortcuts?: () => void;
 }
 
 export function FloatingToolbar({
@@ -29,7 +21,6 @@ export function FloatingToolbar({
   onAddEffectsLayer,
   onAddLayer,
   onOpenCommandMenu,
-  onOpenShortcuts,
 }: FloatingToolbarProps) {
   const activeTool = useEditorUIStore((s) => s.activeTool);
   const setActiveTool = useEditorUIStore((s) => s.setActiveTool);
@@ -235,7 +226,7 @@ export function FloatingToolbar({
                   <Icon name="frame" size={15} />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent shortcut="⇧F">Frame</TooltipContent>
+              <TooltipContent shortcut="F">Frame</TooltipContent>
             </Tooltip>
 
             <ToolSplitMenu
@@ -320,43 +311,6 @@ export function FloatingToolbar({
             </div>
           </>
         ) : null}
-      </div>
-
-      {/* Floating Help Trigger (?) */}
-      <div className="absolute bottom-3 right-3 z-30">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              data-ui="help.open"
-              variant="secondary"
-              size="icon-sm"
-              aria-label="Help"
-              className="size-6 rounded-full border border-border text-xs font-semibold"
-            >
-              ?
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" side="top" sideOffset={8}>
-            <DropdownMenuItem data-ui="help.academy" onSelect={() => toast.info('Raylight Academy (/academy)')}>
-              Raylight academy
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              data-ui="help.keyboard-shortcuts"
-              onSelect={() => onOpenShortcuts?.()}
-            >
-              Keyboard shortcuts
-            </DropdownMenuItem>
-            <DropdownMenuItem data-ui="help.send-feedback" onSelect={() => toast.info('Send feedback')}>
-              Send feedback
-            </DropdownMenuItem>
-            <DropdownMenuItem data-ui="help.discord" onSelect={() => toast.info('Join the Discord')}>
-              Join the Discord
-            </DropdownMenuItem>
-            <DropdownMenuItem data-ui="help.contact" onSelect={() => toast.info('Contact us')}>
-              Contact us
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
       </div>
     </>
   );

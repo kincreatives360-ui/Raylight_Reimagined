@@ -322,6 +322,7 @@ export interface VideoGradeStoreState {
   targetScope: 'shot' | 'layer';
   bypassGrade: boolean;
   showMask: boolean;
+  showScopes: boolean;
   gradesByKey: Record<string, ColorGradeState>;
   keyframesByKey: Record<string, Record<string, number[]>>;
   clipboardGrade: ColorGradeState | null;
@@ -331,6 +332,8 @@ export interface VideoGradeStoreState {
   toggleBypassGrade: () => void;
   setShowMask: (show: boolean) => void;
   toggleShowMask: () => void;
+  setShowScopes: (show: boolean) => void;
+  toggleShowScopes: () => void;
   getGrade: (key: string) => ColorGradeState;
   patchGrade: (key: string, patch: Partial<ColorGradeState>) => void;
   resetGrade: (key: string) => void;
@@ -343,6 +346,7 @@ export const useVideoGradeStore = create<VideoGradeStoreState>((set, get) => ({
   targetScope: 'shot',
   bypassGrade: false,
   showMask: false,
+  showScopes: true,
   gradesByKey: {},
   keyframesByKey: {},
   clipboardGrade: null,
@@ -352,6 +356,8 @@ export const useVideoGradeStore = create<VideoGradeStoreState>((set, get) => ({
   toggleBypassGrade: () => set((s) => ({ bypassGrade: !s.bypassGrade })),
   setShowMask: (showMask) => set({ showMask }),
   toggleShowMask: () => set((s) => ({ showMask: !s.showMask })),
+  setShowScopes: (showScopes) => set({ showScopes }),
+  toggleShowScopes: () => set((s) => ({ showScopes: !s.showScopes })),
 
   getGrade: (key) => get().gradesByKey[key] ?? createDefaultGrade(),
 

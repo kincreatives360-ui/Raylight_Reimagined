@@ -58,6 +58,7 @@ export function Select({
         <button
           type="button"
           role="combobox"
+          aria-haspopup="listbox"
           aria-expanded={open}
           aria-label={ariaLabel}
           data-ui={dataUi}
@@ -79,6 +80,8 @@ export function Select({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align={align}
+        role="listbox"
+        aria-label={ariaLabel}
         className={cn('min-w-[var(--radix-dropdown-menu-trigger-width)] max-w-64 p-1.5', contentClassName)}
       >
         <ScrollArea className="max-h-60">
@@ -88,6 +91,8 @@ export function Select({
               return (
                 <DropdownMenuItem
                   key={opt.value}
+                  role="option"
+                  aria-selected={isSelected}
                   disabled={opt.disabled}
                   onSelect={() => {
                     onValueChange(opt.value);

@@ -43,6 +43,7 @@ export function createLayerMaskTexture(
   ctx.fill();
 
   const texture = new THREE.CanvasTexture(canvas);
+  texture.userData.ownedByScene = true;
   texture.needsUpdate = true;
   return texture;
 }

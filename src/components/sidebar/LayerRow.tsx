@@ -205,6 +205,7 @@ export function LayerRow({
             type="button"
             data-ui="layers.row.lock"
             aria-label={layer.locked ? 'Unlock layer' : 'Lock layer'}
+            aria-pressed={layer.locked}
             onClick={toggleLock}
             className={cn(
               'flex size-4 items-center justify-center rounded-xs text-muted-foreground hover:text-foreground',
@@ -217,6 +218,7 @@ export function LayerRow({
             type="button"
             data-ui="layers.row.visibility"
             aria-label={layer.visible ? 'Hide layer' : 'Show layer'}
+            aria-pressed={!layer.visible}
             onClick={toggleVisible}
             className={cn(
               'flex size-4 items-center justify-center rounded-xs text-muted-foreground hover:text-foreground',

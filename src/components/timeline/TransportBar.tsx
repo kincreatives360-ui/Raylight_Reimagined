@@ -3,9 +3,20 @@ import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { Slider } from '@/components/ui/Slider';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/Tooltip';
-import type { CompNode } from '@/model/project-document';
+import type { CompNode, LayerNode } from '@/model/project-document';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
 import { usePlaybackStore } from '@/stores/playback-store';
+
+function findLayerById(layers: LayerNode[], id: string): LayerNode | null {
+  for (const l of layers) {
+    if (l.id === id) return l;
+    if (l.children) {
+      const hit = findLayerById(l.children, id);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
 
 export interface TransportBarProps {
   comp: CompNode;
@@ -33,6 +44,8 @@ export function TransportBar({ comp, onAddShot, onAddMarker }: TransportBarProps
   const setBottomPanel = useEditorUIStore((s) => s.setBottomPanel);
   const activeShotId = useEditorUIStore((s) => s.activeShotId);
   const setActiveShot = useEditorUIStore((s) => s.setActiveShot);
+  const focusedGroupId = useEditorUIStore((s) => s.focusedGroupId);
+  const setFocusedGroupId = useEditorUIStore((s) => s.setFocusedGroupId);
 
   // Global NLE Transport & Shuttle Hotkeys (Space/P, J/K/L, Home/0, End, Arrows, M)
   useEffect(() => {
@@ -48,7 +61,9 @@ export function TransportBar({ comp, onAddShot, onAddMarker }: TransportBarProps
         togglePlay();
       } else if (key === 'k' && !e.metaKey && !e.ctrlKey) {
         kHeld = true;
-        shuttleStop();
+        if (usePlaybackStore.getState().isPlaying) {
+          shuttleStop();
+        }
       } else if (key === 'l' && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
         e.preventDefault();
         if (kHeld) stepFrames(1);
@@ -104,6 +119,8 @@ export function TransportBar({ comp, onAddShot, onAddMarker }: TransportBarProps
   }, [comp.shots, comp.markers, togglePlay, shuttleForward, shuttleBackward, shuttleStop, stepFrames, seek, onAddMarker]);
 
   const activeShot = activeShotId ? comp.shots.find((s) => s.id === activeShotId) : null;
+  const focusedGroup =
+    activeShot && focusedGroupId ? findLayerById(activeShot.layers, focusedGroupId) : null;
 
   return (
     <div className="flex h-10 shrink-0 items-center justify-between border-b border-border px-1">
@@ -130,7 +147,34 @@ export function TransportBar({ comp, onAddShot, onAddMarker }: TransportBarProps
           <span className="font-mono text-[10px] text-primary tabular-nums">{playbackRate}x</span>
         ) : null}
 
-        {activeShot ? (
+        {activeShot && focusedGroup ? (
+          <div
+            data-ui="timeline.focus-breadcrumb"
+            className="flex items-center gap-0.5 rounded-md bg-secondary/70 px-1 py-0.5 text-[11px]"
+          >
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Exit group focus"
+              onClick={() => setFocusedGroupId(null)}
+              className="size-5 text-muted-foreground hover:text-foreground"
+            >
+              <Icon name="chevron-left" size={11} />
+            </Button>
+            <button
+              type="button"
+              onClick={() => setFocusedGroupId(null)}
+              className="cursor-pointer rounded-xs px-1 text-muted-foreground hover:text-foreground"
+            >
+              {activeShot.name}
+            </button>
+            <span className="text-muted-foreground/60">/</span>
+            <span className="flex items-center gap-1 px-1 font-medium text-foreground">
+              <Icon name="layers" size={11} className="text-primary" />
+              {focusedGroup.name}
+            </span>
+          </div>
+        ) : activeShot ? (
           <Button
             size="xs"
             variant="ghost"

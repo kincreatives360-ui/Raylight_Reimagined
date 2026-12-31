@@ -5,6 +5,7 @@ import type { ColorGradeState } from '@/stores/video-grade-store';
 export interface ColorScopesProps {
   grade: ColorGradeState;
   bypass: boolean;
+  visible?: boolean;
   viewportHostRef?: RefObject<HTMLDivElement | null>;
 }
 
@@ -29,20 +30,20 @@ const VECTORSCOPE_TARGETS: ReadonlyArray<[string, number, number, number, number
  * - True per-pixel RGB colored Vectorscope scatter with concentric rings, skin-tone line, and R/Mg/B/Cy/G/Yl targets
  * - Smooth filled Luma + R/G/B area Histogram
  */
-export function ColorScopes({ grade, bypass, viewportHostRef }: ColorScopesProps) {
+export function ColorScopes({ visible = true, viewportHostRef }: ColorScopesProps) {
   const [height, setHeight] = useState(196);
   const paradeRef = useRef<HTMLCanvasElement>(null);
   const vectorRef = useRef<HTMLCanvasElement>(null);
   const histRef = useRef<HTMLCanvasElement>(null);
   const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const gradeRef = useRef(grade);
-  const bypassRef = useRef(bypass);
-  gradeRef.current = grade;
-  bypassRef.current = bypass;
 
   useEffect(() => {
+    if (!visible) return;
     let rafId = 0;
     let lastTick = 0;
+    let paradeBandCanvas: HTMLCanvasElement | null = null;
+    let paradeBandCtx: CanvasRenderingContext2D | null = null;
+    let paradeBandImg: ImageData | null = null;
 
     // Reusable buffers to avoid GC churn per frame
     const pBinsW = 96;
@@ -150,8 +151,16 @@ export function ColorScopes({ grade, bypass, viewportHostRef }: ColorScopesProps
               }
             }
 
-            // Render density heat-map for R, G, B bands
+            // Render density heat-map for R, G, B bands using a single reusable offscreen canvas & ImageData
             if (pixels) {
+              if (!paradeBandCanvas || paradeBandCanvas.width !== bandW || paradeBandCanvas.height !== plotH) {
+                paradeBandCanvas = document.createElement('canvas');
+                paradeBandCanvas.width = bandW;
+                paradeBandCanvas.height = plotH;
+                paradeBandCtx = paradeBandCanvas.getContext('2d');
+                paradeBandImg = paradeBandCtx ? paradeBandCtx.createImageData(bandW, plotH) : null;
+              }
+
               const drawDensityBand = (
                 density: Float32Array,
                 bandIndex: number,
@@ -159,9 +168,10 @@ export function ColorScopes({ grade, bypass, viewportHostRef }: ColorScopesProps
                 baseG: number,
                 baseB: number,
               ) => {
+                if (!paradeBandCanvas || !paradeBandCtx || !paradeBandImg) return;
                 const bx = leftPad + bandIndex * (bandW + gap);
-                const img = ctx.createImageData(bandW, plotH);
-                const out = img.data;
+                const out = paradeBandImg.data;
+                out.fill(0);
 
                 for (let py = 0; py < plotH; py++) {
                   const sy = Math.min(pBinsH - 1, Math.floor((py / plotH) * pBinsH));
@@ -179,11 +189,8 @@ export function ColorScopes({ grade, bypass, viewportHostRef }: ColorScopesProps
                     out[idx + 3] = Math.min(255, Math.round(intensity * 245));
                   }
                 }
-                const temp = document.createElement('canvas');
-                temp.width = bandW;
-                temp.height = plotH;
-                temp.getContext('2d')?.putImageData(img, 0, 0);
-                ctx.drawImage(temp, bx, topPad);
+                paradeBandCtx.putImageData(paradeBandImg, 0, 0);
+                ctx.drawImage(paradeBandCanvas, bx, topPad);
               };
 
               drawDensityBand(paradeDensityR, 0, 239, 78, 78);
@@ -346,12 +353,35 @@ export function ColorScopes({ grade, bypass, viewportHostRef }: ColorScopesProps
         }
       }
 
-      rafId = requestAnimationFrame(renderScopes);
+      if (!document.hidden) {
+        rafId = requestAnimationFrame(renderScopes);
+      } else {
+        rafId = 0;
+      }
     };
 
-    rafId = requestAnimationFrame(renderScopes);
-    return () => cancelAnimationFrame(rafId);
-  }, [viewportHostRef]);
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        if (rafId !== 0) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (rafId === 0) {
+        rafId = requestAnimationFrame(renderScopes);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    if (!document.hidden) {
+      rafId = requestAnimationFrame(renderScopes);
+    }
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (rafId !== 0) cancelAnimationFrame(rafId);
+    };
+  }, [viewportHostRef, visible]);
+
+  if (!visible) return null;
 
   return (
     <section

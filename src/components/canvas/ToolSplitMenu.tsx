@@ -61,7 +61,7 @@ export function ToolSplitMenu({
         <TooltipContent shortcut={primaryShortcut}>{primaryLabel}</TooltipContent>
       </Tooltip>
 
-      <DropdownMenu>
+      <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button
             data-ui={menuDataUi}

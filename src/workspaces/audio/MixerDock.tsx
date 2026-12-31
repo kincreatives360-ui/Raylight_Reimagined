@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ResizeHandle } from '@/components/shell/ResizeHandle';
 import { Slider } from '@/components/ui/Slider';
 import { dawAudioEngine } from '@/engine/audio/DawAudioEngine';
@@ -10,7 +10,7 @@ import { AudioEffectChain } from '@/workspaces/audio/AudioEffectChain';
  */
 export function MixerDock() {
   const [height, setHeight] = useState(196);
-  const [peak, setPeak] = useState(0);
+  const peakBarRef = useRef<HTMLDivElement>(null);
 
   const masterVolumeDb = useDawStore((s) => s.masterVolumeDb);
   const setMasterVolumeDb = useDawStore((s) => s.setMasterVolumeDb);
@@ -19,14 +19,34 @@ export function MixerDock() {
   const selectTrack = useDawStore((s) => s.selectTrack);
   const setTrackVolumeDb = useDawStore((s) => s.setTrackVolumeDb);
 
+  // Imperative peak meter update (0 React re-renders/sec + hard pause when tab hidden)
   useEffect(() => {
     let raf = 0;
     const poll = () => {
-      setPeak(dawAudioEngine.getPeakLevel());
+      raf = 0;
+      if (document.hidden) return;
+      if (peakBarRef.current) {
+        const pct = Math.min(100, Math.round(dawAudioEngine.getPeakLevel() * 100));
+        peakBarRef.current.style.height = `${pct}%`;
+      }
       raf = requestAnimationFrame(poll);
     };
-    raf = requestAnimationFrame(poll);
-    return () => cancelAnimationFrame(raf);
+    const onVis = () => {
+      if (document.hidden) {
+        if (raf !== 0) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+        }
+      } else if (raf === 0) {
+        raf = requestAnimationFrame(poll);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    if (!document.hidden) raf = requestAnimationFrame(poll);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      if (raf !== 0) cancelAnimationFrame(raf);
+    };
   }, []);
 
   const currentTrack = tracks.find((t) => t.id === selectedTrackId) ?? tracks[0];
@@ -36,7 +56,7 @@ export function MixerDock() {
       data-ui="audio.mixer"
       aria-label="Audio mixer"
       style={{ height }}
-      className="relative flex shrink-0 border-t border-border bg-sidebar text-xs"
+      className="relative flex min-w-0 shrink-0 border-t border-border bg-sidebar text-xs"
     >
       <ResizeHandle
         orientation="horizontal"
@@ -46,7 +66,7 @@ export function MixerDock() {
       />
 
       {/* Channel Strips: C (Current), M (Master), and Per-Track Faders */}
-      <div className="flex flex-1 items-stretch gap-2 overflow-x-auto p-2.5">
+      <div className="flex min-w-0 flex-1 items-stretch gap-2 overflow-x-auto p-2.5">
         {/* C — Current Channel */}
         {currentTrack ? (
           <div className="flex w-20 shrink-0 flex-col items-center justify-between rounded-md border border-primary/50 bg-card p-2">
@@ -77,8 +97,9 @@ export function MixerDock() {
           {/* Live Peak Meter */}
           <div className="flex h-12 w-3 items-end overflow-hidden rounded-xs bg-secondary p-0.5">
             <div
-              className="w-full rounded-xs bg-primary transition-all duration-75"
-              style={{ height: `${Math.min(100, Math.round(peak * 100))}%` }}
+              ref={peakBarRef}
+              className="w-full rounded-xs bg-primary transition-[height] duration-75"
+              style={{ height: '0%' }}
             />
           </div>
           <div className="w-full py-1">

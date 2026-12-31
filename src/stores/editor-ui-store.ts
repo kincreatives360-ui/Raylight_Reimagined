@@ -32,6 +32,7 @@ export interface EditorUIState {
   activeWorkspace: WorkspaceId;
   activeCompId: string | null;
   activeShotId: string | null;
+  focusedGroupId: string | null;
   selectedLayerIds: string[];
   selectedBlockIds: string[];
   selectedLightId: string | null;
@@ -61,6 +62,7 @@ export interface EditorUIState {
   setActiveWorkspace: (ws: WorkspaceId) => void;
   setActiveComp: (compId: string | null) => void;
   setActiveShot: (shotId: string | null) => void;
+  setFocusedGroupId: (groupId: string | null) => void;
   selectLayer: (layerId: string, opts?: { additive?: boolean }) => void;
   rangeSelectLayers: (orderedIds: string[], targetId: string) => void;
   selectBlock: (blockId: string, opts?: { additive?: boolean }) => void;
@@ -91,6 +93,7 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
   activeWorkspace: 'canvas',
   activeCompId: null,
   activeShotId: null,
+  focusedGroupId: null,
   selectedLayerIds: [],
   selectedBlockIds: [],
   selectedLightId: null,
@@ -123,6 +126,7 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
     set({
       activeCompId,
       activeShotId: null,
+      focusedGroupId: null,
       selectedLayerIds: [],
       selectedBlockIds: [],
       selectedLightId: null,
@@ -135,11 +139,14 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
   setActiveShot: (activeShotId) =>
     set({
       activeShotId,
+      focusedGroupId: null,
       selectedBlockIds: [],
       selectedLightId: null,
       selectedRoom: false,
       selectedCameraMoveId: null,
     }),
+
+  setFocusedGroupId: (focusedGroupId) => set({ focusedGroupId }),
 
   selectLayer: (layerId, opts) =>
     set((state) => {
@@ -242,6 +249,7 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
       if (state.freeOrbit.active) {
         return { freeOrbit: { yawDeg: 0, pitchDeg: 0, active: false, preset: null } };
       }
+      if (state.focusedGroupId) return { focusedGroupId: null };
       if (state.activeShotId) return { activeShotId: null };
       if (state.activeCompId) return { activeCompId: null };
       return state;
@@ -253,6 +261,7 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
     set((state) => ({
       canvasMode,
       activeShotId: canvasMode === 'design' ? null : state.activeShotId,
+      focusedGroupId: canvasMode === 'design' ? null : state.focusedGroupId,
       inspectorTab: canvasMode === 'design' ? 'design' : state.inspectorTab,
       activeTool: canvasMode === 'design' && state.activeTool === 'animate' ? 'select' : state.activeTool,
     })),

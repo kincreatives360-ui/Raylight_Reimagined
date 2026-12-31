@@ -1,7 +1,9 @@
 import { create } from 'zustand';
+import type { GpuDeviceClass, GpuTierName } from '@/engine/webgl/gpu-tier';
 
 export type PreviewResolution = 'full' | 'half' | 'quarter';
 export type RendererEngine = 'current' | 'new-engine';
+export type ActiveGraphicsBackend = 'webgl2' | 'webgpu';
 export type ToolbarPosition = 'bottom' | 'left';
 
 const STORAGE_KEY = 'raylight.webgl-prefs';
@@ -14,6 +16,7 @@ interface PersistedWebGLPrefs {
   showPixelGrid: boolean;
   snapToPixelGrid: boolean;
   showLayoutGuides: boolean;
+  layoutGridSize: number;
   showSafeZones: boolean;
 }
 
@@ -25,6 +28,7 @@ const DEFAULT_PREFS: PersistedWebGLPrefs = {
   showPixelGrid: true,
   snapToPixelGrid: false,
   showLayoutGuides: false,
+  layoutGridSize: 10,
   showSafeZones: false,
 };
 
@@ -51,12 +55,18 @@ function savePrefs(prefs: PersistedWebGLPrefs) {
 export interface WebGLStoreState extends PersistedWebGLPrefs {
   webglAvailable: boolean;
   contextLost: boolean;
+  activeBackend: ActiveGraphicsBackend;
+  gpuTier: GpuTierName | null;
+  gpuDeviceClass: GpuDeviceClass | null;
 
   setWebGLAvailable: (available: boolean) => void;
   setContextLost: (lost: boolean) => void;
+  setActiveBackend: (backend: ActiveGraphicsBackend) => void;
+  setGpuProfile: (tier: GpuTierName, deviceClass: GpuDeviceClass) => void;
   setRendererEngine: (engine: RendererEngine) => void;
   setPreviewResolution: (res: PreviewResolution) => void;
   setToolbarPosition: (pos: ToolbarPosition) => void;
+  setLayoutGridSize: (size: number) => void;
   toggleFlag: (flag: keyof Pick<PersistedWebGLPrefs, 'showRulers' | 'showPixelGrid' | 'snapToPixelGrid' | 'showLayoutGuides' | 'showSafeZones'>) => void;
 }
 
@@ -71,6 +81,7 @@ export const useWebGLStore = create<WebGLStoreState>((set, get) => {
       showPixelGrid: s.showPixelGrid,
       snapToPixelGrid: s.snapToPixelGrid,
       showLayoutGuides: s.showLayoutGuides,
+      layoutGridSize: s.layoutGridSize,
       showSafeZones: s.showSafeZones,
     });
   };
@@ -79,12 +90,22 @@ export const useWebGLStore = create<WebGLStoreState>((set, get) => {
     ...loadPrefs(),
     webglAvailable: true,
     contextLost: false,
+    activeBackend: 'webgl2',
+    gpuTier: null,
+    gpuDeviceClass: null,
 
     setWebGLAvailable: (webglAvailable) => set({ webglAvailable }),
     setContextLost: (contextLost) => set({ contextLost }),
+    setActiveBackend: (activeBackend) => set({ activeBackend }),
+    setGpuProfile: (gpuTier, gpuDeviceClass) => set({ gpuTier, gpuDeviceClass }),
 
     setRendererEngine: (rendererEngine) => {
       set({ rendererEngine });
+      persistCurrent();
+    },
+
+    setLayoutGridSize: (size) => {
+      set({ layoutGridSize: Math.max(2, Math.min(200, Math.round(size))) });
       persistCurrent();
     },
 

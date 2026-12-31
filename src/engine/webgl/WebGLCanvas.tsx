@@ -2,12 +2,12 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { toast } from 'sonner';
 import * as THREE from 'three';
 import { SelectionOverlay } from '@/components/canvas/SelectionOverlay';
-import { PostFXComposer, type DofRenderContext } from '@/engine/postfx/PostFXComposer';
-import { createDofReticleGuide, resolveDofFocusPoint } from '@/engine/postfx/dof-math';
+import { disposeRoomEnvironments } from '@/engine/lighting/RoomEnvironment';
+import { subscribeMediaTextureReady } from '@/engine/media/VideoTexturePool';
+import { PostFXComposer } from '@/engine/postfx/PostFXComposer';
 import { BackgroundHost } from '@/engine/shaders/backgrounds/BackgroundHost';
 import {
   configureCompCamera,
-  evaluateCameraAtTime,
   previewResolutionToScale,
   type OrbitOffset,
 } from '@/engine/webgl/CameraController';
@@ -16,14 +16,23 @@ import {
   computeGizmoDragDelta,
   raycastOntoTiltedPlane,
 } from '@/engine/webgl/GizmoController';
-import { buildShotScene, disposeScene, findActiveShot } from '@/engine/webgl/SceneGraphBuilder';
+import {
+  buildShotScene,
+  disposeScene,
+  findActiveShot,
+  updateShotScene,
+} from '@/engine/webgl/SceneGraphBuilder';
+import { detectGpuTier } from '@/engine/webgl/gpu-tier';
+import { createPassController, type RenderPassName } from '@/engine/webgl/pass-controller';
+import { renderCompFrame } from '@/engine/webgl/render-comp-frame';
+import { probeWebGPUBackend } from '@/engine/webgl/webgpu-adapter';
 import { ungroupLayerInShot } from '@/lib/layer-tree-ops';
 import { createAnimationBlock } from '@/model/factories';
 import type { CompNode, LayerNode, Transform3D } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore, type ActiveTool } from '@/stores/editor-ui-store';
 import { usePlaybackStore } from '@/stores/playback-store';
-import { isGradeModified, useVideoGradeStore, type ColorGradeState } from '@/stores/video-grade-store';
+import { useVideoGradeStore, type ColorGradeState } from '@/stores/video-grade-store';
 import { useWebGLStore } from '@/stores/webgl-store';
 
 export interface WebGLCanvasProps {
@@ -85,12 +94,19 @@ export function WebGLCanvas({ comp, className, interactive = true, gradeOverride
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
+  const scheduleRenderRef = useRef<(() => void) | null>(null);
+  const hostSizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
+  const interactiveRef = useRef(interactive);
+  interactiveRef.current = interactive;
 
   const previewResolution = useWebGLStore((s) => s.previewResolution);
   const previewResRef = useRef(previewResolution);
   previewResRef.current = previewResolution;
+  const rendererEngine = useWebGLStore((s) => s.rendererEngine);
   const setWebGLAvailable = useWebGLStore((s) => s.setWebGLAvailable);
   const setContextLost = useWebGLStore((s) => s.setContextLost);
+  const setActiveBackend = useWebGLStore((s) => s.setActiveBackend);
+  const setGpuProfile = useWebGLStore((s) => s.setGpuProfile);
   const activeTool = useEditorUIStore((s) => s.activeTool);
 
   const freeOrbit = useEditorUIStore((s) => s.freeOrbit);
@@ -115,14 +131,43 @@ export function WebGLCanvas({ comp, className, interactive = true, gradeOverride
   // Update renderer pixel ratio dynamically without recreating the WebGL2 context
   useEffect(() => {
     const renderer = rendererRef.current;
-    const host = hostRef.current;
-    if (!renderer || !host) return;
-    const rect = host.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
+    const { width, height } = hostSizeRef.current;
+    if (!renderer || width <= 0 || height <= 0) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2) * previewResolutionToScale(previewResolution);
     renderer.setPixelRatio(dpr);
-    renderer.setSize(rect.width, rect.height, false);
+    renderer.setSize(width, height, false);
+    scheduleRenderRef.current?.();
   }, [previewResolution]);
+
+  // Trigger a single-frame redraw whenever reactive inputs change while paused
+  useEffect(() => {
+    scheduleRenderRef.current?.();
+  }, [comp, gradeOverride, freeOrbit, pan]);
+
+  // Detect GPU tier once and wire 'new-engine' lazy WebGPU probe with WebGL2 fallback
+  useEffect(() => {
+    let cancelled = false;
+    detectGpuTier().then((info) => {
+      if (!cancelled) setGpuProfile(info.tier, info.deviceClass);
+    });
+    if (rendererEngine === 'new-engine') {
+      probeWebGPUBackend(
+        () => cancelled,
+        () => {
+          setActiveBackend('webgl2');
+          toast.info('WebGPU device lost — fell back to WebGL2.');
+        },
+      ).then((res) => {
+        if (cancelled) return;
+        setActiveBackend(res.supported ? 'webgpu' : 'webgl2');
+      });
+    } else {
+      setActiveBackend('webgl2');
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [rendererEngine, setActiveBackend, setGpuProfile]);
 
   // Persistent WebGL2 lifecycle — mounted once, zero context recreation on document edits
   useEffect(() => {
@@ -153,187 +198,238 @@ export function WebGLCanvas({ comp, className, interactive = true, gradeOverride
     cameraRef.current = camera;
     const bgHost = new BackgroundHost();
     const postFX = new PostFXComposer();
+    const passController = createPassController(10, 6000);
 
-    let lastComp: CompNode | null = null;
-    let lastSceneTime = -1;
     let animFrame = 0;
+    let disposed = false;
+    let isContextLost = false;
+    let kinoPaused = false;
+    let activePass: RenderPassName = 'beauty';
 
-    const hasAnimatedLayers = (layers: LayerNode[]): boolean =>
-      layers.some(
-        (l) =>
-          l.animations.length > 0 ||
-          l.entrance !== null ||
-          l.exit !== null ||
-          l.type === 'video' ||
-          (l.children ? hasAnimatedLayers(l.children) : false),
-      );
-
-    const ensureScene = (c: CompNode, timeSec: number) => {
-      const quantizedTime = Math.round(timeSec * 60) / 60;
-      const needsRebuild =
-        !sceneRef.current ||
-        lastComp !== c ||
-        (Math.abs(quantizedTime - lastSceneTime) > 1e-4 &&
-          (c.shots.length > 1 || c.shots.some((sh) => hasAnimatedLayers(sh.layers))));
-      if (!needsRebuild) return;
+    const ensureScene = (c: CompNode, timeSec: number): THREE.Scene => {
+      const assets = useDocumentStore.getState().document.assets;
+      if (sceneRef.current && updateShotScene(sceneRef.current, c, timeSec, assets)) {
+        return sceneRef.current;
+      }
       if (sceneRef.current) disposeScene(sceneRef.current);
-      sceneRef.current = buildShotScene(c, timeSec, useDocumentStore.getState().document.assets);
-      lastComp = c;
-      lastSceneTime = quantizedTime;
+      sceneRef.current = buildShotScene(c, timeSec, assets, renderer);
+      return sceneRef.current;
     };
+
+    const stopLoop = () => {
+      if (animFrame !== 0) {
+        cancelAnimationFrame(animFrame);
+        animFrame = 0;
+      }
+    };
+
+    let scheduleRender = () => {};
 
     const handleContextLost = (e: Event) => {
       e.preventDefault();
+      isContextLost = true;
+      stopLoop();
       setContextLost(true);
     };
     const handleContextRestored = () => {
+      isContextLost = false;
       setContextLost(false);
-      lastComp = null;
+      if (sceneRef.current) {
+        disposeScene(sceneRef.current);
+        sceneRef.current = null;
+      }
+      scheduleRender();
     };
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        stopLoop();
+      } else if (!kinoPaused) {
+        scheduleRender();
+      }
+    };
+    const handleKinoPause = () => {
+      kinoPaused = true;
+      stopLoop();
+    };
+    const handleKinoResume = () => {
+      kinoPaused = false;
+      scheduleRender();
+    };
+
     canvas.addEventListener('webglcontextlost', handleContextLost);
     canvas.addEventListener('webglcontextrestored', handleContextRestored);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('kino:pause', handleKinoPause);
+    window.addEventListener('kino:resume', handleKinoResume);
 
     const resize = () => {
       const rect = host.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
+      hostSizeRef.current = { width: rect.width, height: rect.height };
       setViewportSize({ width: rect.width, height: rect.height });
       const dpr = Math.min(window.devicePixelRatio || 1, 2) * previewResolutionToScale(previewResRef.current);
       renderer.setPixelRatio(dpr);
       renderer.setSize(rect.width, rect.height, false);
+      scheduleRender();
     };
     resize();
 
     const ro = new ResizeObserver(resize);
     ro.observe(host);
 
-    const draw = (timeSec: number) => {
+    const draw = (timeSec: number, passOverride?: RenderPassName, bgTimeSec?: number) => {
+      if (disposed || isContextLost) return;
+      const { width, height } = hostSizeRef.current;
+      if (width <= 0 || height <= 0) return;
+
       const c = compRef.current;
-      const rect = host.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
+      const targetPass = passOverride ?? activePass;
 
-      const activeShot = findActiveShot(c, timeSec);
-      const fxLayer = activeShot?.layers.find((l) => l.type === 'effects' && l.visible);
-      const activeEffects = fxLayer?.adjustmentEffects?.filter((e) => e.visible && e.mix > 0) ?? [];
-
-      // Stop motion effect quantizes scene/camera evaluation time to stepped frame rates
-      let evalTimeSec = timeSec;
-      const stopMotionFx = activeEffects.find((e) => e.effectId === 'Stop motion');
-      if (stopMotionFx && (fxLayer?.adjustmentStrength ?? 100) > 0) {
-        const rateStr = String(stopMotionFx.params.rate ?? 'On 3s (10 fps)');
-        const targetFps = rateStr.includes('15') ? 15 : rateStr.includes('7.5') ? 7.5 : 10;
-        evalTimeSec = Math.floor(timeSec * targetFps) / targetFps;
-      }
-
-      ensureScene(c, evalTimeSec);
-      const scene = sceneRef.current;
-      if (!scene) return;
-
-      const localTimeSec = activeShot ? Math.max(0, evalTimeSec - activeShot.startTime) : 0;
-      const evaluatedCam = evaluateCameraAtTime(activeShot?.camera, localTimeSec);
-      configureCompCamera(camera, c.width, c.height, c.lensMm, orbitRef.current, evaluatedCam);
-
-      let resolvedGrade: ColorGradeState | null = null;
-      if (gradeOverrideRef.current !== undefined) {
-        resolvedGrade = gradeOverrideRef.current;
-      } else if (activeShot) {
-        const gradeStore = useVideoGradeStore.getState();
-        if (!gradeStore.bypassGrade) {
-          const shotGrade = gradeStore.gradesByKey[`shot:${activeShot.id}`];
-          if (shotGrade && isGradeModified(shotGrade)) {
-            resolvedGrade = shotGrade;
+      renderCompFrame({
+        renderer,
+        camera,
+        backgroundHost: bgHost,
+        postFX,
+        comp: c,
+        timeSec,
+        bgTimeSec,
+        width,
+        height,
+        resolveScene: (evalTimeSec) => {
+          const scene = ensureScene(c, evalTimeSec);
+          if (targetPass !== 'beauty') {
+            passController.applyPass(scene, renderer, targetPass);
+          } else if (scene.overrideMaterial) {
+            passController.restoreBeauty(scene, renderer);
           }
-        }
-      }
-
-      const needsPostFX =
-        (activeEffects.length > 0 && (fxLayer?.adjustmentStrength ?? 100) > 0) ||
-        resolvedGrade !== null;
-
-      // Resolve Depth-Aware & Object-Aware Depth of Field context + 3D red reticle visualizer
-      const dofFx = activeEffects.find((e) => e.effectId === 'Depth of field') ?? null;
-      const editingDofId = useEditorUIStore.getState().editingDofEffectId;
-      let dofContext: DofRenderContext | null = null;
-      let tempDofGuide: THREE.Group | null = null;
-      if (dofFx) {
-        const resolved = resolveDofFocusPoint(dofFx, c, activeShot, camera, localTimeSec);
-        const showGuide = Boolean(interactive && editingDofId && editingDofId === dofFx.id);
-        dofContext = {
-          cameraNear: camera.near,
-          cameraFar: camera.far,
-          focusDistPx: resolved.focusDistPx,
-          lensMm: c.lensMm,
-          sceneSizeCm: resolved.sceneSizeCm,
-          highlightsAbove: Number(dofFx.params.highlightsAbove ?? 70),
-          showGuide,
-        };
-        if (showGuide) {
-          tempDofGuide = createDofReticleGuide(resolved.worldPos, resolved.sceneSizeCm, c.height);
-          scene.add(tempDofGuide);
-        }
-      }
-
-      if (needsPostFX) {
-        const inputTarget = postFX.getInputTarget(rect.width, rect.height, renderer.getPixelRatio());
-        renderer.setRenderTarget(inputTarget);
-        bgHost.render(renderer, c.background, timeSec, rect.width, rect.height);
-        renderer.autoClear = false;
-        renderer.render(scene, camera);
-        postFX.composeToScreen(
-          renderer,
-          activeEffects,
-          fxLayer?.adjustmentStrength ?? 100,
-          timeSec,
-          rect.width,
-          rect.height,
-          resolvedGrade,
-          activeShot?.layers ?? [],
-          dofContext,
-        );
-      } else {
-        renderer.setRenderTarget(null);
-        bgHost.render(renderer, c.background, timeSec, rect.width, rect.height);
-        renderer.autoClear = false;
-        renderer.render(scene, camera);
-      }
-
-      if (tempDofGuide) {
-        scene.remove(tempDofGuide);
-        tempDofGuide.traverse((obj) => {
-          const m = obj as THREE.Mesh;
-          if (m.geometry) m.geometry.dispose();
-          if (m.material) {
-            const mats = Array.isArray(m.material) ? m.material : [m.material];
-            for (const mat of mats) mat.dispose();
-          }
-        });
-      }
+          return scene;
+        },
+        orbit: orbitRef.current,
+        gradeOverride: targetPass === 'beauty' ? gradeOverrideRef.current : null,
+        editingDofEffectId: targetPass === 'beauty' ? useEditorUIStore.getState().editingDofEffectId : null,
+        interactive: interactiveRef.current,
+      });
     };
 
-    const loop = () => {
+    const needsContinuousLoop = (): boolean => {
+      if (document.hidden || isContextLost || kinoPaused) return false;
+      const pb = usePlaybackStore.getState();
+      const c = compRef.current;
+      return pb.isPlaying || (c.background.type === 'shader' && pb.hoverTime === null);
+    };
+
+    const tick = () => {
+      animFrame = 0;
+      if (disposed || document.hidden || isContextLost || kinoPaused) return;
       const pb = usePlaybackStore.getState();
       const c = compRef.current;
       const previewTime = pb.getPreviewTime();
-      const renderTime =
+      const bgTime =
         c.background.type === 'shader' && !pb.isPlaying && pb.hoverTime === null
           ? performance.now() / 1000
           : previewTime;
-      draw(renderTime);
-      animFrame = requestAnimationFrame(loop);
+      draw(previewTime, undefined, bgTime);
+      if (needsContinuousLoop()) {
+        animFrame = requestAnimationFrame(tick);
+      }
     };
-    animFrame = requestAnimationFrame(loop);
 
-    const unsubTime = usePlaybackStore.getState().subscribePreviewTime((t: number) => draw(t));
+    scheduleRender = () => {
+      if (disposed || document.hidden || isContextLost || kinoPaused || animFrame !== 0) return;
+      animFrame = requestAnimationFrame(tick);
+    };
+    scheduleRenderRef.current = scheduleRender;
+    scheduleRender();
+
+    // Deterministic Dual-Cinema capture & diagnostics hook (window.__KINO_RENDER__)
+    const win = window as unknown as {
+      __KINO_RENDER__?: {
+        seek: (timeSec: number, pass?: RenderPassName) => void;
+        setPass: (pass: RenderPassName) => RenderPassName;
+        getPass: () => RenderPassName;
+        getMetrics: () => {
+          backend: string;
+          gpuTier: string | null;
+          calls: number;
+          triangles: number;
+          geometries: number;
+          textures: number;
+          width: number;
+          height: number;
+          dpr: number;
+        };
+      };
+    };
+    const kinoApi = {
+      seek: (timeSec: number, pass?: RenderPassName) => {
+        stopLoop();
+        draw(timeSec, pass);
+      },
+      setPass: (pass: RenderPassName) => {
+        activePass = pass;
+        draw(usePlaybackStore.getState().getPreviewTime(), pass);
+        return activePass;
+      },
+      getPass: () => activePass,
+      getMetrics: () => {
+        const gl = useWebGLStore.getState();
+        return {
+          backend: gl.activeBackend,
+          gpuTier: gl.gpuTier,
+          calls: renderer.info.render.calls,
+          triangles: renderer.info.render.triangles,
+          geometries: renderer.info.memory.geometries,
+          textures: renderer.info.memory.textures,
+          width: hostSizeRef.current.width,
+          height: hostSizeRef.current.height,
+          dpr: renderer.getPixelRatio(),
+        };
+      },
+    };
+    if (interactiveRef.current) {
+      win.__KINO_RENDER__ = kinoApi;
+    }
+
+    const unsubTime = usePlaybackStore.getState().subscribePreviewTime((t: number) => {
+      if (!disposed && !document.hidden && !isContextLost && !kinoPaused) draw(t);
+    });
+    const unsubPlayback = usePlaybackStore.subscribe((state, prev) => {
+      if (state.isPlaying !== prev.isPlaying || state.hoverTime !== prev.hoverTime) {
+        scheduleRender();
+      }
+    });
+    const unsubGrade = useVideoGradeStore.subscribe(() => scheduleRender());
+    const unsubUi = useEditorUIStore.subscribe((state, prev) => {
+      if (state.editingDofEffectId !== prev.editingDofEffectId) {
+        scheduleRender();
+      }
+    });
+    const unsubMedia = subscribeMediaTextureReady(() => scheduleRender());
 
     return () => {
-      cancelAnimationFrame(animFrame);
+      disposed = true;
+      scheduleRenderRef.current = null;
+      if (win.__KINO_RENDER__ === kinoApi) {
+        delete win.__KINO_RENDER__;
+      }
+      stopLoop();
       unsubTime();
+      unsubPlayback();
+      unsubGrade();
+      unsubUi();
+      unsubMedia();
       ro.disconnect();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('kino:pause', handleKinoPause);
+      window.removeEventListener('kino:resume', handleKinoResume);
       canvas.removeEventListener('webglcontextlost', handleContextLost);
       canvas.removeEventListener('webglcontextrestored', handleContextRestored);
       if (sceneRef.current) {
         disposeScene(sceneRef.current);
         sceneRef.current = null;
       }
+      passController.dispose();
+      disposeRoomEnvironments(renderer);
       postFX.dispose();
       bgHost.dispose();
       renderer.dispose();

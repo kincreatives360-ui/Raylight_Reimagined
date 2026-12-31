@@ -1,16 +1,18 @@
 import * as THREE from 'three';
+import { disposeRoomEnvironments } from '@/engine/lighting/RoomEnvironment';
 import { PostFXComposer } from '@/engine/postfx/PostFXComposer';
 import { BackgroundHost } from '@/engine/shaders/backgrounds/BackgroundHost';
-import { configureCompCamera, evaluateCameraAtTime } from '@/engine/webgl/CameraController';
-import { buildShotScene, disposeScene, findActiveShot } from '@/engine/webgl/SceneGraphBuilder';
+import { buildShotScene, disposeScene, updateShotScene } from '@/engine/webgl/SceneGraphBuilder';
+import { renderCompFrame } from '@/engine/webgl/render-comp-frame';
 import type { CompNode, MediaAsset } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
-import { isGradeModified, useVideoGradeStore } from '@/stores/video-grade-store';
 
 /**
  * Headless deterministic Three.js WebGL2 renderer shared by
  * ThumbnailCaptureDriver, ImageExportCapture, and offline Video Export.
- * Matches live WebGLCanvas output including all 18 background shaders and 34 Post-FX shaders.
+ * Uses the same unified `renderCompFrame` pipeline as live `WebGLCanvas`
+ * (including Stop Motion, Depth of Field, PMREM IBL, 18 background shaders, 34 Post-FX, and Color Grading)
+ * and reuses its scene graph across frames via `updateShotScene`.
  */
 export class OffscreenRenderHost {
   private readonly canvas: HTMLCanvasElement;
@@ -18,6 +20,7 @@ export class OffscreenRenderHost {
   private readonly camera = new THREE.PerspectiveCamera();
   private readonly backgroundHost = new BackgroundHost();
   private readonly postFX = new PostFXComposer();
+  private scene: THREE.Scene | null = null;
 
   constructor(width = 1920, height = 1080) {
     this.canvas = document.createElement('canvas');
@@ -46,49 +49,26 @@ export class OffscreenRenderHost {
     if (this.canvas.width !== width || this.canvas.height !== height) {
       this.renderer.setSize(width, height, false);
     }
-    const activeShot = findActiveShot(comp, timeSec);
-    const localTimeSec = activeShot ? Math.max(0, timeSec - activeShot.startTime) : 0;
-    const evaluatedCam = evaluateCameraAtTime(activeShot?.camera, localTimeSec);
-    configureCompCamera(this.camera, comp.width, comp.height, comp.lensMm, { yawDeg: 0, pitchDeg: 0 }, evaluatedCam);
 
-    const scene = buildShotScene(comp, timeSec, assets);
-    try {
-      const fxLayer = activeShot?.layers.find((l) => l.type === 'effects' && l.visible);
-      const activeEffects = fxLayer?.adjustmentEffects?.filter((e) => e.visible && e.mix > 0) ?? [];
-      const gradeStore = useVideoGradeStore.getState();
-      const shotGrade = activeShot ? gradeStore.gradesByKey[`shot:${activeShot.id}`] : undefined;
-      const resolvedGrade =
-        !gradeStore.bypassGrade && shotGrade && isGradeModified(shotGrade) ? shotGrade : null;
+    renderCompFrame({
+      renderer: this.renderer,
+      camera: this.camera,
+      backgroundHost: this.backgroundHost,
+      postFX: this.postFX,
+      comp,
+      timeSec,
+      width,
+      height,
+      resolveScene: (evalTimeSec) => {
+        if (this.scene && updateShotScene(this.scene, comp, evalTimeSec, assets)) {
+          return this.scene;
+        }
+        if (this.scene) disposeScene(this.scene);
+        this.scene = buildShotScene(comp, evalTimeSec, assets, this.renderer);
+        return this.scene;
+      },
+    });
 
-      const needsPostFX =
-        (activeEffects.length > 0 && (fxLayer?.adjustmentStrength ?? 100) > 0) ||
-        resolvedGrade !== null;
-
-      if (needsPostFX) {
-        const inputTarget = this.postFX.getInputTarget(width, height);
-        this.renderer.setRenderTarget(inputTarget);
-        this.backgroundHost.render(this.renderer, comp.background, timeSec, width, height);
-        this.renderer.autoClear = false;
-        this.renderer.render(scene, this.camera);
-        this.postFX.composeToScreen(
-          this.renderer,
-          activeEffects,
-          fxLayer?.adjustmentStrength ?? 100,
-          timeSec,
-          width,
-          height,
-          resolvedGrade,
-          activeShot?.layers ?? [],
-        );
-      } else {
-        this.renderer.setRenderTarget(null);
-        this.backgroundHost.render(this.renderer, comp.background, timeSec, width, height);
-        this.renderer.autoClear = false;
-        this.renderer.render(scene, this.camera);
-      }
-    } finally {
-      disposeScene(scene);
-    }
     return this.canvas;
   }
 
@@ -105,6 +85,11 @@ export class OffscreenRenderHost {
   }
 
   dispose(): void {
+    if (this.scene) {
+      disposeScene(this.scene);
+      this.scene = null;
+    }
+    disposeRoomEnvironments(this.renderer);
     this.postFX.dispose();
     this.backgroundHost.dispose();
     this.renderer.dispose();
