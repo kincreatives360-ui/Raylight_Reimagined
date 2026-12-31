@@ -262,6 +262,8 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
   escapeSelection: () =>
     set((state) => {
       if (state.activeTool !== 'select') return { activeTool: 'select' };
+      if (state.vectorEditLayerId) return { vectorEditLayerId: null };
+      if (state.editingDofEffectId) return { editingDofEffectId: null };
       if (state.selectedBlockIds.length > 0) return { selectedBlockIds: [] };
       if (state.selectedLayerIds.length > 0 || state.selectedLightId || state.selectedRoom || state.selectedCameraMoveId) {
         return { selectedLayerIds: [], selectedLightId: null, selectedRoom: false, selectedCameraMoveId: null };

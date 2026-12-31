@@ -41,7 +41,7 @@ ${GLSL_EDGE_SAMPLER}
 
 void main() {
   // 13-tap bilinear-optimized Gaussian weights (sigma ~4.0, sum = 1.0)
-  vec4 acc = sampleEdge(tDiffuse, vUv, uEdgeMode) * 0.14676;
+  vec4 acc = sampleEdge(tDiffuse, vUv, uEdgeMode) * 0.14476;
 
   acc += (sampleEdge(tDiffuse, vUv + uDirection * 1.41176, uEdgeMode) +
           sampleEdge(tDiffuse, vUv - uDirection * 1.41176, uEdgeMode)) * 0.22653;
@@ -70,23 +70,26 @@ precision highp float;
 varying vec2 vUv;
 uniform sampler2D tDiffuse;
 uniform vec2 uTexelSize;
+uniform float uEdgeMode;
+
+${GLSL_EDGE_SAMPLER}
 
 void main() {
   vec2 d = uTexelSize;
-  vec4 a = texture2D(tDiffuse, clamp(vUv + vec2(-2.0, 2.0) * d, 0.0005, 0.9995));
-  vec4 b = texture2D(tDiffuse, clamp(vUv + vec2( 0.0, 2.0) * d, 0.0005, 0.9995));
-  vec4 c = texture2D(tDiffuse, clamp(vUv + vec2( 2.0, 2.0) * d, 0.0005, 0.9995));
-  vec4 f = texture2D(tDiffuse, clamp(vUv + vec2(-2.0, 0.0) * d, 0.0005, 0.9995));
-  vec4 g = texture2D(tDiffuse, clamp(vUv,                       0.0005, 0.9995));
-  vec4 h = texture2D(tDiffuse, clamp(vUv + vec2( 2.0, 0.0) * d, 0.0005, 0.9995));
-  vec4 k = texture2D(tDiffuse, clamp(vUv + vec2(-2.0,-2.0) * d, 0.0005, 0.9995));
-  vec4 l = texture2D(tDiffuse, clamp(vUv + vec2( 0.0,-2.0) * d, 0.0005, 0.9995));
-  vec4 m = texture2D(tDiffuse, clamp(vUv + vec2( 2.0,-2.0) * d, 0.0005, 0.9995));
+  vec4 a = sampleEdge(tDiffuse, vUv + vec2(-2.0, 2.0) * d, uEdgeMode);
+  vec4 b = sampleEdge(tDiffuse, vUv + vec2( 0.0, 2.0) * d, uEdgeMode);
+  vec4 c = sampleEdge(tDiffuse, vUv + vec2( 2.0, 2.0) * d, uEdgeMode);
+  vec4 f = sampleEdge(tDiffuse, vUv + vec2(-2.0, 0.0) * d, uEdgeMode);
+  vec4 g = sampleEdge(tDiffuse, vUv, uEdgeMode);
+  vec4 h = sampleEdge(tDiffuse, vUv + vec2( 2.0, 0.0) * d, uEdgeMode);
+  vec4 k = sampleEdge(tDiffuse, vUv + vec2(-2.0,-2.0) * d, uEdgeMode);
+  vec4 l = sampleEdge(tDiffuse, vUv + vec2( 0.0,-2.0) * d, uEdgeMode);
+  vec4 m = sampleEdge(tDiffuse, vUv + vec2( 2.0,-2.0) * d, uEdgeMode);
 
-  vec4 e = texture2D(tDiffuse, clamp(vUv + vec2(-1.0, 1.0) * d, 0.0005, 0.9995));
-  vec4 i = texture2D(tDiffuse, clamp(vUv + vec2( 1.0, 1.0) * d, 0.0005, 0.9995));
-  vec4 j = texture2D(tDiffuse, clamp(vUv + vec2(-1.0,-1.0) * d, 0.0005, 0.9995));
-  vec4 n = texture2D(tDiffuse, clamp(vUv + vec2( 1.0,-1.0) * d, 0.0005, 0.9995));
+  vec4 e = sampleEdge(tDiffuse, vUv + vec2(-1.0, 1.0) * d, uEdgeMode);
+  vec4 i = sampleEdge(tDiffuse, vUv + vec2( 1.0, 1.0) * d, uEdgeMode);
+  vec4 j = sampleEdge(tDiffuse, vUv + vec2(-1.0,-1.0) * d, uEdgeMode);
+  vec4 n = sampleEdge(tDiffuse, vUv + vec2( 1.0,-1.0) * d, uEdgeMode);
 
   vec4 col = g * 0.125;
   col += (a + c + k + m) * 0.03125;
@@ -233,6 +236,7 @@ export class MultiPassBlurEngine {
       uniforms: {
         tDiffuse: { value: null },
         uTexelSize: { value: new THREE.Vector2(1, 1) },
+        uEdgeMode: { value: 0 },
       },
     });
 
@@ -353,6 +357,7 @@ export class MultiPassBlurEngine {
     for (let lvl = 1; lvl <= targetLevel; lvl++) {
       this.quadMesh.material = this.downMat;
       this.downMat.uniforms.tDiffuse.value = curTex;
+      this.downMat.uniforms.uEdgeMode.value = edgeMode;
       const prevW = lvl === 1 ? this.baseW : this.mipsA[lvl - 1].width;
       const prevH = lvl === 1 ? this.baseH : this.mipsA[lvl - 1].height;
       this.downMat.uniforms.uTexelSize.value.set(1 / Math.max(1, prevW), 1 / Math.max(1, prevH));
@@ -439,6 +444,7 @@ export class MultiPassBlurEngine {
     for (let lvl = 1; lvl < MIP_LEVELS; lvl++) {
       this.quadMesh.material = this.downMat;
       this.downMat.uniforms.tDiffuse.value = this.mipsA[lvl - 1].texture;
+      this.downMat.uniforms.uEdgeMode.value = 0;
       this.downMat.uniforms.uTexelSize.value.set(
         1 / Math.max(1, this.mipsA[lvl - 1].width),
         1 / Math.max(1, this.mipsA[lvl - 1].height),

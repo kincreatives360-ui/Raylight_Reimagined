@@ -14,11 +14,9 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover
 import { Select } from '@/components/ui/Select';
 import { Switch } from '@/components/ui/Switch';
 import { parseCubeLut } from '@/engine/postfx/lut-parser';
-import { createId } from '@/model/factories';
 import type {
   ColorGradeState,
   FilmFinishConfig,
-  MaskShapeNode,
   ToneMappingId,
 } from '@/stores/video-grade-store';
 
@@ -27,10 +25,8 @@ export interface LutAndFinishSectionProps {
   onPatch: (patch: Partial<ColorGradeState>) => void;
 }
 
-const SHAPE_TYPES: ReadonlyArray<MaskShapeNode['type']> = ['Circle', 'Rectangle', 'Gradient', 'Polygon'];
-
 /**
- * Secondary Grade Mask (Mask edges + By color HSL Keyer + Shapes), `.cube` 3D LUT Loader,
+ * Secondary Grade Mask (HSL Keyer), `.cube` 3D LUT Loader,
  * and Finish (`Tone mapping` + `Film` / `LUT`) (Stage S13 F-097).
  */
 export function LutAndFinishSection({ grade, onPatch }: LutAndFinishSectionProps) {
@@ -53,22 +49,6 @@ export function LutAndFinishSection({ grade, onPatch }: LutAndFinishSectionProps
     }
   };
 
-  const addShape = (type: MaskShapeNode['type']) => {
-    const count = grade.maskShapes.filter((s) => s.type === type).length + 1;
-    const nextShape: MaskShapeNode = {
-      id: createId('mask'),
-      type,
-      name: `${type} ${count}`,
-      enabled: true,
-      invert: false,
-      feather: 15,
-    };
-    onPatch({
-      maskEnabled: true,
-      maskShapes: [...grade.maskShapes, nextShape],
-    });
-  };
-
   const patchFilm = (patch: Partial<FilmFinishConfig>) => {
     onPatch({
       filmEnabled: true,
@@ -78,279 +58,27 @@ export function LutAndFinishSection({ grade, onPatch }: LutAndFinishSectionProps
 
   return (
     <div className="space-y-3">
-      {/* Mask (HSL Keyer + Mask edges + Shapes) */}
+      {/* Mask (HSL color key) */}
       <div className="space-y-2 border-b border-border pb-3">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-semibold text-foreground">Mask</span>
-          <div className="flex items-center gap-1">
-            {grade.maskEnabled ? (
-              <>
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <Button size="xs" variant="ghost" aria-label="Mask edges" className="h-5 px-1.5 text-[10px]">
-                      Edges
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent align="end" className="w-60 space-y-2 p-3 text-xs">
-                    <div className="font-semibold text-foreground">Mask edges</div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] text-muted-foreground">Invert</span>
-                      <Switch
-                        checked={grade.maskInvert}
-                        onCheckedChange={(maskInvert) => onPatch({ maskInvert })}
-                      />
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <NumberField
-                        prefix="From"
-                        value={grade.maskClipFrom}
-                        min={0}
-                        max={100}
-                        onChange={(maskClipFrom) => onPatch({ maskClipFrom })}
-                      />
-                      <NumberField
-                        prefix="To"
-                        value={grade.maskClipTo}
-                        min={0}
-                        max={100}
-                        onChange={(maskClipTo) => onPatch({ maskClipTo })}
-                      />
-                      <NumberField
-                        prefix="Denoise"
-                        value={grade.maskDenoise}
-                        min={0}
-                        max={100}
-                        onChange={(maskDenoise) => onPatch({ maskDenoise })}
-                      />
-                      <NumberField
-                        prefix="Blur"
-                        unit="%"
-                        value={grade.maskBlur}
-                        min={0}
-                        max={100}
-                        onChange={(maskBlur) => onPatch({ maskBlur })}
-                      />
-                      <NumberField
-                        prefix="Specks"
-                        unit="%"
-                        value={grade.maskSpecks}
-                        min={0}
-                        max={100}
-                        onChange={(maskSpecks) => onPatch({ maskSpecks })}
-                      />
-                      <NumberField
-                        prefix="Holes"
-                        unit="%"
-                        value={grade.maskHoles}
-                        min={0}
-                        max={100}
-                        onChange={(maskHoles) => onPatch({ maskHoles })}
-                      />
-                    </div>
-                    <NumberField
-                      prefix="Shrink / grow"
-                      unit="%"
-                      value={grade.maskShrinkGrow}
-                      min={-100}
-                      max={100}
-                      onChange={(maskShrinkGrow) => onPatch({ maskShrinkGrow })}
-                    />
-                  </PopoverContent>
-                </Popover>
-              </>
-            ) : null}
-            <Switch
-              checked={grade.maskEnabled}
-              onCheckedChange={(maskEnabled) => onPatch({ maskEnabled })}
-            />
-          </div>
+          <span className="text-[11px] font-semibold text-foreground">Color mask</span>
+          <Switch
+            checked={grade.maskEnabled && grade.maskColorEnabled}
+            onCheckedChange={(enabled) => onPatch({ maskEnabled: enabled, maskColorEnabled: enabled })}
+          />
         </div>
-
-        {grade.maskEnabled ? (
-          <div className="space-y-2 pt-0.5">
-            <div className="flex items-center gap-1.5">
-              <Button
-                size="xs"
-                variant={grade.maskColorEnabled ? 'primary' : 'secondary'}
-                onClick={() => onPatch({ maskColorEnabled: !grade.maskColorEnabled })}
-                className="h-6 flex-1 text-[11px]"
-              >
-                Color key
-              </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button size="xs" variant="secondary" className="h-6 flex-1 text-[11px]">
-                    + Shape
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-36">
-                  {SHAPE_TYPES.map((st) => (
-                    <DropdownMenuItem key={st} onSelect={() => addShape(st)}>
-                      {st}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-
-            {grade.maskColorEnabled ? (
-              <div className="space-y-1.5 rounded-md border border-border bg-background/50 p-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    By color
-                  </span>
-                  <button
-                    type="button"
-                    aria-label="Remove the color selection"
-                    onClick={() => onPatch({ maskColorEnabled: false })}
-                    className="cursor-pointer text-muted-foreground hover:text-foreground"
-                  >
-                    <Icon name="x" size={11} />
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <NumberField
-                    prefix="Hue"
-                    unit="°"
-                    value={grade.maskHue}
-                    min={0}
-                    max={360}
-                    onChange={(maskHue) => onPatch({ maskHue })}
-                  />
-                  <NumberField
-                    prefix="Width"
-                    unit="°"
-                    value={grade.maskHueWidth}
-                    min={1}
-                    max={180}
-                    onChange={(maskHueWidth) => onPatch({ maskHueWidth })}
-                  />
-                  <NumberField
-                    prefix="Sat ≥"
-                    value={grade.maskSatFrom}
-                    min={0}
-                    max={100}
-                    onChange={(maskSatFrom) => onPatch({ maskSatFrom })}
-                  />
-                  <NumberField
-                    prefix="Sat ≤"
-                    value={grade.maskSatTo}
-                    min={0}
-                    max={100}
-                    onChange={(maskSatTo) => onPatch({ maskSatTo })}
-                  />
-                </div>
-                <div className="flex items-center justify-between pt-0.5">
-                  <span className="text-[10px] text-muted-foreground">Luma range</span>
-                  <Switch
-                    checked={grade.maskLumaEnabled}
-                    onCheckedChange={(maskLumaEnabled) => onPatch({ maskLumaEnabled })}
-                  />
-                </div>
-                {grade.maskLumaEnabled ? (
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <NumberField
-                      prefix="Lum ≥"
-                      value={grade.maskLumaFrom}
-                      min={0}
-                      max={100}
-                      onChange={(maskLumaFrom) => onPatch({ maskLumaFrom })}
-                    />
-                    <NumberField
-                      prefix="Lum ≤"
-                      value={grade.maskLumaTo}
-                      min={0}
-                      max={100}
-                      onChange={(maskLumaTo) => onPatch({ maskLumaTo })}
-                    />
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
-            {grade.maskShapes.length > 0 ? (
-              <div className="space-y-1">
-                {grade.maskShapes.map((shape) => (
-                  <div
-                    key={shape.id}
-                    className="flex h-6 items-center justify-between rounded-sm border border-border bg-background/60 px-2"
-                  >
-                    <span className={shape.enabled ? 'text-[11px]' : 'text-[11px] opacity-45'}>
-                      {shape.name}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <Popover>
-                        <PopoverTrigger asChild>
-                          <Button size="xs" variant="ghost" className="h-4 px-1 text-[10px]">
-                            Edit
-                          </Button>
-                        </PopoverTrigger>
-                        <PopoverContent align="end" className="w-52 space-y-2 p-2.5 text-xs">
-                          <div className="font-semibold text-foreground">{shape.name}</div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-[11px] text-muted-foreground">Invert</span>
-                            <Switch
-                              checked={shape.invert}
-                              onCheckedChange={(invert) =>
-                                onPatch({
-                                  maskShapes: grade.maskShapes.map((s) =>
-                                    s.id === shape.id ? { ...s, invert } : s,
-                                  ),
-                                })
-                              }
-                            />
-                          </div>
-                          <NumberField
-                            prefix="Feather"
-                            unit="%"
-                            value={shape.feather}
-                            min={0}
-                            max={100}
-                            onChange={(feather) =>
-                              onPatch({
-                                maskShapes: grade.maskShapes.map((s) =>
-                                  s.id === shape.id ? { ...s, feather } : s,
-                                ),
-                              })
-                            }
-                          />
-                        </PopoverContent>
-                      </Popover>
-                      <button
-                        type="button"
-                        aria-label={`Toggle ${shape.name}`}
-                        onClick={() =>
-                          onPatch({
-                            maskShapes: grade.maskShapes.map((s) =>
-                              s.id === shape.id ? { ...s, enabled: !s.enabled } : s,
-                            ),
-                          })
-                        }
-                        className="cursor-pointer text-muted-foreground hover:text-foreground"
-                      >
-                        <Icon name={shape.enabled ? 'eye' : 'eye-off'} size={11} />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Remove ${shape.name}`}
-                        onClick={() =>
-                          onPatch({
-                            maskShapes: grade.maskShapes.filter((s) => s.id !== shape.id),
-                          })
-                        }
-                        className="cursor-pointer text-muted-foreground hover:text-foreground"
-                      >
-                        <Icon name="x" size={11} />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : null}
+        {grade.maskEnabled && grade.maskColorEnabled ? (
+          <div className="grid grid-cols-2 gap-1.5 rounded-md border border-border bg-background/50 p-2">
+            <NumberField prefix="Hue" unit="°" value={grade.maskHue} min={0} max={360} onChange={(maskHue) => onPatch({ maskHue })} />
+            <NumberField prefix="Width" unit="°" value={grade.maskHueWidth} min={1} max={180} onChange={(maskHueWidth) => onPatch({ maskHueWidth })} />
+            <NumberField prefix="Sat ≥" value={grade.maskSatFrom} min={0} max={100} onChange={(maskSatFrom) => onPatch({ maskSatFrom, maskSatEnabled: true })} />
+            <NumberField prefix="Sat ≤" value={grade.maskSatTo} min={0} max={100} onChange={(maskSatTo) => onPatch({ maskSatTo })} />
+            <NumberField prefix="Lum ≥" value={grade.maskLumaFrom} min={0} max={100} onChange={(maskLumaFrom) => onPatch({ maskLumaFrom, maskLumaEnabled: true })} />
+            <NumberField prefix="Lum ≤" value={grade.maskLumaTo} min={0} max={100} onChange={(maskLumaTo) => onPatch({ maskLumaTo, maskLumaEnabled: true })} />
+            <Button size="xs" variant={grade.maskLumaEnabled ? 'primary' : 'secondary'} className="col-span-2 h-6 text-[10px]" onClick={() => onPatch({ maskLumaEnabled: !grade.maskLumaEnabled })}>Luma range {grade.maskLumaEnabled ? 'on' : 'off'}</Button>
           </div>
         ) : null}
       </div>
-
       {/* .cube 3D LUT */}
       <div className="space-y-2 border-b border-border pb-3">
         <div className="flex items-center justify-between">

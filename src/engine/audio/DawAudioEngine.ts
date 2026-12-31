@@ -51,6 +51,8 @@ export class DawAudioEngine {
   private analyser: AnalyserNode | null = null;
   private decodedBuffers = new Map<string, AudioBuffer>();
   private activeSources = new Set<AudioBufferSourceNode>();
+  private meterBuf: Uint8Array<ArrayBuffer> | null = null;
+  private bufferGeneration = 0;
 
   private createImpulseResponse(ctx: AudioContext, durationSec = 1.4): AudioBuffer {
     const length = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
@@ -163,10 +165,11 @@ export class DawAudioEngine {
   async decodeAudioFile(key: string, file: File): Promise<AudioBuffer | null> {
     const ctx = this.ensureContext();
     if (!ctx) return null;
+    const generation = this.bufferGeneration;
     try {
       const arrayBuf = await file.arrayBuffer();
       const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
-      this.decodedBuffers.set(key, decoded);
+      if (generation === this.bufferGeneration) this.decodedBuffers.set(key, decoded);
       return decoded;
     } catch {
       return null;
@@ -178,10 +181,12 @@ export class DawAudioEngine {
     if (cached) return cached;
     const ctx = this.ensureContext();
     if (!ctx) return null;
+    const generation = this.bufferGeneration;
     try {
       const res = await fetch(url);
       const arrayBuf = await res.arrayBuffer();
       const decoded = await ctx.decodeAudioData(arrayBuf);
+      if (generation !== this.bufferGeneration) return null;
       this.decodedBuffers.set(url, decoded);
       return decoded;
     } catch {
@@ -189,18 +194,25 @@ export class DawAudioEngine {
     }
   }
 
+  clearBuffers(): void {
+    this.bufferGeneration++;
+    this.stopAllClips();
+    this.decodedBuffers.clear();
+  }
+
   /**
    * Plays a decoded AudioBuffer routed through the full DAW DSP chain
    * (EQ -> Compressor -> Convolution Reverb -> Insert Gain -> Master Gain -> Analyser).
    */
   playBuffer(key: string, gainLinear = 1, offsetSec = 0, durationSec?: number): boolean {
+    if (gainLinear <= 0) return false;
     const buffer = this.decodedBuffers.get(key);
     const ctx = this.ensureContext();
     if (!buffer || !ctx || !this.eqNode) return false;
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     const clipGain = ctx.createGain();
-    clipGain.gain.value = Math.min(2, Math.max(0.001, gainLinear));
+    clipGain.gain.value = Math.min(2, gainLinear);
     source.connect(clipGain);
     clipGain.connect(this.eqNode);
     this.activeSources.add(source);
@@ -253,11 +265,13 @@ export class DawAudioEngine {
 
   getPeakLevel(): number {
     if (!this.analyser) return 0;
-    const buf = new Uint8Array(this.analyser.frequencyBinCount);
-    this.analyser.getByteTimeDomainData(buf);
+    if (!this.meterBuf || this.meterBuf.length !== this.analyser.frequencyBinCount) {
+      this.meterBuf = new Uint8Array(this.analyser.frequencyBinCount);
+    }
+    this.analyser.getByteTimeDomainData(this.meterBuf);
     let peak = 0;
-    for (let i = 0; i < buf.length; i++) {
-      const v = Math.abs((buf[i] - 128) / 128);
+    for (let i = 0; i < this.meterBuf.length; i++) {
+      const v = Math.abs((this.meterBuf[i] - 128) / 128);
       if (v > peak) peak = v;
     }
     return peak;

@@ -16,12 +16,15 @@ export interface VectorDrawingOverlayProps {
 const SHAPE_DRAW_TOOLS = new Set(['rectangle', 'ellipse', 'polygon', 'line', 'arrow', 'frame']);
 
 /**
- * Figma-standard Shape Drag-to-Draw (`Rectangle R`, `Ellipse O`, `Polygon`, `Line L`, `Arrow ⇧L`, `Frame F`)
+ * Figma-standard Shape Drag-to-Draw (`Rectangle R`, `Ellipse O`, `Polygon`, `Line N`, `Arrow ⇧L`, `Frame F`)
  * + `Pen Tool (P)` vector path builder + Vector Edit Mode (`Move | Bend | Delete | Done`).
  */
 export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const mutate = useDocumentStore((s) => s.mutate);
+  const beginTransaction = useDocumentStore((s) => s.beginTransaction);
+  const commitTransaction = useDocumentStore((s) => s.commitTransaction);
+  const abortTransaction = useDocumentStore((s) => s.abortTransaction);
   const activeTool = useEditorUIStore((s) => s.activeTool);
   const setActiveTool = useEditorUIStore((s) => s.setActiveTool);
   const selectLayer = useEditorUIStore((s) => s.selectLayer);
@@ -39,7 +42,9 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
 
   const [penPoints, setPenPoints] = useState<Array<{ x: number; y: number }>>([]);
   const [penCursor, setPenCursor] = useState<{ x: number; y: number } | null>(null);
-  const [draggingVertexIdx, setDraggingVertexIdx] = useState<number | null>(null);
+  const [, setDraggingVertexIdx] = useState<number | null>(null);
+  const draggingVertexRef = useRef<number | null>(null);
+  const vertexPointerIdRef = useRef<number | null>(null);
 
   const toCompCoords = (clientX: number, clientY: number) => {
     const rect = svgRef.current?.getBoundingClientRect();
@@ -98,29 +103,62 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
     setVectorEditLayerId(layer.id);
   };
 
+  const keydownStateRef = useRef({ activeTool, penPoints, vectorEditLayerId, commitPenPath });
+  keydownStateRef.current = { activeTool, penPoints, vectorEditLayerId, commitPenPath };
+
   // Enter commits Pen path; Esc cancels Pen path or exits Vector Edit Mode
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-      if (activeTool === 'pen') {
+      const current = keydownStateRef.current;
+      if (current.activeTool === 'pen') {
         if (e.key === 'Enter') {
           e.preventDefault();
-          commitPenPath(penPoints.length >= 3);
+          current.commitPenPath(current.penPoints.length >= 3);
         } else if (e.key === 'Escape') {
           e.preventDefault();
           setPenPoints([]);
           setPenCursor(null);
           setActiveTool('select');
         }
-      } else if (vectorEditLayerId && e.key === 'Escape') {
+      } else if (current.vectorEditLayerId && e.key === 'Escape') {
         e.preventDefault();
+        if (draggingVertexRef.current !== null) {
+          const pointerId = vertexPointerIdRef.current;
+          if (pointerId !== null && svgRef.current?.hasPointerCapture(pointerId)) {
+            svgRef.current.releasePointerCapture(pointerId);
+          }
+          vertexPointerIdRef.current = null;
+          draggingVertexRef.current = null;
+          setDraggingVertexIdx(null);
+          abortTransaction();
+        }
         setVectorEditLayerId(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  });
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      const pointerId = vertexPointerIdRef.current;
+      if (pointerId !== null && svgRef.current?.hasPointerCapture(pointerId)) {
+        svgRef.current.releasePointerCapture(pointerId);
+      }
+      if (draggingVertexRef.current !== null) abortTransaction();
+      vertexPointerIdRef.current = null;
+      draggingVertexRef.current = null;
+    };
+  }, [abortTransaction, setActiveTool, setDraggingVertexIdx, setPenCursor, setPenPoints, setVectorEditLayerId]);
+
+  const finishVertexDrag = (e: PointerEvent<SVGSVGElement>, cancelled: boolean) => {
+    if (vertexPointerIdRef.current !== e.pointerId) return;
+    if (svgRef.current?.hasPointerCapture(e.pointerId)) svgRef.current.releasePointerCapture(e.pointerId);
+    vertexPointerIdRef.current = null;
+    draggingVertexRef.current = null;
+    setDraggingVertexIdx(null);
+    if (cancelled) abortTransaction();
+    else commitTransaction();
+  };
 
   // 1. Vector Edit Mode Overlay (for Pen-drawn Path layers)
   if (vectorEditLayerId && shotId) {
@@ -141,21 +179,23 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
             preserveAspectRatio="xMidYMid meet"
             style={{ padding: 12, boxSizing: 'border-box' }}
             onPointerMove={(e) => {
-              if (draggingVertexIdx === null) return;
+              const vertexIdx = draggingVertexRef.current;
+              if (vertexIdx === null) return;
               const { x, y } = toCompCoords(e.clientX, e.clientY);
               mutate('Move path vertex', (draft) => {
                 const s = draft.canvas.comps.find((c) => c.id === comp.id)?.shots.find((sh) => sh.id === shotId);
                 if (!s) return;
                 updateLayerById(s.layers, editLayer.id, (l) => {
-                  if (!l.vectorPoints?.[draggingVertexIdx]) return;
-                  l.vectorPoints[draggingVertexIdx] = {
+                  if (!l.vectorPoints?.[vertexIdx]) return;
+                  l.vectorPoints[vertexIdx] = {
                     x: Math.round(x - l.transform.x),
                     y: Math.round(y - l.transform.y),
                   };
                 });
               });
             }}
-            onPointerUp={() => setDraggingVertexIdx(null)}
+            onPointerUp={(e) => finishVertexDrag(e, false)}
+            onPointerCancel={(e) => finishVertexDrag(e, true)}
             className="pointer-events-auto absolute inset-0 z-25 h-full w-full select-none"
           >
             <rect
@@ -192,6 +232,9 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
                   onPointerDown={(e) => {
                     e.stopPropagation();
                     svgRef.current?.setPointerCapture(e.pointerId);
+                    vertexPointerIdRef.current = e.pointerId;
+                    draggingVertexRef.current = idx;
+                    beginTransaction('Move path vertex');
                     setDraggingVertexIdx(idx);
                   }}
                 />
@@ -338,9 +381,12 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
   };
 
   const handlePointerUp = (e: PointerEvent<SVGSVGElement>) => {
-    if (!shapeDrag || !shotId) return;
     if (svgRef.current?.hasPointerCapture(e.pointerId)) {
       svgRef.current.releasePointerCapture(e.pointerId);
+    }
+    if (!shapeDrag || !shotId) {
+      setShapeDrag(null);
+      return;
     }
     const box = computeShapeBox(shapeDrag);
     setShapeDrag(null);
@@ -391,6 +437,13 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
     toast.success(`Created ${label}`);
   };
 
+  const handlePointerCancel = (e: PointerEvent<SVGSVGElement>) => {
+    if (svgRef.current?.hasPointerCapture(e.pointerId)) {
+      svgRef.current.releasePointerCapture(e.pointerId);
+    }
+    setShapeDrag(null);
+  };
+
   const preview = shapeDrag ? computeShapeBox(shapeDrag) : null;
   const toSvgX = (wx: number) => wx + comp.width / 2;
   const toSvgY = (wy: number) => wy + comp.height / 2;
@@ -405,6 +458,7 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
       className="pointer-events-auto absolute inset-0 z-25 h-full w-full cursor-crosshair select-none"
     >
       {preview ? (

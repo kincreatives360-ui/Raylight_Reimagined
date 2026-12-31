@@ -1,5 +1,15 @@
-import { evaluatePhysicsSpring, evaluateSimpleSpring } from '@/engine/animation/spring';
+import { DEFAULT_PHYSICS_SPRING, evaluatePhysicsSpring, evaluateSimpleSpring } from '@/engine/animation/spring';
 import type { EasingConfig, EasingPresetName } from '@/model/project-document';
+
+export function selectEasingByName(name: EasingPresetName): EasingConfig {
+  if (name === 'Custom bezier') {
+    return { kind: 'bezier', x1: 0.33, y1: 1, x2: 0.68, y2: 1, cut: 1 };
+  }
+  if (name === 'Custom spring') {
+    return { kind: 'spring-physics', ...DEFAULT_PHYSICS_SPRING };
+  }
+  return { kind: 'preset', name };
+}
 
 /**
  * All 11 empirically observed Raylight Cubic Bezier Presets.

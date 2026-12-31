@@ -11,6 +11,15 @@ function seededNoise1D(seed: number, x: number): number {
   return hash(i) * (1 - u) + hash(i + 1) * u;
 }
 
+function seedFromId(id: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    hash ^= id.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
 /**
  * Deterministic procedural animations (`wiggle`, `followPath`, `morphInto`)
  * so live scrubbing and offline WebCodecs export produce bit-identical frames.
@@ -25,12 +34,27 @@ export function applyProceduralBlock(
   const num = (key: string, fallback: number) => (typeof v[key] === 'number' ? (v[key] as number) : fallback);
 
   if (block.property === 'wiggle') {
-    const amp = num('amplitude', 18);
-    const freq = num('frequency', 3.0);
-    const seed = num('seed', 42);
+    const amp = num('amount', num('amplitude', 21));
+    const freq = num('hz', num('frequency', 2));
+    const seed = num('seed', seedFromId(block.id));
     const envelope = Math.sin(Math.min(1, Math.max(0, eased)) * Math.PI);
-    target.transform.x += seededNoise1D(seed, localTimeSec * freq) * amp * envelope;
-    target.transform.y += seededNoise1D(seed + 17, localTimeSec * freq) * amp * envelope;
+    const noiseX = seededNoise1D(seed, localTimeSec * freq) * amp * envelope;
+    const noiseY = seededNoise1D(seed + 17, localTimeSec * freq) * amp * envelope;
+    const wiggleTarget = String(v.target ?? 'Position');
+    if (wiggleTarget === 'Position') {
+      target.transform.x += noiseX;
+      target.transform.y += noiseY;
+    } else if (wiggleTarget === 'Rotation') {
+      target.transform.rotation += noiseX;
+    } else if (wiggleTarget === 'Scale') {
+      target.transform.scale += noiseX;
+    } else if (wiggleTarget === 'Opacity') {
+      target.opacity = Math.min(100, Math.max(0, target.opacity + noiseX));
+    } else if (wiggleTarget.toLowerCase().endsWith(' mix')) {
+      const effectName = wiggleTarget.slice(0, -4).trim().toLowerCase();
+      const effect = target.adjustmentEffects?.find((item) => item.effectId.toLowerCase() === effectName);
+      if (effect) effect.mix = Math.min(100, Math.max(0, effect.mix + noiseX));
+    }
     return;
   }
 

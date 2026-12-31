@@ -73,13 +73,13 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
       stopLoop();
       return;
     }
-    const dt = lastFrameMs === 0 ? 0 : (nowMs - lastFrameMs) / 1000;
+    const dt = lastFrameMs === 0 ? 0 : Math.min(0.1, Math.max(0, (nowMs - lastFrameMs) / 1000));
     lastFrameMs = nowMs;
 
     let next = state.currentTime + dt * state.playbackRate;
     if (next >= state.duration) {
       if (state.loop && state.duration > 0) {
-        next = next % state.duration;
+        next = ((next % state.duration) + state.duration) % state.duration;
       } else {
         next = state.duration;
         set({ currentTime: next, isPlaying: false, playbackRate: 1 });
@@ -89,7 +89,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
       }
     } else if (next < 0) {
       if (state.loop && state.duration > 0) {
-        next = state.duration + (next % state.duration);
+        next = ((next % state.duration) + state.duration) % state.duration;
       } else {
         next = 0;
         set({ currentTime: 0, isPlaying: false, playbackRate: 1 });

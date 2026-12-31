@@ -1,4 +1,4 @@
-import { useRef, type DragEvent, type MouseEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, type DragEvent, type MouseEvent, type PointerEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { dawAudioEngine } from '@/engine/audio/DawAudioEngine';
@@ -35,7 +35,6 @@ export function DawPlaylist({ comp }: DawPlaylistProps) {
   const toggleClipMute = useDawStore((s) => s.toggleClipMute);
   const deleteClip = useDawStore((s) => s.deleteClip);
 
-  const currentTime = usePlaybackStore((s) => s.currentTime);
   const seek = usePlaybackStore((s) => s.seek);
 
   const secPerBar = (60 / Math.max(20, bpm)) * 4;
@@ -43,6 +42,15 @@ export function DawPlaylist({ comp }: DawPlaylistProps) {
   const totalWidth = TOTAL_BARS * PIXELS_PER_BAR;
 
   const dragRef = useRef<{ trackId: string; clipId: string; startX: number; initStartSec: number } | null>(null);
+  const playheadRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const updatePlayhead = (timeSec: number) => {
+      if (playheadRef.current) playheadRef.current.style.transform = `translateX(${timeSec * pxPerSec}px)`;
+    };
+    updatePlayhead(usePlaybackStore.getState().currentTime);
+    return usePlaybackStore.getState().subscribeTime(updatePlayhead);
+  }, [pxPerSec]);
 
   const handleRulerSeek = (e: PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -216,7 +224,7 @@ export function DawPlaylist({ comp }: DawPlaylistProps) {
 
           {/* Synchronized DAW Playhead */}
           <div
-            style={{ transform: `translateX(${currentTime * pxPerSec}px)` }}
+            ref={playheadRef}
             className="pointer-events-none absolute bottom-0 left-0 top-0 z-30 w-px bg-primary"
           />
 

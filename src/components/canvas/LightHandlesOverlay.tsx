@@ -30,7 +30,7 @@ export function LightHandlesOverlay({ comp }: LightHandlesOverlayProps) {
   const selectedRoom = useEditorUIStore((s) => s.selectedRoom);
   const selectedLightId = useEditorUIStore((s) => s.selectedLightId);
   const selectLight = useEditorUIStore((s) => s.selectLight);
-  const currentTime = usePlaybackStore((s) => s.currentTime);
+  const shot = usePlaybackStore((s) => resolveTargetShot(comp, activeShotId, selectedShotId, s.currentTime));
 
   const dragRef = useRef<{
     lightId: string;
@@ -43,7 +43,6 @@ export function LightHandlesOverlay({ comp }: LightHandlesOverlayProps) {
 
   if (!selectedRoom && !selectedLightId) return null;
 
-  const shot = resolveTargetShot(comp, activeShotId, selectedShotId, currentTime);
   if (!shot || shot.lights.length === 0) return null;
 
   // Map Raylight normalized light coordinates (~ -10..10) to 0..1000 SVG viewport space

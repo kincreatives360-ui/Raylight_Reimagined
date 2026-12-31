@@ -3,7 +3,7 @@ import { ScrollArea } from '@/components/ui/ScrollArea';
 
 const SHORTCUT_CATEGORIES: ReadonlyArray<{ title: string; items: ReadonlyArray<[string, string]> }> = [
   { title: 'Workspaces', items: [['Canvas', '⌥1'], ['Create', '⌥2'], ['Audio', '⌥3'], ['Video', '⌥4']] },
-  { title: 'Canvas and comps', items: [['Comp tool', 'F'], ['Screen tool', '⌥F'], ['Frame tool', '⇧F'], ['Sidekick', '/'], ['Effects layer', 'E'], ['Open comp', 'Enter'], ['Back to canvas', 'Esc'], ['Zoom fit / 100%', '⇧1 / ⌘0'], ['Layout guides', '⇧G'], ['Pixel grid', "⇧'"]] },
+  { title: 'Canvas and comps', items: [['Comp tool', 'F'], ['Screen tool', '⌥F'], ['Frame tool', 'F (in comp) / ⇧R (canvas)'], ['Orbit tool', '⇧F'], ['Line tool', 'N'], ['Sidekick', '/'], ['Effects layer', 'E'], ['Open comp', 'Enter'], ['Back to canvas', 'Esc'], ['Zoom fit / 100%', '⇧1 / ⌘0'], ['Layout guides', '⇧G'], ['Pixel grid', "⇧'"]] },
   { title: 'Playback', items: [['Play / Pause', 'Space'], ['Shuttle forward (2x/4x/8x)', 'L'], ['Shuttle backward', 'J'], ['Stop / Step', 'K / K+J,L'], ['Bypass grade (Video)', '\\']] },
   { title: 'Navigation', items: [['Start / End', 'Home / End'], ['Nudge playhead', '← / →'], ['Jump 10 frames', '⇧← / ⇧→'], ['Prev / Next shot', '↑ / ↓']] },
   { title: 'Tools', items: [['Select (along plane)', 'V'], ['Move (screen space)', 'G'], ['Scale / Tilt / Hand', 'K / Y / H'], ['Cut / Split layers', '⇧C / X'], ['Animate / Text / Rect / Ellipse', '⇧A / T / R / O'], ['Comment / Eyedropper', 'C / I']] },

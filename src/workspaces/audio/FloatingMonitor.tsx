@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { secondsToBarBeatTick } from '@/engine/audio/DawAudioEngine';
@@ -20,12 +20,21 @@ export function FloatingMonitor({ comp }: FloatingMonitorProps) {
   const setShowMonitor = useDawStore((s) => s.setShowMonitor);
   const setMonitorMinimized = useDawStore((s) => s.setMonitorMinimized);
   const bpm = useDawStore((s) => s.bpm);
-  const currentTime = usePlaybackStore((s) => s.currentTime);
+  const clockRef = useRef<HTMLSpanElement>(null);
 
   const [pos, setPos] = useState({ x: 24, y: 16 });
   const [width, setWidth] = useState(280);
   const dragRef = useRef<{ lastX: number; lastY: number } | null>(null);
   const resizeRef = useRef<{ startX: number; startW: number } | null>(null);
+
+  useEffect(() => {
+    if (!showMonitor) return;
+    const updateClock = (timeSec: number) => {
+      if (clockRef.current) clockRef.current.textContent = secondsToBarBeatTick(timeSec, bpm);
+    };
+    updateClock(usePlaybackStore.getState().currentTime);
+    return usePlaybackStore.getState().subscribeTime(updateClock);
+  }, [bpm, showMonitor]);
 
   if (!showMonitor) return null;
 
@@ -65,8 +74,8 @@ export function FloatingMonitor({ comp }: FloatingMonitorProps) {
       >
         <div className="flex items-center gap-2">
           <span className="font-semibold text-foreground">Monitor</span>
-          <span className="font-mono text-[10px] text-primary">
-            {secondsToBarBeatTick(currentTime, bpm)}
+          <span ref={clockRef} className="font-mono text-[10px] text-primary">
+            {secondsToBarBeatTick(usePlaybackStore.getState().currentTime, bpm)}
           </span>
         </div>
         <div className="flex items-center gap-0.5">

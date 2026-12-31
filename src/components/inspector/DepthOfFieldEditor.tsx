@@ -32,10 +32,9 @@ export function DepthOfFieldEditor({ effect, onPatchParams }: DepthOfFieldEditor
   const doc = useDocumentStore((s) => s.document);
   const activeCompId = useEditorUIStore((s) => s.activeCompId);
   const freeOrbit = useEditorUIStore((s) => s.freeOrbit);
-  const currentTime = usePlaybackStore((s) => s.currentTime);
-
   const comp = doc.canvas.comps.find((c) => c.id === activeCompId) ?? doc.canvas.comps[0] ?? null;
-  const activeShot = comp ? findActiveShot(comp, currentTime) : null;
+  const activeShotId = usePlaybackStore((s) => (comp ? findActiveShot(comp, s.currentTime)?.id ?? null : null));
+  const activeShot = comp?.shots.find((shot) => shot.id === activeShotId) ?? null;
   const focusableLayers = activeShot ? flattenFocusableLayers(activeShot.layers) : [];
   const snapTargetLayer =
     focusableLayers.find((l) => l.type === 'rectangle') ?? focusableLayers[0] ?? null;
@@ -53,6 +52,7 @@ export function DepthOfFieldEditor({ effect, onPatchParams }: DepthOfFieldEditor
   const handleSnapToTarget = () => {
     if (!comp || !activeShot || !snapTargetLayer) return;
     const cam = new THREE.PerspectiveCamera();
+    const currentTime = usePlaybackStore.getState().currentTime;
     const localTimeSec = Math.max(0, currentTime - activeShot.startTime);
     const evalCam = evaluateCameraAtTime(activeShot.camera, localTimeSec);
     configureCompCamera(

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { evaluateCubicBezier, evaluateEasing } from '@/engine/animation/easing';
+import { evaluateCubicBezier, evaluateEasing, selectEasingByName } from '@/engine/animation/easing';
 import { evaluateLayerAtTime } from '@/engine/animation/evaluator';
 import {
   DEFAULT_SIMPLE_SPRING,
@@ -43,6 +43,31 @@ export function runStageS08Verification() {
   const wB = evaluateLayerAtTime(wLayer, 0.75).transform.x;
   assert.equal(wA, wB, 'Seeded wiggle is bit-identical across evaluations');
 
+  const rotationWiggle = createAnimationBlock('wiggle', 0, 2);
+  rotationWiggle.values = { target: 'Rotation', amount: 30, hz: 4 };
+  wLayer.transform.rotation = 0;
+  wLayer.animations = [rotationWiggle];
+  const evaluatedRotation = evaluateLayerAtTime(wLayer, 0.7);
+  assert.notEqual(evaluatedRotation.transform.rotation, 0, 'Wiggle target Rotation changes layer rotation');
+  assert.equal(evaluatedRotation.transform.x, wLayer.transform.x, 'Rotation wiggle leaves position unchanged');
+
+  const opacityWiggle = createAnimationBlock('wiggle', 0, 2);
+  opacityWiggle.values = { target: 'Opacity', amount: 40, hz: 2 };
+  wLayer.opacity = 50;
+  wLayer.animations = [opacityWiggle];
+  const evaluatedOpacity = evaluateLayerAtTime(wLayer, 0.7).opacity;
+  assert.ok(evaluatedOpacity >= 0 && evaluatedOpacity <= 100, 'Opacity wiggle stays clamped');
+  assert.notEqual(evaluatedOpacity, 50, 'Wiggle target Opacity changes opacity');
+
+  const effectsLayer = createLayer('effects');
+  effectsLayer.adjustmentEffects = [{ id: 'fx_bloom', effectId: 'Bloom', visible: true, mix: 50, maskSource: 'Everywhere', params: {} }];
+  const mixWiggle = createAnimationBlock('wiggle', 0, 2);
+  mixWiggle.values = { target: 'Bloom mix', amount: 40, hz: 3 };
+  effectsLayer.animations = [mixWiggle];
+  const evaluatedMix = evaluateLayerAtTime(effectsLayer, 0.7).adjustmentEffects?.[0].mix;
+  assert.ok(evaluatedMix !== undefined && evaluatedMix >= 0 && evaluatedMix <= 100, 'Effect mix wiggle stays clamped');
+  assert.notEqual(evaluatedMix, 50, 'Effect mix target changes the matching adjustment effect');
+
   // 3. Text Counter & Typewriter Entrance (F-063, F-064)
   const tLayer = createLayer('text', 'Counter');
   tLayer.entrance = { preset: 'Typewriter', duration: 1.0, easing: { kind: 'preset', name: 'Linear' } };
@@ -51,6 +76,8 @@ export function runStageS08Verification() {
 
   // 4. Cubic Bezier + Cut truncation & Spring Solver (F-065, F-066)
   assert.equal(evaluateEasing({ kind: 'preset', name: 'Hold' }, 0.5), 0);
+  assert.equal(selectEasingByName('Custom bezier').kind, 'bezier');
+  assert.equal(selectEasingByName('Custom spring').kind, 'spring-physics');
   assert.equal(evaluateCubicBezier(1, 0.42, 0, 0.58, 1, 0.25), 1, 'Cut bezier still normalizes to 1 at t=1');
 
   const phys = simpleSpringToPhysics(DEFAULT_SIMPLE_SPRING);

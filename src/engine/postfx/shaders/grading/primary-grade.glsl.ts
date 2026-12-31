@@ -64,6 +64,16 @@ uniform float uVignette;
 uniform float uHalation;
 uniform float uGrain;
 uniform float uTime;
+uniform vec2 uTexelSize;
+uniform vec3 uDenoise; // luma strength, chroma strength, detail retention
+uniform float uMaskColorEnabled;
+uniform vec4 uMaskHsl; // hue 0..1, hue half-width, saturation min/max
+uniform vec2 uMaskLuma;
+uniform float uMaskLumaEnabled;
+uniform vec4 uFilmTiming; // RGB timing offsets, density
+uniform vec2 uFilmFinish; // exposure stops, bleach amount
+uniform vec2 uFilmStock; // warm/cool, contrast
+uniform float uFilmPrint;
 
 vec3 acesToneMap(vec3 x) {
   const float a = 2.51;
@@ -126,6 +136,28 @@ float sampleHueCurve6(float x, bool wrap) {
 void main() {
   vec4 tex = texture(tDiffuse, vUv);
   vec3 col = tex.rgb;
+
+  // Small spatial bilateral denoise: color similarity protects edges while detail controls blend.
+  float denoiseStrength = max(uDenoise.x, uDenoise.y);
+  if (denoiseStrength > 0.0) {
+    vec3 center = col;
+    vec3 total = center;
+    float weightSum = 1.0;
+    vec2 offsets[8] = vec2[8](
+      vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0),
+      vec2(0.707, 0.707), vec2(-0.707, 0.707), vec2(0.707, -0.707), vec2(-0.707, -0.707)
+    );
+    for (int i = 0; i < 8; i++) {
+      vec3 sampleColor = texture(tDiffuse, vUv + offsets[i] * uTexelSize * 1.5).rgb;
+      vec3 chromaDifference = (sampleColor - center) - vec3(dot(sampleColor - center, vec3(0.2126, 0.7152, 0.0722)));
+      float lumaDifference = abs(dot(sampleColor - center, vec3(0.2126, 0.7152, 0.0722)));
+      float weight = exp(-lumaDifference * (8.0 + (1.0 - uDenoise.x) * 32.0) - length(chromaDifference) * (8.0 + (1.0 - uDenoise.y) * 32.0));
+      total += sampleColor * weight;
+      weightSum += weight;
+    }
+    vec3 smoothColor = total / weightSum;
+    col = mix(center, smoothColor, denoiseStrength * (1.0 - uDenoise.z * 0.85));
+  }
 
   // 1. Exposure (stops)
   col *= pow(2.0, uExposure);
@@ -193,6 +225,32 @@ void main() {
     col = cPos / (cPos + vec3(1.0));
   } else if (uToneMapping == 3) {
     col = pow(acesToneMap(max(vec3(0.0), col) * 0.92), vec3(0.96));
+  }
+
+  // Film stock, print, and print timing are applied before the finish effects.
+  if (uFilmPrint > 0.0) {
+    col *= exp2(uFilmFinish.x);
+    col *= vec3(1.0) + uFilmTiming.xyz * 0.01;
+    col *= vec3(1.0) - uFilmTiming.w * 0.01;
+    col *= vec3(1.0 + uFilmStock.x * 0.08, 1.0, 1.0 - uFilmStock.x * 0.08);
+    col = (col - 0.5) * max(0.2, 1.0 + uFilmStock.y * 0.15) + 0.5;
+    float printMix = uFilmPrint;
+    col = mix(col, vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), uFilmFinish.y * 0.75 * printMix);
+  }
+
+  // HSL key is a soft grade mask; keyed pixels retain the source color.
+  if (uMaskColorEnabled > 0.5) {
+    vec3 hsl = rgb2hsl(clamp(tex.rgb, 0.0, 1.0));
+    float hueDistance = abs(fract(hsl.x - uMaskHsl.x + 0.5) - 0.5);
+    float key = 1.0 - smoothstep(uMaskHsl.y * 0.72, uMaskHsl.y, hueDistance);
+    key *= smoothstep(uMaskHsl.z, min(1.0, uMaskHsl.z + 0.08), hsl.y);
+    key *= 1.0 - smoothstep(max(0.0, uMaskHsl.w - 0.08), uMaskHsl.w, hsl.y);
+    if (uMaskLumaEnabled > 0.5) {
+      float luma = dot(tex.rgb, vec3(0.2126, 0.7152, 0.0722));
+      key *= smoothstep(uMaskLuma.x, uMaskLuma.x + 0.04, luma);
+      key *= 1.0 - smoothstep(uMaskLuma.y - 0.04, uMaskLuma.y, luma);
+    }
+    col = mix(tex.rgb, col, key);
   }
 
   // 9. Finish: Halation, Vignette, Film Grain

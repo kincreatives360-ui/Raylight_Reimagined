@@ -111,8 +111,10 @@ export function SelectionOverlay({
   fullBleedMatte = false,
 }: SelectionOverlayProps) {
   const selectedLayerIds = useEditorUIStore((s) => s.selectedLayerIds);
-  const currentTime = usePlaybackStore((s) => s.currentTime);
-  const activeShot = findActiveShot(comp, currentTime);
+  const activeShotId = usePlaybackStore((s) => findActiveShot(comp, s.currentTime)?.id ?? null);
+  const activeShot = comp.shots.find((shot) => shot.id === activeShotId) ?? null;
+  const currentTime = usePlaybackStore.getState().currentTime;
+  const overlayRef = useRef<HTMLDivElement>(null);
 
   const resizeRef = useRef<{
     layerId: string;
@@ -132,6 +134,38 @@ export function SelectionOverlay({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  useEffect(() => {
+    if (!activeShot) return;
+    const updateBounds = (timeSec: number) => {
+      const root = overlayRef.current;
+      if (!root) return;
+      for (const layerId of selectedLayerIds) {
+        const element = root.querySelector<HTMLDivElement>(`[data-layer-id="${CSS.escape(layerId)}"]`);
+        if (!element) continue;
+        const layer = findLayerRecursive(activeShot.layers, layerId);
+        if (!layer || !layer.visible || layer.type === 'effects' || layer.type === 'audio') {
+          element.style.display = 'none';
+          continue;
+        }
+        const evaluated = evaluateLayerAtTime(layer, Math.max(0, timeSec - activeShot.startTime));
+        const box = evaluated.visible
+          ? projectLayerBounds(evaluated, comp, orbit, viewportWidth, viewportHeight, fullBleedMatte)
+          : null;
+        if (!box) {
+          element.style.display = 'none';
+          continue;
+        }
+        element.style.display = '';
+        element.style.left = `${box.left}px`;
+        element.style.top = `${box.top}px`;
+        element.style.width = `${box.width}px`;
+        element.style.height = `${box.height}px`;
+      }
+    };
+    updateBounds(currentTime);
+    return usePlaybackStore.getState().subscribeTime(updateBounds);
+  }, [activeShot, comp, currentTime, fullBleedMatte, orbit, selectedLayerIds, viewportHeight, viewportWidth]);
 
   if (!activeShot || selectedLayerIds.length === 0) return null;
 
@@ -232,10 +266,9 @@ export function SelectionOverlay({
   const localTimeSec = Math.max(0, currentTime - activeShot.startTime);
 
   return (
-    <div data-ui="canvas.selection-overlay" className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+    <div ref={overlayRef} data-ui="canvas.selection-overlay" className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
       {selectedLayers.map((layer) => {
         const evaluated = evaluateLayerAtTime(layer, localTimeSec);
-        if (!evaluated.visible) return null;
         const box = projectLayerBounds(evaluated, comp, orbit, viewportWidth, viewportHeight, fullBleedMatte);
         if (!box) return null;
         return (
@@ -243,7 +276,13 @@ export function SelectionOverlay({
             key={layer.id}
             data-ui="canvas.selection-box"
             data-layer-id={layer.id}
-            style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
+            style={{
+              left: box.left,
+              top: box.top,
+              width: box.width,
+              height: box.height,
+              display: evaluated.visible ? undefined : 'none',
+            }}
             className="pointer-events-none absolute border border-primary shadow-[0_0_0_1px_rgba(0,0,0,0.35)]"
           >
             {/* Dimension readout pill */}

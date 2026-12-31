@@ -41,6 +41,7 @@ import { Input } from '@/components/ui/Input';
 import { ScrollArea } from '@/components/ui/ScrollArea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/Tooltip';
 import { WebGLCanvas } from '@/engine/webgl/WebGLCanvas';
+import { dawAudioEngine } from '@/engine/audio/DawAudioEngine';
 import { disposeMediaTexturePool } from '@/engine/media/VideoTexturePool';
 import { resolveTargetShot as resolveCompTargetShot } from '@/engine/webgl/SceneGraphBuilder';
 import { useEditorCommands } from '@/hooks/useEditorCommands';
@@ -54,7 +55,12 @@ import type { CompNode, LayerType, ShotNode } from '@/model/project-document';
 import { useTheme } from '@/providers/ThemeProvider';
 import { useRouter, type WorkspaceId } from '@/router';
 import { startAutosaveService } from '@/services/autosave';
-import { loadProjectFromIDB, loadSnapshotsFromIDB, saveProjectToIDB } from '@/services/storage-idb';
+import {
+  loadProjectFromIDB,
+  loadSnapshotsFromIDB,
+  revokeHydratedAssetUrls,
+  saveProjectToIDB,
+} from '@/services/storage-idb';
 import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
 import { useEyedropperStore } from '@/stores/eyedropper-store';
@@ -229,6 +235,8 @@ export function EditorRoute({
   useEffect(() => {
     return () => {
       disposeMediaTexturePool();
+      revokeHydratedAssetUrls();
+      dawAudioEngine.clearBuffers();
     };
   }, [projectId]);
 

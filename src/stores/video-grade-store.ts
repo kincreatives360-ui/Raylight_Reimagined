@@ -74,30 +74,6 @@ export const LOOK_PRESETS: Partial<Record<GradeLookId, Partial<ColorGradeState>>
   'Bleach Bypass': { saturation: 55, contrast: 138 },
 };
 
-export const CAMERA_COLOR_SPACES = [
-  'Standard (sRGB / Rec.709)',
-  'Rec.709 (Gamma 2.4)',
-  'DaVinci Wide Gamut / Intermediate',
-  'Blackmagic Film Gen 5',
-  'ACEScct',
-  'S-Log3 / S-Gamut3.Cine',
-  'S-Log3 / S-Gamut3',
-  'LogC3 / ARRI Wide Gamut 3',
-  'LogC4 / ARRI Wide Gamut 4',
-  'V-Log / V-Gamut',
-  'Canon Log 2 / Cinema Gamut',
-  'Canon Log 3 / Cinema Gamut',
-  'Log3G10 / REDWideGamutRGB',
-  'Apple Log',
-  'F-Log / F-Gamut',
-  'F-Log2 / F-Gamut',
-  'N-Log',
-  'D-Log / D-Gamut',
-  'Protune Flat',
-  'HLG (Rec.2100)',
-  'PQ (Rec.2100)',
-] as const;
-
 export type ToneMappingId =
   | 'Auto'
   | 'Soft highlights (DRT)'
@@ -116,22 +92,6 @@ export type HueCurveMode =
   | 'Saturation by brightness'
   | 'Saturation by saturation';
 
-export interface MaskShapeNode {
-  id: string;
-  type: 'Circle' | 'Rectangle' | 'Gradient' | 'Polygon';
-  name: string;
-  enabled: boolean;
-  invert: boolean;
-  feather: number;
-}
-
-export interface GradeAdjustmentLayer {
-  id: string;
-  name: string;
-  enabled: boolean;
-  amount: number;
-}
-
 export interface FilmFinishConfig {
   stock: 'Daylight 250' | 'Tungsten 500' | 'Fine 50' | 'Muted';
   print: 'Standard print' | 'Premier print' | 'Soft print' | 'Negative scan';
@@ -143,7 +103,6 @@ export interface FilmFinishConfig {
   density: number;
   exposure: number;
   bleach: number;
-  halationSize: number;
 }
 
 export interface ColorWheelValue {
@@ -159,16 +118,11 @@ export interface CurveChannelPoints {
 }
 
 export interface ColorGradeState {
-  cameraColorSpace: string;
-  dataLevels: 'Auto' | 'Video' | 'Full';
   look: GradeLookId;
   denoise: number; // 0..100 (legacy alias for denoiseLuma)
   denoiseLuma: number;
   denoiseColor: number;
   denoiseKeepDetail: number;
-  denoiseAcrossFrames: boolean;
-  adjustments: GradeAdjustmentLayer[];
-  activeAdjustmentId: string | null;
   contrastMidpoint: number; // 0..100 (default 50)
   exposure: number; // -5..5 (default 0)
   contrast: number; // 0..200 (default 100)
@@ -191,25 +145,15 @@ export interface ColorGradeState {
   hueCurveMode: HueCurveMode;
   hueCurvePoints: number[]; // 6 points 0..1 (0.5 = neutral)
   maskEnabled: boolean;
-  maskInvert: boolean;
-  maskClipFrom: number;
-  maskClipTo: number;
-  maskDenoise: number;
-  maskBlur: number;
-  maskSpecks: number;
-  maskHoles: number;
-  maskShrinkGrow: number;
   maskColorEnabled: boolean;
   maskHue: number;
   maskHueWidth: number;
-  maskHueEnabled: boolean;
   maskSatFrom: number;
   maskSatTo: number;
   maskSatEnabled: boolean;
   maskLumaFrom: number;
   maskLumaTo: number;
   maskLumaEnabled: boolean;
-  maskShapes: MaskShapeNode[];
   lutEnabled: boolean;
   lutName: string | null;
   lutIntensity: number; // 0..100
@@ -222,16 +166,11 @@ export interface ColorGradeState {
 
 export function createDefaultGrade(): ColorGradeState {
   return {
-    cameraColorSpace: 'Standard (sRGB / Rec.709)',
-    dataLevels: 'Auto',
     look: 'None',
     denoise: 0,
     denoiseLuma: 0,
     denoiseColor: 0,
     denoiseKeepDetail: 50,
-    denoiseAcrossFrames: false,
-    adjustments: [],
-    activeAdjustmentId: null,
     contrastMidpoint: 50,
     exposure: 0,
     contrast: 100,
@@ -254,25 +193,15 @@ export function createDefaultGrade(): ColorGradeState {
     hueCurveMode: 'Shift one color',
     hueCurvePoints: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
     maskEnabled: false,
-    maskInvert: false,
-    maskClipFrom: 0,
-    maskClipTo: 100,
-    maskDenoise: 0,
-    maskBlur: 0,
-    maskSpecks: 0,
-    maskHoles: 0,
-    maskShrinkGrow: 0,
     maskColorEnabled: false,
     maskHue: 40,
     maskHueWidth: 22,
-    maskHueEnabled: true,
     maskSatFrom: 8,
     maskSatTo: 100,
     maskSatEnabled: true,
     maskLumaFrom: 0,
     maskLumaTo: 100,
     maskLumaEnabled: false,
-    maskShapes: [],
     lutEnabled: false,
     lutName: null,
     lutIntensity: 100,
@@ -290,7 +219,6 @@ export function createDefaultGrade(): ColorGradeState {
       density: 0,
       exposure: 0,
       bleach: 0,
-      halationSize: 1.2,
     },
     finishEffects: [],
   };
@@ -313,7 +241,6 @@ export function isGradeModified(g: ColorGradeState): boolean {
     g.maskEnabled ||
     g.lutEnabled ||
     g.filmEnabled ||
-    g.adjustments.length > 0 ||
     g.finishEffects.length > 0
   );
 }

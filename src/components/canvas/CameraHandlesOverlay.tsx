@@ -41,7 +41,7 @@ export function CameraHandlesOverlay({ comp }: CameraHandlesOverlayProps) {
   const cameraFrameScope = useEditorUIStore((s) => s.cameraFrameScope);
   const setCameraFrameScope = useEditorUIStore((s) => s.setCameraFrameScope);
   const activeTool = useEditorUIStore((s) => s.activeTool);
-  const currentTime = usePlaybackStore((s) => s.currentTime);
+  const shot = usePlaybackStore((s) => resolveTargetShot(comp, activeShotId, selectedShotId, s.currentTime));
   const seek = usePlaybackStore((s) => s.seek);
 
   const dragRef = useRef<{
@@ -54,7 +54,6 @@ export function CameraHandlesOverlay({ comp }: CameraHandlesOverlayProps) {
 
   if (!selectedCameraMoveId) return null;
 
-  const shot = resolveTargetShot(comp, activeShotId, selectedShotId, currentTime);
   const move = shot?.camera.moves?.find((m) => m.id === selectedCameraMoveId);
   if (!shot || !move) return null;
 

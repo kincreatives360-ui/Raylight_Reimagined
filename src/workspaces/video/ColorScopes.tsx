@@ -18,12 +18,12 @@ const SAMPLE_H = 81;
 // BT.709 75% saturation target coordinates [label, u(Cb), v(Cr)]
 // Plotted with +Cr up, +Cb right (matching standard broadcast & Raylight vectorscope layout)
 const VECTORSCOPE_TARGETS: ReadonlyArray<[string, number, number, number, number]> = [
-  ['R', -0.115, 0.385, -10, -6],
-  ['Mg', 0.255, 0.325, 6, -6],
-  ['B', 0.385, -0.055, 8, 3],
-  ['Cy', 0.115, -0.385, -2, 12],
-  ['G', -0.255, -0.325, -14, 10],
-  ['Yl', -0.385, 0.055, -18, 3],
+  ['R', -0.08595, 0.375, -10, -6],
+  ['Mg', 0.28905, 0.34065, 6, -6],
+  ['B', 0.375, -0.03435, 8, 3],
+  ['Cy', 0.08595, -0.375, -2, 12],
+  ['G', -0.28905, -0.34065, -14, 10],
+  ['Yl', -0.375, 0.03435, -18, 3],
 ];
 
 /**
@@ -47,6 +47,28 @@ export function ColorScopes({ grade, bypass, visible = true, viewportHostRef }: 
 
   useEffect(() => {
     if (!visible) return;
+    const scopeCanvases = [paradeRef.current, vectorRef.current, histRef.current];
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const resizeScopes = () => {
+      for (const canvas of scopeCanvases) {
+        if (!canvas) continue;
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        const cssSize = canvas === vectorRef.current
+          ? Math.min(rect.width, rect.height)
+          : null;
+        const width = Math.max(1, Math.round((cssSize ?? rect.width) * dpr));
+        const height = Math.max(1, Math.round((cssSize ?? rect.height) * dpr));
+        if (canvas.width !== width) canvas.width = width;
+        if (canvas.height !== height) canvas.height = height;
+      }
+      scheduleRedrawRef.current?.();
+    };
+    const scopeResizeObserver = new ResizeObserver(resizeScopes);
+    for (const canvas of scopeCanvases) {
+      if (canvas?.parentElement) scopeResizeObserver.observe(canvas.parentElement);
+    }
+    resizeScopes();
     let rafId = 0;
     let lastTick = 0;
     let forceSample = true;
@@ -411,6 +433,7 @@ export function ColorScopes({ grade, bypass, visible = true, viewportHostRef }: 
       unsubPlayback();
       unsubDoc();
       unsubMedia();
+      scopeResizeObserver.disconnect();
       if (rafId !== 0) cancelAnimationFrame(rafId);
     };
   }, [viewportHostRef, visible]);
@@ -432,21 +455,21 @@ export function ColorScopes({ grade, bypass, visible = true, viewportHostRef }: 
       />
 
       <div className="relative flex min-w-0 flex-[1.35] flex-col overflow-hidden rounded-lg bg-[#141417]">
-        <canvas ref={paradeRef} width={340} height={180} className="h-full w-full" />
+        <canvas ref={paradeRef} className="h-full w-full" />
         <span className="pointer-events-none absolute bottom-2 right-2.5 text-[11px] font-medium text-muted-foreground/85">
           Parade
         </span>
       </div>
 
       <div className="relative flex min-w-0 flex-1 flex-col items-center justify-center overflow-hidden rounded-lg bg-[#141417]">
-        <canvas ref={vectorRef} width={220} height={180} className="h-full w-full" />
+        <canvas ref={vectorRef} className="h-full aspect-square max-w-full" />
         <span className="pointer-events-none absolute bottom-2 right-2.5 text-[11px] font-medium text-muted-foreground/85">
           Vectorscope
         </span>
       </div>
 
       <div className="relative flex min-w-0 flex-[0.85] flex-col overflow-hidden rounded-lg bg-[#141417]">
-        <canvas ref={histRef} width={220} height={180} className="h-full w-full" />
+        <canvas ref={histRef} className="h-full w-full" />
         <span className="pointer-events-none absolute bottom-2 right-2.5 text-[11px] font-medium text-muted-foreground/85">
           Histogram
         </span>

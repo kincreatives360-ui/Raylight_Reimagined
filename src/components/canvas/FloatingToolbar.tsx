@@ -109,7 +109,7 @@ export function FloatingToolbar({
             items={[
               { id: 'comp', label: 'Comp', shortcut: 'F', icon: 'shot', dataUi: 'toolbar.box.comp', onSelect: () => setActiveTool('comp') },
               { id: 'screen', label: 'Screen', shortcut: '⌥F', icon: 'frame', dataUi: 'toolbar.box.screen', onSelect: () => setActiveTool('screen') },
-              { id: 'frame', label: 'Frame', shortcut: '⇧F', icon: 'rectangle', dataUi: 'toolbar.box.frame', onSelect: () => setActiveTool('frame') },
+              { id: 'frame', label: 'Frame', shortcut: '⇧R', icon: 'rectangle', dataUi: 'toolbar.box.frame', onSelect: () => setActiveTool('frame') },
             ]}
           />
         ) : null}
@@ -149,7 +149,7 @@ export function FloatingToolbar({
             { id: 'rect', label: 'Rectangle', shortcut: 'R', icon: 'rectangle', dataUi: 'toolbar.shape.rectangle', active: activeTool === 'rectangle', onSelect: () => setActiveTool('rectangle') },
             { id: 'ellipse', label: 'Ellipse', shortcut: 'O', icon: 'ellipse', dataUi: 'toolbar.shape.ellipse', active: activeTool === 'ellipse', onSelect: () => setActiveTool('ellipse') },
             { id: 'polygon', label: 'Polygon', icon: 'polygon', dataUi: 'toolbar.shape.polygon', active: activeTool === 'polygon', onSelect: () => setActiveTool('polygon') },
-            { id: 'line', label: 'Line', shortcut: 'L', icon: 'line', dataUi: 'toolbar.shape.line', active: activeTool === 'line', onSelect: () => setActiveTool('line') },
+            { id: 'line', label: 'Line', shortcut: 'N', icon: 'line', dataUi: 'toolbar.shape.line', active: activeTool === 'line', onSelect: () => setActiveTool('line') },
             { id: 'arrow', label: 'Arrow', shortcut: '⇧L', icon: 'arrow', dataUi: 'toolbar.shape.arrow', active: activeTool === 'arrow', onSelect: () => setActiveTool('arrow') },
             { id: 'media', label: 'Image or video', icon: 'image', dataUi: 'toolbar.add.media', onSelect: () => setSidebarTab('assets') },
             { id: 'model', label: '3D model', icon: 'layers', dataUi: 'toolbar.add.model', onSelect: () => onAddLayer?.('model') },

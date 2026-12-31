@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/Button';
 import {
@@ -50,6 +50,46 @@ const SPRING_GRID: ReadonlyArray<{
   { label: 'Spring', kind: 'bezier', bezier: [0.34, 1.5, 0.64, 1] },
   { label: 'Bounce', kind: 'bezier', bezier: [0.34, 1.5, 0.74, 1] },
 ];
+
+const SAVED_EASINGS_STORAGE_KEY = 'raylight:saved-easings';
+type SavedCurve = { id: string; label: string; easing: EasingConfig };
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isEasingConfig(value: unknown): value is EasingConfig {
+  if (typeof value !== 'object' || value === null) return false;
+  const item = value as Record<string, unknown>;
+  if (item.kind === 'preset') return typeof item.name === 'string';
+  if (item.kind === 'bezier') {
+    return isFiniteNumber(item.x1) && isFiniteNumber(item.y1) && isFiniteNumber(item.x2) &&
+      isFiniteNumber(item.y2) && isFiniteNumber(item.cut);
+  }
+  if (item.kind === 'spring-simple') {
+    return isFiniteNumber(item.bounce) && isFiniteNumber(item.bounces) && isFiniteNumber(item.travel) &&
+      isFiniteNumber(item.takeoff) && (item.where === 'start' || item.where === 'end' || item.where === 'both');
+  }
+  return item.kind === 'spring-physics' && isFiniteNumber(item.stiffness) && isFiniteNumber(item.damping) &&
+    isFiniteNumber(item.mass) && isFiniteNumber(item.velocity);
+}
+
+function loadSavedCurves(): SavedCurve[] {
+  try {
+    if (typeof window === 'undefined') return [];
+    const raw = window.localStorage.getItem(SAVED_EASINGS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((value): value is SavedCurve => {
+      if (typeof value !== 'object' || value === null) return false;
+      const item = value as Record<string, unknown>;
+      return typeof item.id === 'string' && typeof item.label === 'string' && isEasingConfig(item.easing);
+    });
+  } catch {
+    return [];
+  }
+}
 
 function MiniCurvePreview({
   easing,
@@ -109,10 +149,18 @@ export function EasingValuesDialog({
 }: EasingValuesDialogProps) {
   const [tab, setTab] = useState<'easing' | 'values'>('easing');
   const [scope, setScope] = useState<'whole' | 'start' | 'end'>('whole');
-  const [savedCurves, setSavedCurves] = useState<Array<{ id: string; label: string; easing: EasingConfig }>>([]);
+  const [savedCurves, setSavedCurves] = useState<SavedCurve[]>(loadSavedCurves);
   const [savingName, setSavingName] = useState<string | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const draggingRef = useRef<'p1' | 'p2' | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SAVED_EASINGS_STORAGE_KEY, JSON.stringify(savedCurves));
+    } catch {
+      // Ignore unavailable storage and quota errors; saved easings remain available in this dialog session.
+    }
+  }, [savedCurves]);
 
   const isSpringMode =
     easing.kind === 'spring-simple' ||
@@ -171,10 +219,19 @@ export function EasingValuesDialog({
     const svg = svgRef.current;
     if (!which || !svg) return;
     const rect = svg.getBoundingClientRect();
-    const nx = Math.min(1, Math.max(0, (e.clientX - rect.left - 16) / Math.max(1, rect.width - 32)));
-    const ny = 1 - (e.clientY - rect.top - 24) / Math.max(1, rect.height - 48);
+    const svgX = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 200;
+    const svgY = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 200;
+    const nx = (svgX - 16) / 168;
+    const ny = (176 - svgY) / 120;
     if (which === 'p1') setBezier(nx, ny, curBezier[2], curBezier[3]);
     else setBezier(curBezier[0], curBezier[1], nx, ny);
+  };
+
+  const saveCurrentCurve = () => {
+    const label = savingName?.trim();
+    if (!label) return;
+    setSavedCurves((prev) => [...prev, { id: `saved_${Date.now()}`, label, easing: structuredClone(easing) }]);
+    setSavingName(null);
   };
 
   const graphPath = Array.from({ length: 33 }, (_, i) => {
@@ -355,11 +412,7 @@ export function EasingValuesDialog({
                       onChange={(e) => setSavingName(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && savingName.trim()) {
-                          setSavedCurves((prev) => [
-                            ...prev,
-                            { id: `saved_${Date.now()}`, label: savingName.trim(), easing: structuredClone(easing) },
-                          ]);
-                          setSavingName(null);
+                          saveCurrentCurve();
                         } else if (e.key === 'Escape') {
                           setSavingName(null);
                         }
@@ -369,14 +422,7 @@ export function EasingValuesDialog({
                     <Button
                       size="xs"
                       variant="primary"
-                      onClick={() => {
-                        if (!savingName.trim()) return;
-                        setSavedCurves((prev) => [
-                          ...prev,
-                          { id: `saved_${Date.now()}`, label: savingName.trim(), easing: structuredClone(easing) },
-                        ]);
-                        setSavingName(null);
-                      }}
+                      onClick={saveCurrentCurve}
                     >
                       Save
                     </Button>
@@ -534,19 +580,21 @@ export function EasingValuesDialog({
                     </div>
                   )}
 
-                  <div className="grid grid-cols-3 gap-1">
-                    {(['start', 'end', 'both'] as const).map((where) => (
-                      <Button
-                        key={where}
-                        size="xs"
-                        variant={simple.where === where ? 'primary' : 'secondary'}
-                        onClick={() => onChangeEasing({ ...simple, where })}
-                        className="capitalize"
-                      >
-                        {where}
-                      </Button>
-                    ))}
-                  </div>
+                  {easing.kind !== 'spring-physics' ? (
+                    <div className="grid grid-cols-3 gap-1">
+                      {(['start', 'end', 'both'] as const).map((where) => (
+                        <Button
+                          key={where}
+                          size="xs"
+                          variant={simple.where === where ? 'primary' : 'secondary'}
+                          onClick={() => onChangeEasing({ ...simple, where })}
+                          className="capitalize"
+                        >
+                          {where}
+                        </Button>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
               ) : (
                 <>

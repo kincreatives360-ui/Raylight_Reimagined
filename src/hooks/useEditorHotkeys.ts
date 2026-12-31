@@ -329,6 +329,7 @@ export function useEditorHotkeys(opts: UseEditorHotkeysOptions): void {
         if (e.shiftKey && lower === 'a') { uiStore.setActiveTool('animate'); return; }
         if (e.shiftKey && lower === 'c') { uiStore.setActiveTool('cut'); return; }
         if (e.shiftKey && lower === 'f') { uiStore.setActiveTool('orbit'); return; }
+        if (e.shiftKey && lower === 'r' && !inComp) { uiStore.setActiveTool('frame'); return; }
         if (e.shiftKey && lower === 'l') { uiStore.setActiveTool('arrow'); return; }
         if (e.shiftKey && lower === 'i') { uiStore.setSidebarTab('assets'); return; }
         if (!e.shiftKey) {
@@ -342,6 +343,7 @@ export function useEditorHotkeys(opts: UseEditorHotkeysOptions): void {
           if (lower === 'y') { uiStore.setActiveTool('tilt'); return; }
           if (lower === 'r') { uiStore.setActiveTool('rectangle'); return; }
           if (lower === 'o') { uiStore.setActiveTool('ellipse'); return; }
+          if (lower === 'n') { uiStore.setActiveTool('line'); return; }
           if (lower === 't') { uiStore.setActiveTool('text'); return; }
           if (lower === 'p') { uiStore.setActiveTool('pen'); return; }
           if (lower === 'c') { uiStore.setActiveTool('comment'); return; }

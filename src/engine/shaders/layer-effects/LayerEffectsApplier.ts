@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { normalizeBgHex } from '@/engine/shaders/backgrounds/types';
 import type { LayerNode } from '@/model/project-document';
 import { LOOK_PRESETS, useVideoGradeStore, type GradeLookId } from '@/stores/video-grade-store';
 
@@ -313,7 +314,7 @@ function createSoftFieldMesh(opts: {
       uBlur: { value: blur },
       uIsEllipse: { value: opts.isEllipse ? 1 : 0 },
       uIsRing: { value: opts.isRing ? 1 : 0 },
-      uColor: { value: new THREE.Color(`#${opts.colorHex.replace(/^#/, '')}`) },
+      uColor: { value: new THREE.Color(normalizeBgHex(opts.colorHex)) },
       uOpacity: { value: opts.opacity },
       uSweepAngle: { value: opts.sweepAngle ?? 0 },
       uSweepStrength: { value: opts.sweepStrength ?? 0 },
@@ -549,7 +550,7 @@ export function applyPerLayerEffects(
       uniforms: {
         tMap: { value: texture },
         uHasMap: { value: texture ? 1 : 0 },
-        uFillColor: { value: new THREE.Color(`#${fillHex.replace(/^#/, '')}`) },
+        uFillColor: { value: new THREE.Color(normalizeBgHex(fillHex)) },
         uOpacity: { value: layerOpacity * (layer.type === 'rectangle' || layer.type === 'ellipse' || layer.type === 'polygon' ? (layer.fill.enabled ? layer.fill.opacity / 100 : 0) : 1) },
         uQuadSize: { value: new THREE.Vector2(quadW, quadH) },
         uContentSize: { value: new THREE.Vector2(w, h) },
@@ -627,7 +628,7 @@ export function applyPerLayerEffects(
           ? new THREE.Color(splitColors[(i - 1) % 3])
           : texture
             ? new THREE.Color('#ffffff')
-            : new THREE.Color(`#${fillHex.replace(/^#/, '')}`),
+            : new THREE.Color(normalizeBgHex(fillHex)),
         transparent: true,
         opacity: alpha,
         depthWrite: false,

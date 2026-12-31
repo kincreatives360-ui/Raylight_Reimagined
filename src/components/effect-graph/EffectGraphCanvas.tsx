@@ -33,9 +33,8 @@ function EffectGraphInner({ comp }: { comp: CompNode }) {
   const activeShotId = useEditorUIStore((s) => s.activeShotId);
   const selectedShotId = useEditorUIStore((s) => s.selectedShotId);
   const selectLayer = useEditorUIStore((s) => s.selectLayer);
-  const currentTime = usePlaybackStore((s) => s.currentTime);
-
-  const shot = resolveTargetShot(comp, activeShotId, selectedShotId, currentTime);
+  const shotId = usePlaybackStore((s) => resolveTargetShot(comp, activeShotId, selectedShotId, s.currentTime)?.id ?? null);
+  const shot = comp.shots.find((item) => item.id === shotId) ?? null;
   const effectsLayer = shot?.layers.find((l) => l.type === 'effects');
   const layerNames = (shot?.layers ?? [])
     .filter((l) => l.type !== 'effects')

@@ -63,10 +63,18 @@ export function AudioWorkspace({
   const setShowMonitor = useDawStore((s) => s.setShowMonitor);
 
   const isPlaying = usePlaybackStore((s) => s.isPlaying);
-  const currentTime = usePlaybackStore((s) => s.currentTime);
   const loop = usePlaybackStore((s) => s.loop);
   const togglePlay = usePlaybackStore((s) => s.togglePlay);
   const setLoop = usePlaybackStore((s) => s.setLoop);
+  const clockRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    const updateClock = (timeSec: number) => {
+      if (clockRef.current) clockRef.current.textContent = secondsToBarBeatTick(timeSec, bpm);
+    };
+    updateClock(usePlaybackStore.getState().currentTime);
+    return usePlaybackStore.getState().subscribeTime(updateClock);
+  }, [bpm]);
 
   // Beat-synced metronome + multi-track clip trigger scheduler during DAW playback
   const lastBeatRef = useRef(-1);
@@ -216,10 +224,11 @@ export function AudioWorkspace({
             </Button>
 
             <span
+              ref={clockRef}
               data-ui="audio.transport.timecode"
               className="w-14 text-center font-mono text-xs font-semibold text-primary"
             >
-              {secondsToBarBeatTick(currentTime, bpm)}
+              {secondsToBarBeatTick(usePlaybackStore.getState().currentTime, bpm)}
             </span>
 
             <Button

@@ -1,24 +1,22 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { toast } from 'sonner';
 import { DashboardSidebar } from '@/components/dashboard/DashboardSidebar';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { SFX_SOUND_PACKS } from '@/data/sfx-packs';
-import { DawAudioEngine } from '@/engine/audio/DawAudioEngine';
+import { dawAudioEngine } from '@/engine/audio/DawAudioEngine';
 
 /**
  * `/sounds` Creator Sounds & SFX Library Route (Stage S14 F-102).
  */
 export function SoundsRoute() {
   const [query, setQuery] = useState('');
-  const engineRef = useRef<DawAudioEngine | null>(null);
   const q = query.trim().toLowerCase();
   const filtered = SFX_SOUND_PACKS.filter((p) => !q || p.name.toLowerCase().includes(q));
 
   const handlePreview = (packId: string, packName: string) => {
-    if (!engineRef.current) engineRef.current = new DawAudioEngine();
-    engineRef.current.auditionSfx(packId, 0.8);
+    dawAudioEngine.auditionSfx(packId, 0.8);
     toast.info(`Previewing ${packName}`);
   };
 

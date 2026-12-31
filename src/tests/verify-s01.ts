@@ -97,6 +97,13 @@ export function runStageS01Verification() {
   assert.equal(useEditorUIStore.getState().activeShotId, null);
   useEditorUIStore.getState().escapeSelection(); // comp -> null (Canvas overview)
   assert.equal(useEditorUIStore.getState().activeCompId, null);
+  ui.setVectorEditLayerId('vector-layer');
+  ui.setEditingDofEffectId('dof-effect');
+  useEditorUIStore.getState().escapeSelection();
+  assert.equal(useEditorUIStore.getState().vectorEditLayerId, null, 'Escape exits vector editing first');
+  assert.equal(useEditorUIStore.getState().editingDofEffectId, 'dof-effect', 'Escape unwinds one editor mode at a time');
+  useEditorUIStore.getState().escapeSelection();
+  assert.equal(useEditorUIStore.getState().editingDofEffectId, null, 'Escape exits the DoF reticle mode');
 
   // 4. Playback J/K/L Shuttle & Seconds/Frames Timecode (F-012)
   assert.equal(formatTimecode(1.734, 'seconds', 30), '1.73s');

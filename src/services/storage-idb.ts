@@ -2,7 +2,7 @@ import { migrateProjectDocument } from '@/model/migrations';
 import type { ProjectDocument, VersionSnapshot } from '@/model/project-document';
 
 const DB_NAME = 'raylight-studio-db';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const PROJECTS_STORE = 'projects';
 const SNAPSHOTS_STORE = 'snapshots';
 const ASSETS_STORE = 'assets';
@@ -27,6 +27,10 @@ function openDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(SNAPSHOTS_STORE)) {
         const store = db.createObjectStore(SNAPSHOTS_STORE, { keyPath: 'id' });
         store.createIndex('projectId', 'projectId', { unique: false });
+      }
+      const snapshotStore = req.transaction?.objectStore(SNAPSHOTS_STORE);
+      if (snapshotStore && !snapshotStore.indexNames.contains('projectCreatedAt')) {
+        snapshotStore.createIndex('projectCreatedAt', ['projectId', 'createdAt'], { unique: false });
       }
       if (!db.objectStoreNames.contains(ASSETS_STORE)) {
         db.createObjectStore(ASSETS_STORE, { keyPath: 'id' });
@@ -152,8 +156,25 @@ export async function listProjectsFromIDB(): Promise<ProjectDocument[]> {
 export async function deleteProjectFromIDB(projectId: string): Promise<void> {
   const db = await openDb();
   await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction([PROJECTS_STORE, SNAPSHOTS_STORE], 'readwrite');
-    tx.objectStore(PROJECTS_STORE).delete(projectId);
+    const tx = db.transaction([PROJECTS_STORE, SNAPSHOTS_STORE, ASSETS_STORE], 'readwrite');
+    const projects = tx.objectStore(PROJECTS_STORE);
+    const assets = tx.objectStore(ASSETS_STORE);
+    const projectsReq = projects.getAll();
+    projectsReq.onsuccess = () => {
+      const rows = projectsReq.result as ProjectDocument[];
+      const deleting = rows.find((doc) => doc.id === projectId);
+      if (deleting) {
+        const referencedByOtherProjects = new Set<string>();
+        for (const doc of rows) {
+          if (doc.id === projectId) continue;
+          for (const asset of Object.values(doc.assets ?? {})) referencedByOtherProjects.add(asset.id);
+        }
+        for (const asset of Object.values(deleting.assets ?? {})) {
+          if (!referencedByOtherProjects.has(asset.id)) assets.delete(asset.id);
+        }
+      }
+      projects.delete(projectId);
+    };
     const snapIdx = tx.objectStore(SNAPSHOTS_STORE).index('projectId');
     const cursorReq = snapIdx.openKeyCursor(IDBKeyRange.only(projectId));
     cursorReq.onsuccess = () => {
@@ -177,17 +198,19 @@ export async function saveSnapshotToIDB(projectId: string, snapshot: VersionSnap
     const store = tx.objectStore(SNAPSHOTS_STORE);
     store.put({ ...snapshot, projectId });
 
-    // Prune older snapshots beyond MAX_SNAPSHOTS_PER_PROJECT so IndexedDB stays bounded
-    const idx = store.index('projectId');
-    const req = idx.getAll(projectId);
+    // Read only compound index keys to prune old snapshots without cloning their documents.
+    const range = IDBKeyRange.bound([projectId, ''], [projectId, '\uffff']);
+    const req = store.index('projectCreatedAt').openKeyCursor(range, 'next');
+    const snapshotKeys: IDBValidKey[] = [];
     req.onsuccess = () => {
-      const all = (req.result ?? []) as Array<{ id: string; createdAt?: string }>;
-      if (all.length > MAX_SNAPSHOTS_PER_PROJECT) {
-        all.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
-        for (const stale of all.slice(MAX_SNAPSHOTS_PER_PROJECT)) {
-          store.delete(stale.id);
-        }
+      const cursor = req.result;
+      if (cursor) {
+        snapshotKeys.push(cursor.primaryKey);
+        cursor.continue();
+        return;
       }
+      const staleCount = Math.max(0, snapshotKeys.length - MAX_SNAPSHOTS_PER_PROJECT);
+      for (const key of snapshotKeys.slice(0, staleCount)) store.delete(key);
     };
 
     tx.oncomplete = () => resolve();

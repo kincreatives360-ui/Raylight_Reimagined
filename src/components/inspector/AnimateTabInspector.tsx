@@ -15,6 +15,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover
 import { ScrollArea } from '@/components/ui/ScrollArea';
 import { Select } from '@/components/ui/Select';
 import { cn } from '@/lib/cn';
+import { selectEasingByName } from '@/engine/animation/easing';
 import { createAnimationBlock } from '@/model/factories';
 import type {
   AnimatableProperty,
@@ -347,7 +348,7 @@ export function AnimateTabInspector({ layer, onUpdateLayer }: AnimateTabInspecto
                       options={ALL_17_EASINGS}
                       onValueChange={(ease) =>
                         onUpdateLayer(`${slot} easing`, (l) => {
-                          if (l[slot]) l[slot]!.easing = { kind: 'preset', name: ease as EasingPresetName };
+                          if (l[slot]) l[slot]!.easing = selectEasingByName(ease as EasingPresetName);
                         })
                       }
                       className="h-6 flex-1 text-[11px]"
@@ -746,7 +747,7 @@ export function AnimateTabInspector({ layer, onUpdateLayer }: AnimateTabInspecto
                       options={ALL_17_EASINGS}
                       onValueChange={(ease) =>
                         patchBlock(block.id, 'Easing', (b) => {
-                          b.easing = { kind: 'preset', name: ease as EasingPresetName };
+                          b.easing = selectEasingByName(ease as EasingPresetName);
                         })
                       }
                       className="h-6 flex-1 text-[11px]"

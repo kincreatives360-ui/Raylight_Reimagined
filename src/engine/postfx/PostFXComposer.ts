@@ -372,6 +372,16 @@ export class PostFXComposer {
         uHalation: { value: 0 },
         uGrain: { value: 0 },
         uTime: { value: 0 },
+        uTexelSize: { value: new THREE.Vector2(1, 1) },
+        uDenoise: { value: new THREE.Vector3(0, 0, 0.5) },
+        uMaskColorEnabled: { value: 0 },
+        uMaskHsl: { value: new THREE.Vector4(40 / 360, 22 / 360, 0.08, 1) },
+        uMaskLuma: { value: new THREE.Vector2(0, 1) },
+        uMaskLumaEnabled: { value: 0 },
+        uFilmTiming: { value: new THREE.Vector4(0, 0, 0, 0) },
+        uFilmFinish: { value: new THREE.Vector2(0, 0) },
+        uFilmStock: { value: new THREE.Vector2(0, 0) },
+        uFilmPrint: { value: 0 },
       },
     });
     return this.gradeMaterial;
@@ -568,6 +578,7 @@ export class PostFXComposer {
     if (hasGrade && grade) {
       const mat = this.getGradeMaterial();
       mat.uniforms.tDiffuse.value = readRt.texture;
+      mat.uniforms.uTexelSize.value.set(1 / bufW, 1 / bufH);
       mat.uniforms.uExposure.value = grade.exposure;
       mat.uniforms.uContrast.value = grade.contrast / 100;
       mat.uniforms.uMidpoint.value = grade.contrastMidpoint / 100;
@@ -633,11 +644,37 @@ export class PostFXComposer {
             : grade.toneMapping === 'AgX' || grade.toneMapping === 'Film'
               ? 3
               : 0;
+      mat.uniforms.uDenoise.value.set(
+        Math.max(grade.denoiseLuma, grade.denoise) / 100,
+        grade.denoiseColor / 100,
+        grade.denoiseKeepDetail / 100,
+      );
+      mat.uniforms.uMaskColorEnabled.value = grade.maskEnabled && grade.maskColorEnabled ? 1 : 0;
+      const satFrom = Math.min(grade.maskSatFrom, grade.maskSatTo) / 100;
+      const satTo = Math.max(grade.maskSatFrom, grade.maskSatTo) / 100;
+      mat.uniforms.uMaskHsl.value.set(
+        ((grade.maskHue % 360) + 360) % 360 / 360,
+        Math.max(1, grade.maskHueWidth) / 360,
+        grade.maskSatEnabled ? satFrom : 0,
+        grade.maskSatEnabled ? satTo : 1,
+      );
+      mat.uniforms.uMaskLuma.value.set(
+        Math.min(grade.maskLumaFrom, grade.maskLumaTo) / 100,
+        Math.max(grade.maskLumaFrom, grade.maskLumaTo) / 100,
+      );
+      mat.uniforms.uMaskLumaEnabled.value = grade.maskLumaEnabled ? 1 : 0;
+      const film = grade.filmConfig;
+      mat.uniforms.uFilmTiming.value.set(film.red, film.green, film.blue, film.density);
+      mat.uniforms.uFilmFinish.value.set(film.exposure, film.bleach / 100);
+      const stockWarmth = film.stock === 'Tungsten 500' ? -0.45 : film.stock === 'Daylight 250' ? 0.2 : film.stock === 'Muted' ? -0.08 : 0;
+      const printContrast = film.print === 'Premier print' ? 0.5 : film.print === 'Soft print' ? -0.45 : film.print === 'Negative scan' ? -0.2 : 0;
+      mat.uniforms.uFilmStock.value.set(stockWarmth, printContrast);
+      mat.uniforms.uFilmPrint.value = grade.filmEnabled ? film.amount / 100 : 0;
       mat.uniforms.uVignette.value = grade.finishEffects.includes('Vignette') ? 1 : 0;
       mat.uniforms.uHalation.value =
-        grade.finishEffects.includes('Halation') || (grade.filmEnabled && grade.filmConfig.halation > 0) ? 1 : 0;
+        Math.max(grade.finishEffects.includes('Halation') ? 1 : 0, grade.filmEnabled ? (film.halation / 100) * (film.amount / 100) : 0);
       mat.uniforms.uGrain.value =
-        grade.finishEffects.includes('Film Grain') || (grade.filmEnabled && grade.filmConfig.amount > 0) ? 1 : 0;
+        Math.max(grade.finishEffects.includes('Film Grain') ? 0.35 : 0, grade.filmEnabled ? (film.amount / 100) * 0.35 : 0);
       mat.uniforms.uTime.value = timeSec;
 
       this.quadMesh.material = mat;
