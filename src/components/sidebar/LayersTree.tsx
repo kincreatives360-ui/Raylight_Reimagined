@@ -222,10 +222,14 @@ export function LayersTree({ comp, showSearch }: LayersTreeProps) {
                 </ContextMenuItem>
                 <ContextMenuItem
                   onSelect={() => {
+                    let nextDuration: number | null = null;
                     mutate('Duplicate shot', (draft) => {
                       const targetComp = draft.canvas.comps.find((c) => c.id === comp.id);
-                      if (targetComp) duplicateShot(targetComp, shot.id);
+                      if (targetComp && duplicateShot(targetComp, shot.id)) {
+                        nextDuration = targetComp.shots.reduce((sum, item) => sum + item.duration, 0);
+                      }
                     });
+                    if (nextDuration !== null) usePlaybackStore.getState().setDuration(Math.max(1, nextDuration));
                   }}
                 >
                   Duplicate
@@ -253,12 +257,13 @@ export function LayersTree({ comp, showSearch }: LayersTreeProps) {
                   className="text-destructive"
                   onSelect={() => {
                     let clearedOnly = false;
+                    let nextDuration: number | null = null;
                     mutate('Delete shot', (draft) => {
                       const targetComp = draft.canvas.comps.find((c) => c.id === comp.id);
                       if (!targetComp) return;
                       if (targetComp.shots.length > 1) {
                         targetComp.shots = targetComp.shots.filter((s) => s.id !== shot.id);
-                        rippleShotStartTimes(targetComp);
+                        nextDuration = rippleShotStartTimes(targetComp);
                       } else {
                         const onlyShot = targetComp.shots.find((s) => s.id === shot.id);
                         if (onlyShot) {
@@ -270,6 +275,7 @@ export function LayersTree({ comp, showSearch }: LayersTreeProps) {
                         }
                       }
                     });
+                    if (nextDuration !== null) usePlaybackStore.getState().setDuration(Math.max(1, nextDuration));
                     if (clearedOnly) {
                       toast.success(`Cleared ${shot.name}`);
                     } else {

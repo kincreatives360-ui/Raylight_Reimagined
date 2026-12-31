@@ -211,12 +211,16 @@ export function ShotBlock({ compId, shot, pixelsPerSecond }: ShotBlockProps) {
         </ContextMenuItem>
         <ContextMenuItem
           data-ui="timeline.shot.menu.duplicate"
-          onSelect={() =>
+          onSelect={() => {
+            let nextDuration: number | null = null;
             mutate('Duplicate shot', (draft) => {
               const comp = draft.canvas.comps.find((c) => c.id === compId);
-              if (comp) duplicateShot(comp, shot.id);
-            })
-          }
+              if (comp && duplicateShot(comp, shot.id)) {
+                nextDuration = comp.shots.reduce((sum, item) => sum + item.duration, 0);
+              }
+            });
+            if (nextDuration !== null) usePlaybackStore.getState().setDuration(Math.max(1, nextDuration));
+          }}
         >
           <span>Duplicate</span>
           <span className="font-mono text-[10px] text-muted-foreground">⌘D</span>
@@ -252,12 +256,13 @@ export function ShotBlock({ compId, shot, pixelsPerSecond }: ShotBlockProps) {
           className="text-destructive"
           onSelect={() => {
             let clearedOnly = false;
+            let nextDuration: number | null = null;
             mutate('Delete shot', (draft) => {
               const comp = draft.canvas.comps.find((c) => c.id === compId);
               if (!comp) return;
               if (comp.shots.length > 1) {
                 comp.shots = comp.shots.filter((s) => s.id !== shot.id);
-                rippleShotStartTimes(comp);
+                nextDuration = rippleShotStartTimes(comp);
               } else {
                 const onlyShot = comp.shots.find((s) => s.id === shot.id);
                 if (onlyShot) {
@@ -269,6 +274,7 @@ export function ShotBlock({ compId, shot, pixelsPerSecond }: ShotBlockProps) {
                 }
               }
             });
+            if (nextDuration !== null) usePlaybackStore.getState().setDuration(Math.max(1, nextDuration));
             if (clearedOnly) {
               toast.success(`Cleared ${shot.name}`);
             } else {

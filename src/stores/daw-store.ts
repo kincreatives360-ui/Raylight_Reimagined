@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { dawAudioEngine, snapTimeToGrid, type SnapDivision } from '@/engine/audio/DawAudioEngine';
 import { createId } from '@/model/factories';
+import { loadAssetBlobFromIDB, registerHydratedAssetUrl } from '@/services/storage-idb';
 
 export type DawTool = 'select' | 'draw' | 'slice' | 'delete' | 'mute';
 export type DawEffectType = 'EQ' | 'Compressor' | 'Reverb' | 'Gain';
@@ -13,6 +14,8 @@ export interface DawAudioClip {
   muted: boolean;
   color: string;
   url?: string;
+  offsetSec?: number;
+  assetId?: string;
 }
 
 export interface DawTrack {
@@ -45,6 +48,7 @@ export interface DawState {
   selectedTrackId: string;
   tracks: DawTrack[];
   effects: DawEffectNode[];
+  persistForProject: (projectId: string) => void;
 
   setTool: (tool: DawTool) => void;
   setBpm: (bpm: number) => void;
@@ -119,6 +123,45 @@ export const useDawStore = create<DawState>((set, get) => ({
   selectedTrackId: 'trk_sfx',
   tracks: INITIAL_TRACKS,
   effects: INITIAL_EFFECTS,
+  persistForProject: (projectId) => {
+    activeProjectId = projectId;
+    try {
+      const raw = localStorage.getItem(`${DAW_STORAGE_PREFIX}${projectId}`);
+      if (raw) {
+        const saved = JSON.parse(raw) as Partial<Pick<DawState, 'bpm' | 'tracks' | 'effects' | 'masterVolumeDb'>>;
+        const tracks = Array.isArray(saved.tracks) ? saved.tracks : INITIAL_TRACKS;
+        const effects = Array.isArray(saved.effects) ? saved.effects : INITIAL_EFFECTS;
+        const masterVolumeDb = typeof saved.masterVolumeDb === 'number' ? saved.masterVolumeDb : 0;
+        set({
+          bpm: typeof saved.bpm === 'number' ? saved.bpm : 128,
+          tracks,
+          effects,
+          masterVolumeDb,
+          selectedTrackId: tracks[0]?.id ?? 'trk_sfx',
+        });
+        dawAudioEngine.setMasterVolumeDb(masterVolumeDb);
+        for (const type of ['EQ', 'Compressor', 'Reverb', 'Gain'] as const) syncEffectTypeToEngine(effects, type);
+        void Promise.all(tracks.flatMap((track) => track.clips.map(async (clip) => {
+          if (!clip.assetId) return;
+          const blob = await loadAssetBlobFromIDB(clip.assetId).catch(() => null);
+          if (!blob) return;
+          const url = URL.createObjectURL(blob);
+          registerHydratedAssetUrl(clip.assetId, url);
+          if (activeProjectId !== projectId) return;
+          set((state) => ({
+            tracks: state.tracks.map((currentTrack) => currentTrack.id !== track.id ? currentTrack : {
+              ...currentTrack,
+              clips: currentTrack.clips.map((currentClip) => currentClip.id === clip.id ? { ...currentClip, url } : currentClip),
+            }),
+          }));
+        })));
+      } else {
+        set({ tracks: INITIAL_TRACKS, effects: INITIAL_EFFECTS, bpm: 128, masterVolumeDb: 0, selectedTrackId: 'trk_sfx' });
+      }
+    } catch {
+      set({ tracks: INITIAL_TRACKS, effects: INITIAL_EFFECTS, bpm: 128, masterVolumeDb: 0, selectedTrackId: 'trk_sfx' });
+    }
+  },
 
   setTool: (tool) => set({ tool }),
   setBpm: (bpm) => set({ bpm: Math.max(40, Math.min(240, Math.round(bpm))) }),
@@ -207,6 +250,7 @@ export const useDawStore = create<DawState>((set, get) => ({
       id: createId('clip'),
       startSec: splitT,
       durationSec: rightDur,
+      offsetSec: (clip.offsetSec ?? 0) + leftDur,
     };
     set((s) => ({
       tracks: s.tracks.map((t) =>
@@ -257,10 +301,7 @@ export const useDawStore = create<DawState>((set, get) => ({
     set((s) => {
       const effects = s.effects.map((e) => (e.id === effectId ? { ...e, enabled: !e.enabled } : e));
       const target = effects.find((e) => e.id === effectId);
-      if (target?.type === 'EQ') dawAudioEngine.setEqParams(target.param1, target.param2, target.enabled);
-      if (target?.type === 'Compressor') dawAudioEngine.setCompressorParams(target.param1, target.param2, target.enabled);
-      if (target?.type === 'Reverb') dawAudioEngine.setReverbMix(target.param1, target.enabled);
-      if (target?.type === 'Gain') dawAudioEngine.setInsertGainDb(target.param1, target.enabled);
+      if (target) syncEffectTypeToEngine(effects, target.type);
       return { effects };
     }),
 
@@ -268,13 +309,40 @@ export const useDawStore = create<DawState>((set, get) => ({
     set((s) => {
       const effects = s.effects.map((e) => (e.id === effectId ? { ...e, param1, param2 } : e));
       const target = effects.find((e) => e.id === effectId);
-      if (target?.type === 'EQ') dawAudioEngine.setEqParams(param1, param2, target.enabled);
-      if (target?.type === 'Compressor') dawAudioEngine.setCompressorParams(param1, param2, target.enabled);
-      if (target?.type === 'Reverb') dawAudioEngine.setReverbMix(param1, target.enabled);
-      if (target?.type === 'Gain') dawAudioEngine.setInsertGainDb(param1, target.enabled);
+      if (target) syncEffectTypeToEngine(effects, target.type);
       return { effects };
     }),
 
   removeEffect: (effectId) =>
-    set((s) => ({ effects: s.effects.filter((e) => e.id !== effectId) })),
+    set((s) => {
+      const removed = s.effects.find((e) => e.id === effectId);
+      const effects = s.effects.filter((e) => e.id !== effectId);
+      if (removed) syncEffectTypeToEngine(effects, removed.type);
+      return { effects };
+    }),
 }));
+
+const DAW_STORAGE_PREFIX = 'raylight.daw.';
+let activeProjectId: string | null = null;
+
+function syncEffectTypeToEngine(effects: DawEffectNode[], type: DawEffectType): void {
+  const active = effects.find((effect) => effect.type === type && effect.enabled);
+  if (type === 'EQ') dawAudioEngine.setEqParams(active?.param1 ?? 1200, active?.param2 ?? 0, Boolean(active));
+  if (type === 'Compressor') dawAudioEngine.setCompressorParams(active?.param1 ?? -18, active?.param2 ?? 4, Boolean(active));
+  if (type === 'Reverb') dawAudioEngine.setReverbMix(active?.param1 ?? 0, Boolean(active));
+  if (type === 'Gain') dawAudioEngine.setInsertGainDb(active?.param1 ?? 0, Boolean(active));
+}
+
+useDawStore.subscribe((state, previous) => {
+  if (!activeProjectId || (state.tracks === previous.tracks && state.effects === previous.effects && state.bpm === previous.bpm && state.masterVolumeDb === previous.masterVolumeDb)) return;
+  try {
+    localStorage.setItem(`${DAW_STORAGE_PREFIX}${activeProjectId}`, JSON.stringify({
+      bpm: state.bpm,
+      tracks: state.tracks,
+      effects: state.effects,
+      masterVolumeDb: state.masterVolumeDb,
+    }));
+  } catch {
+    // Keep DAW editing available when local storage is unavailable or full.
+  }
+});

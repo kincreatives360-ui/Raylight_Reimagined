@@ -76,13 +76,14 @@ export function VideoWorkspace({
   // Momentary hold `\` to bypass color grade instantaneously (restoring prior state on keyup) + Spacebar playback
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (e.key === '\\' && !e.repeat) {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (e.repeat || target?.isContentEditable || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === '\\') {
         e.preventDefault();
         preHoldBypassRef.current = useVideoGradeStore.getState().bypassGrade;
         setBypassGrade(true);
-      } else if (e.code === 'Space' && !e.repeat) {
+      } else if (e.code === 'Space') {
         e.preventDefault();
         togglePlay();
       }

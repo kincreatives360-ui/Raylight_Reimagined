@@ -39,6 +39,7 @@ export function TransportBar({ comp, onAddShot, onAddMarker }: TransportBarProps
   const shuttleStop = usePlaybackStore((s) => s.shuttleStop);
   const stepFrames = usePlaybackStore((s) => s.stepFrames);
   const setTimelineZoom = usePlaybackStore((s) => s.setTimelineZoom);
+  const activeWorkspace = useEditorUIStore((s) => s.activeWorkspace);
 
   const bottomPanel = useEditorUIStore((s) => s.bottomPanel);
   const setBottomPanel = useEditorUIStore((s) => s.setBottomPanel);
@@ -52,8 +53,9 @@ export function TransportBar({ comp, onAddShot, onAddMarker }: TransportBarProps
     let kHeld = false;
 
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (activeWorkspace !== 'canvas' || e.repeat || target?.isContentEditable || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
       const key = e.key.toLowerCase();
       if (e.code === 'Space' && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -116,7 +118,7 @@ export function TransportBar({ comp, onAddShot, onAddMarker }: TransportBarProps
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [comp.shots, comp.markers, togglePlay, shuttleForward, shuttleBackward, shuttleStop, stepFrames, seek, onAddMarker]);
+  }, [activeWorkspace, comp.shots, comp.markers, togglePlay, shuttleForward, shuttleBackward, shuttleStop, stepFrames, seek, onAddMarker]);
 
   const activeShot = activeShotId ? comp.shots.find((s) => s.id === activeShotId) : null;
   const focusedGroup =

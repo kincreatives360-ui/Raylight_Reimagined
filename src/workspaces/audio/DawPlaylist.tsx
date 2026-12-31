@@ -55,7 +55,7 @@ export function DawPlaylist({ comp }: DawPlaylistProps) {
     const raw = e.dataTransfer.getData('application/x-raylight-sfx');
     if (!raw) return;
     try {
-      const sample = JSON.parse(raw) as { name: string; durationSec?: number; url?: string };
+      const sample = JSON.parse(raw) as { name: string; durationSec?: number; url?: string; assetId?: string };
       const rect = e.currentTarget.getBoundingClientRect();
       const startSec = Math.max(0, (e.clientX - rect.left) / pxPerSec);
       addClip(trackId, {
@@ -65,6 +65,7 @@ export function DawPlaylist({ comp }: DawPlaylistProps) {
         muted: false,
         color: '#3b82f6',
         url: sample.url,
+        assetId: sample.assetId,
       });
       dawAudioEngine.auditionSfx(sample.name);
     } catch {

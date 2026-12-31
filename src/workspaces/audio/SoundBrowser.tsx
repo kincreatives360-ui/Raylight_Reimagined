@@ -157,7 +157,7 @@ export function SoundBrowser() {
                       onDragStart={(e) => {
                         e.dataTransfer.setData(
                           'application/x-raylight-sfx',
-                          JSON.stringify({ name: a.name, durationSec: a.duration ?? 3, url: a.url }),
+                          JSON.stringify({ name: a.name, durationSec: a.duration ?? 3, url: a.url, assetId: a.id }),
                         );
                       }}
                       className="flex h-7 cursor-grab items-center justify-between rounded-sm bg-secondary/40 px-2 hover:bg-sidebar-accent"
@@ -174,6 +174,7 @@ export function SoundBrowser() {
                             muted: false,
                             color: '#10b981',
                             url: a.url,
+                            assetId: a.id,
                           })
                         }
                       >

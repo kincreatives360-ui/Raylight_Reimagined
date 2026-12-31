@@ -153,16 +153,24 @@ export function reparentLayerInShot(
   return true;
 }
 
-function cloneWithFreshIds(layer: LayerNode): LayerNode {
+export function cloneLayerWithFreshIds(
+  layer: LayerNode,
+  layerIds?: Map<string, string>,
+  offset = 24,
+  rename = true,
+): LayerNode {
   const copy = structuredClone(layer);
+  const oldId = copy.id;
   copy.id = createId('layer');
-  copy.name = `${layer.name} copy`;
-  copy.transform.x += 24;
-  copy.transform.y += 24;
+  layerIds?.set(oldId, copy.id);
+  if (rename) copy.name = `${layer.name} copy`;
+  copy.transform.x += offset;
+  copy.transform.y += offset;
   copy.layerEffects = copy.layerEffects.map((fx) => ({ ...fx, id: createId('lfx') }));
+  copy.adjustmentEffects = copy.adjustmentEffects?.map((fx) => ({ ...fx, id: createId('afx') }));
   copy.animations = copy.animations.map((a) => ({ ...a, id: createId('anim') }));
   if (copy.children) {
-    copy.children = copy.children.map(cloneWithFreshIds);
+    copy.children = copy.children.map((child) => cloneLayerWithFreshIds(child, layerIds, offset, rename));
   }
   return copy;
 }
@@ -171,7 +179,7 @@ export function duplicateLayerInShot(shot: ShotNode, layerId: string): LayerNode
   const insertClone = (list: LayerNode[]): LayerNode | null => {
     const idx = list.findIndex((l) => l.id === layerId);
     if (idx !== -1) {
-      const cloned = cloneWithFreshIds(list[idx]);
+      const cloned = cloneLayerWithFreshIds(list[idx]);
       list.splice(idx, 0, cloned);
       return cloned;
     }

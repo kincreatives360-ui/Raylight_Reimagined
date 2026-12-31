@@ -53,7 +53,7 @@ async function renderOfflineAudioMix(durationSec: number): Promise<AudioBuffer |
   if (typeof OfflineAudioContext === 'undefined') return null;
   const daw = useDawStore.getState();
   const hasSolo = daw.tracks.some((t) => t.solo);
-  const playableClips: Array<{ url: string; startSec: number; durationSec: number; gain: number }> = [];
+  const playableClips: Array<{ url: string; startSec: number; offsetSec: number; durationSec: number; gain: number }> = [];
 
   for (const track of daw.tracks) {
     if (track.muted || (hasSolo && !track.solo)) continue;
@@ -64,6 +64,7 @@ async function renderOfflineAudioMix(durationSec: number): Promise<AudioBuffer |
         playableClips.push({
           url: clip.url,
           startSec: Math.max(0, clip.startSec),
+          offsetSec: Math.max(0, clip.offsetSec ?? 0),
           durationSec: Math.max(0.05, clip.durationSec),
           gain: trackGain,
         });
@@ -90,7 +91,7 @@ async function renderOfflineAudioMix(durationSec: number): Promise<AudioBuffer |
           gainNode.gain.value = clip.gain;
           src.connect(gainNode);
           gainNode.connect(offlineCtx.destination);
-          src.start(clip.startSec, 0, clip.durationSec);
+          src.start(clip.startSec, clip.offsetSec, clip.durationSec);
         } catch {
           // Skip unreadable clips cleanly
         }

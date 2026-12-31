@@ -1,5 +1,33 @@
 import { createId } from '@/model/factories';
+import { cloneLayerWithFreshIds } from '@/lib/layer-tree-ops';
 import type { CompNode, LayerNode, ShotNode } from '@/model/project-document';
+
+function cloneShotWithFreshIds(source: ShotNode): ShotNode {
+  const clone = structuredClone(source);
+  const layerIds = new Map<string, string>();
+  clone.id = createId('shot');
+  clone.layers = clone.layers.map((layer) => cloneLayerWithFreshIds(layer, layerIds, 0, false));
+  clone.lights = clone.lights.map((light) => ({
+    ...light,
+    id: createId('light'),
+    animations: light.animations?.map((animation) => ({ ...animation, id: createId('anim') })),
+  }));
+  clone.camera.animations = clone.camera.animations.map((animation) => ({ ...animation, id: createId('anim') }));
+  clone.camera.moves = clone.camera.moves?.map((move) => ({ ...move, id: createId('cam') }));
+  if (clone.room.animations) {
+    clone.room.animations = clone.room.animations.map((animation) => ({ ...animation, id: createId('anim') }));
+  }
+  const remapEffects = (layers: LayerNode[]) => {
+    for (const layer of layers) {
+      layer.adjustmentEffects?.forEach((effect) => {
+        effect.maskSource = layerIds.get(effect.maskSource) ?? effect.maskSource;
+      });
+      if (layer.children) remapEffects(layer.children);
+    }
+  };
+  remapEffects(clone.layers);
+  return clone;
+}
 
 /**
  * Recomputes sequential startTime values across all shots in a Comp (ripple edit).
@@ -26,8 +54,7 @@ export function splitShotAtTime(comp: CompNode, shotId: string, timeSec: number)
   const rightDuration = Math.round((target.duration - localT) * 1000) / 1000;
   target.duration = Math.round(localT * 1000) / 1000;
 
-  const clone: ShotNode = structuredClone(target);
-  clone.id = createId('shot');
+  const clone = cloneShotWithFreshIds(target);
   clone.name = `${target.name} (2)`;
   clone.duration = rightDuration;
 
@@ -42,8 +69,7 @@ export function splitShotAtTime(comp: CompNode, shotId: string, timeSec: number)
 export function duplicateShot(comp: CompNode, shotId: string): ShotNode | null {
   const idx = comp.shots.findIndex((s) => s.id === shotId);
   if (idx === -1) return null;
-  const clone: ShotNode = structuredClone(comp.shots[idx]);
-  clone.id = createId('shot');
+  const clone = cloneShotWithFreshIds(comp.shots[idx]);
   clone.name = `${comp.shots[idx].name} copy`;
   comp.shots.splice(idx + 1, 0, clone);
   rippleShotStartTimes(comp);

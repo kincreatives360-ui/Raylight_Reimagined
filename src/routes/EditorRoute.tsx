@@ -59,6 +59,7 @@ import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
 import { useEyedropperStore } from '@/stores/eyedropper-store';
 import { usePlaybackStore } from '@/stores/playback-store';
+import { useDawStore } from '@/stores/daw-store';
 import { useWebGLStore } from '@/stores/webgl-store';
 
 const CreateWorkspace = lazy(() =>
@@ -93,6 +94,7 @@ export function EditorRoute({
   const mutate = useDocumentStore((s) => s.mutate);
   const loadDocument = useDocumentStore((s) => s.loadDocument);
   const loadVersions = useDocumentStore((s) => s.loadVersions);
+  const persistDawForProject = useDawStore((s) => s.persistForProject);
 
   const workspace = useEditorUIStore((s) => s.activeWorkspace);
   const setActiveWorkspace = useEditorUIStore((s) => s.setActiveWorkspace);
@@ -190,6 +192,7 @@ export function EditorRoute({
 
   // Open first comp by default on initial boot (matches Raylight /editor/:id)
   useEffect(() => {
+    persistDawForProject(projectId);
     setActiveWorkspace(initialView);
     if (!useEditorUIStore.getState().activeCompId && document.canvas.comps[0]) {
       setActiveComp(document.canvas.comps[0].id);
@@ -220,7 +223,7 @@ export function EditorRoute({
       active = false;
       stopAutosave();
     };
-  }, [projectId, initialView, loadDocument, loadVersions, setActiveWorkspace]);
+  }, [projectId, initialView, loadDocument, loadVersions, persistDawForProject, setActiveWorkspace]);
 
   // Dispose cached GPU media textures & decode worker only when switching projects or leaving the editor
   useEffect(() => {
