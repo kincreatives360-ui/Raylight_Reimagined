@@ -19,7 +19,6 @@ export function CommentsPanel() {
   const selectedLayerIds = useEditorUIStore((s) => s.selectedLayerIds);
   const selectLayer = useEditorUIStore((s) => s.selectLayer);
   const setRightPanelMode = useEditorUIStore((s) => s.setRightPanelMode);
-  const currentTime = usePlaybackStore((s) => s.currentTime);
   const seek = usePlaybackStore((s) => s.seek);
 
   const [sortBy, setSortBy] = useState<CommentSort>('film-time');
@@ -35,7 +34,7 @@ export function CommentsPanel() {
         id: createId('cmt'),
         compId: activeCompId ?? d.canvas.comps[0]?.id ?? '',
         layerId: selectedLayerIds[0] ?? null,
-        filmTime: currentTime,
+        filmTime: usePlaybackStore.getState().currentTime,
         authorName: 'You',
         text,
         resolved: false,

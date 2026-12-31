@@ -114,9 +114,9 @@ void main() {
   float n = hash(vec2(band, floor(uTime * max(1.0, uP1) * 8.0)));
   float shift = (n - 0.5) * 0.04 * (uP0 / 100.0) * step(0.75, n);
   vec3 c = vec3(
-    texture2D(tDiffuse, vUv + vec2(shift, 0.0)).r,
+    sampleEdge(tDiffuse, vUv + vec2(shift, 0.0), 0.0).r,
     base.g,
-    texture2D(tDiffuse, vUv - vec2(shift, 0.0)).b
+    sampleEdge(tDiffuse, vUv - vec2(shift, 0.0), 0.0).b
   );
   gl_FragColor = vec4(mix(base.rgb, c, uMix), base.a);
 }`,
@@ -227,12 +227,15 @@ void main() {
 }`,
   Transform: `${HDR}
 void main() {
+  float aspect = uResolution.x / max(1.0, uResolution.y);
   vec2 p = vUv - 0.5;
+  p -= vec2(uP0, -uP1) / max(vec2(1.0), uResolution);
+  p.x *= aspect;
   float a = radians(-uP3);
   float c = cos(a), s = sin(a);
   p = mat2(c, -s, s, c) * p / max(0.05, uP2);
-  p -= vec2(uP0, -uP1) / max(vec2(1.0), uResolution);
-  gl_FragColor = mix(texture2D(tDiffuse, vUv), texture2D(tDiffuse, clamp(p + 0.5, 0.0, 1.0)), uMix);
+  p.x /= aspect;
+  gl_FragColor = mix(texture2D(tDiffuse, vUv), sampleEdge(tDiffuse, p + 0.5, 0.0), uMix);
 }`,
   /**
    * RGB split: Mode (0=Straight directional, 1=From center radial) + Edges (uMode1).

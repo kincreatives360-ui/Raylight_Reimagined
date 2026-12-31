@@ -166,6 +166,8 @@ export function disposeMediaTexturePool(): void {
   }
   imageTextures.clear();
   for (const { video, texture } of videoTextures.values()) {
+    video.removeEventListener('loadeddata', notifyMediaReady);
+    video.removeEventListener('seeked', notifyMediaReady);
     video.pause();
     video.removeAttribute('src');
     video.load();

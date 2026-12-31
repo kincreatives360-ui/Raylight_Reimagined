@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/Dialog';
 import { Select } from '@/components/ui/Select';
 import { Switch } from '@/components/ui/Switch';
+import { exportGifInBrowser } from '@/engine/export/gif-encoder';
 import { exportCompImage, type ImageExportDestination, type ImageExportFormat } from '@/engine/export/ImageExportCapture';
 import {
   exportVideoInBrowser,
@@ -13,7 +14,12 @@ import {
   type VideoExportOptions,
 } from '@/engine/export/video-exporter';
 import type { CompNode, FrameRate } from '@/model/project-document';
-import { isCloudProCodec, submitCloudRenderJob } from '@/services/cloud-render';
+import {
+  getCloudRenderEndpoint,
+  isBrowserSupportedCodec,
+  isCloudProCodec,
+  submitCloudRenderJob,
+} from '@/services/cloud-render';
 import { useDashboardStore } from '@/stores/dashboard-store';
 import { useDocumentStore } from '@/stores/document-store';
 
@@ -81,8 +87,25 @@ export function ExportModal({
         await exportCompImage({ comp, timeSec: currentTime, scale: imgScale, format: imgFormat, destination: imgDest });
         toast.success(imgDest === 'clipboard' ? 'Copied frame to clipboard' : `Exported ${imgFormat.toUpperCase()} (${dims.width}×${dims.height})`);
         onOpenChange(false);
-      } else if (format === 'mp4' && isCloudProCodec(codec, resolution)) {
-        const job = await submitCloudRenderJob({ projectId: useDocumentStore.getState().document.id, compId: comp.id, codec, fps, resolution });
+      } else if (
+        format === 'mp4' &&
+        isCloudProCodec(codec, resolution) &&
+        (Boolean(getCloudRenderEndpoint()) || !isBrowserSupportedCodec(codec))
+      ) {
+        const job = await submitCloudRenderJob({
+          projectId: useDocumentStore.getState().document.id,
+          compId: comp.id,
+          codec,
+          fps,
+          resolution,
+        });
+        if (job.status === 'failed' || !job.jobId) {
+          toast.error(
+            job.error ??
+              'This Pro codec requires a configured cloud render server. Switch to Standard MP4 or VP9 to render locally.',
+          );
+          return;
+        }
         useDashboardStore.getState().addExportedVideo({
           title: `${comp.name} (${PRO_CODECS.find((c) => c.id === codec)?.label ?? codec})`,
           projectId: useDocumentStore.getState().document.id,
@@ -90,17 +113,17 @@ export function ExportModal({
           resolution: `${dims.width}×${dims.height}`,
           fps,
           durationSec: comp.shots.reduce((acc, s) => Math.max(acc, s.startTime + s.duration), 4.5),
-          blobUrl: null,
+          blobUrl: job.downloadUrl ?? null,
         });
         toast.success(`Cloud Pro render queued (${job.jobId})`);
         onOpenChange(false);
       } else if (format === 'gif') {
-        const gifBlobUrl = await exportVideoInBrowser({
+        const gifBlobUrl = await exportGifInBrowser({
           comp,
-          codec: 'standard-mp4',
-          fps: gifFps === 15 ? 24 : 30,
-          resolution: gifRes === '480p' ? '720p' : gifRes,
-          compression: gifHighQuality ? 'studio' : 'web',
+          fps: gifFps,
+          resolution: gifRes,
+          highQuality: gifHighQuality,
+          disableLoop: gifDisableLoop,
           onProgress: setProgress,
         });
         useDashboardStore.getState().addExportedVideo({
@@ -342,6 +365,12 @@ export function ExportModal({
             Remove · {format === 'image' ? '100' : '500'} cr
           </Button>
         </div>
+
+        {format === 'mp4' && !isBrowserSupportedCodec(codec) && !getCloudRenderEndpoint() ? (
+          <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
+            This Pro codec requires a configured cloud render server. Choose Standard MP4 or VP9 to render locally (including 4K).
+          </div>
+        ) : null}
 
         {exporting ? (
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">

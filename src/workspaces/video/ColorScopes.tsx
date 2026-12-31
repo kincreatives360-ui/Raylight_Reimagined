@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { ResizeHandle } from '@/components/shell/ResizeHandle';
+import { subscribeMediaTextureReady } from '@/engine/media/VideoTexturePool';
+import { useDocumentStore } from '@/stores/document-store';
+import { usePlaybackStore } from '@/stores/playback-store';
 import type { ColorGradeState } from '@/stores/video-grade-store';
 
 export interface ColorScopesProps {
@@ -30,17 +33,23 @@ const VECTORSCOPE_TARGETS: ReadonlyArray<[string, number, number, number, number
  * - True per-pixel RGB colored Vectorscope scatter with concentric rings, skin-tone line, and R/Mg/B/Cy/G/Yl targets
  * - Smooth filled Luma + R/G/B area Histogram
  */
-export function ColorScopes({ visible = true, viewportHostRef }: ColorScopesProps) {
+export function ColorScopes({ grade, bypass, visible = true, viewportHostRef }: ColorScopesProps) {
   const [height, setHeight] = useState(196);
   const paradeRef = useRef<HTMLCanvasElement>(null);
   const vectorRef = useRef<HTMLCanvasElement>(null);
   const histRef = useRef<HTMLCanvasElement>(null);
   const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const scheduleRedrawRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    scheduleRedrawRef.current?.();
+  }, [grade, bypass]);
 
   useEffect(() => {
     if (!visible) return;
     let rafId = 0;
     let lastTick = 0;
+    let forceSample = true;
     let paradeBandCanvas: HTMLCanvasElement | null = null;
     let paradeBandCtx: CanvasRenderingContext2D | null = null;
     let paradeBandImg: ImageData | null = null;
@@ -57,7 +66,10 @@ export function ColorScopes({ visible = true, viewportHostRef }: ColorScopesProp
     const histY = new Uint32Array(256);
 
     const renderScopes = (now: number) => {
-      if (now - lastTick >= 40) {
+      rafId = 0;
+      const isPlaying = usePlaybackStore.getState().isPlaying;
+      if (forceSample || now - lastTick >= 40) {
+        forceSample = false;
         lastTick = now;
 
         let pixels: Uint8ClampedArray | null = null;
@@ -353,12 +365,21 @@ export function ColorScopes({ visible = true, viewportHostRef }: ColorScopesProp
         }
       }
 
-      if (!document.hidden) {
+      // Only keep continuous 25fps polling while actively playing; when paused, stop after drawing
+      if (!document.hidden && isPlaying) {
         rafId = requestAnimationFrame(renderScopes);
-      } else {
-        rafId = 0;
       }
     };
+
+    const scheduleRedraw = () => {
+      forceSample = true;
+      if (document.hidden || rafId !== 0) return;
+      // Wait one animation frame so WebGLCanvas finishes presenting the newly graded frame first
+      rafId = requestAnimationFrame(() => {
+        rafId = requestAnimationFrame(renderScopes);
+      });
+    };
+    scheduleRedrawRef.current = scheduleRedraw;
 
     const handleVisibilityChange = () => {
       if (document.hidden) {
@@ -366,17 +387,30 @@ export function ColorScopes({ visible = true, viewportHostRef }: ColorScopesProp
           cancelAnimationFrame(rafId);
           rafId = 0;
         }
-      } else if (rafId === 0) {
-        rafId = requestAnimationFrame(renderScopes);
+      } else {
+        scheduleRedraw();
       }
     };
 
+    const unsubPreviewTime = usePlaybackStore.getState().subscribePreviewTime(() => scheduleRedraw());
+    const unsubPlayback = usePlaybackStore.subscribe((state, prev) => {
+      if (state.isPlaying !== prev.isPlaying) scheduleRedraw();
+    });
+    const unsubDoc = useDocumentStore.subscribe((state, prev) => {
+      if (state.document !== prev.document) scheduleRedraw();
+    });
+    const unsubMedia = subscribeMediaTextureReady(() => scheduleRedraw());
+
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    if (!document.hidden) {
-      rafId = requestAnimationFrame(renderScopes);
-    }
+    scheduleRedraw();
     return () => {
+      scheduleRedrawRef.current = null;
+      scratchCanvasRef.current = null;
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      unsubPreviewTime();
+      unsubPlayback();
+      unsubDoc();
+      unsubMedia();
       if (rafId !== 0) cancelAnimationFrame(rafId);
     };
   }, [viewportHostRef, visible]);

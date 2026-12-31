@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { Slider } from '@/components/ui/Slider';
@@ -18,9 +18,10 @@ export interface GradeTimelineProps {
  */
 export function GradeTimeline({ comp, selectedShotId, onSelectShot }: GradeTimelineProps) {
   const stripRef = useRef<HTMLDivElement>(null);
+  const playheadPillRef = useRef<HTMLDivElement>(null);
+  const playheadNeedleRef = useRef<HTMLDivElement>(null);
   const [hoverTime, setHoverTime] = useState<number | null>(null);
   const isPlaying = usePlaybackStore((s) => s.isPlaying);
-  const currentTime = usePlaybackStore((s) => s.currentTime);
   const timelineZoom = usePlaybackStore((s) => s.timelineZoom);
   const togglePlay = usePlaybackStore((s) => s.togglePlay);
   const seek = usePlaybackStore((s) => s.seek);
@@ -44,7 +45,23 @@ export function GradeTimeline({ comp, selectedShotId, onSelectShot }: GradeTimel
     (comp?.shots ?? []).reduce((acc, s) => Math.max(acc, s.startTime + s.duration), 0) + 4,
   );
   const trackWidth = Math.max(640, Math.ceil(totalDuration * pxPerSec) + padLeft * 2);
-  const playheadX = padLeft + currentTime * pxPerSec;
+  const fps = comp?.fps ?? 30;
+
+  // Imperatively position playhead pill & needle at 60fps with zero React re-renders
+  useEffect(() => {
+    const syncPlayhead = (t: number) => {
+      const x = padLeft + Math.max(0, t) * pxPerSec;
+      if (playheadPillRef.current) {
+        playheadPillRef.current.style.transform = `translate3d(${Math.max(22, x)}px, 0, 0) translateX(-50%)`;
+        playheadPillRef.current.textContent = formatTimecode(t, 'seconds', fps);
+      }
+      if (playheadNeedleRef.current) {
+        playheadNeedleRef.current.style.transform = `translate3d(${x}px, 0, 0)`;
+      }
+    };
+    syncPlayhead(usePlaybackStore.getState().currentTime);
+    return usePlaybackStore.getState().subscribeTime(syncPlayhead);
+  }, [pxPerSec, fps]);
 
   const tickStep = pxPerSec >= 60 ? 2 : 5;
   const ticks: number[] = [];
@@ -167,12 +184,12 @@ export function GradeTimeline({ comp, selectedShotId, onSelectShot }: GradeTimel
               </div>
             ) : null}
 
-            {/* Active Blue Playhead Pill */}
+            {/* Active Blue Playhead Pill (imperatively driven at 60fps) */}
             <div
-              className="pointer-events-none absolute top-0.5 z-20 -translate-x-1/2 rounded-full bg-[#0b84fe] px-2 py-0.5 font-mono text-[10px] font-medium text-white shadow"
-              style={{ left: playheadX }}
+              ref={playheadPillRef}
+              className="pointer-events-none absolute left-0 top-0.5 z-20 rounded-full bg-[#0b84fe] px-2 py-0.5 font-mono text-[10px] font-medium text-white shadow will-change-transform"
             >
-              {formatTimecode(currentTime, 'seconds', comp?.fps ?? 30)}
+              {formatTimecode(usePlaybackStore.getState().currentTime, 'seconds', fps)}
             </div>
           </div>
 
@@ -237,11 +254,11 @@ export function GradeTimeline({ comp, selectedShotId, onSelectShot }: GradeTimel
             />
           ) : null}
 
-          {/* Active Blue Playhead Needle */}
+          {/* Active Blue Playhead Needle (imperatively driven at 60fps) */}
           <div
+            ref={playheadNeedleRef}
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-0 top-6 z-20 w-[1.5px] bg-[#0b84fe] shadow-[0_0_6px_rgba(11,132,254,0.85)]"
-            style={{ left: playheadX }}
+            className="pointer-events-none absolute bottom-0 left-0 top-6 z-20 w-[1.5px] bg-[#0b84fe] shadow-[0_0_6px_rgba(11,132,254,0.85)] will-change-transform"
           />
         </div>
       </div>

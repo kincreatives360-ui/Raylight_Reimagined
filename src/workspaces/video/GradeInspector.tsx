@@ -46,14 +46,15 @@ export function GradeInspector({ gradeKey, targetLabel, onMarkGraded }: GradeIns
   const toggleGradeKeyframe = useVideoGradeStore((s) => s.toggleGradeKeyframe);
   const keyframesMap = useVideoGradeStore((s) => s.keyframesByKey[gradeKey]);
   const hasClipboard = useVideoGradeStore((s) => s.clipboardGrade !== null);
-  const currentTime = usePlaybackStore((s) => s.currentTime);
+  const pausedTime = usePlaybackStore((s) => (s.isPlaying ? -1 : s.currentTime));
 
   const hasKf = (prop: string) =>
-    (keyframesMap?.[prop] ?? []).some((t) => Math.abs(t - currentTime) < 0.04);
+    pausedTime >= 0 && (keyframesMap?.[prop] ?? []).some((t) => Math.abs(t - pausedTime) < 0.04);
 
   const handleKf = (prop: string, label: string) => {
-    const added = toggleGradeKeyframe(gradeKey, prop, currentTime);
-    toast.success(added ? `Added ${label} keyframe at ${currentTime.toFixed(2)}s` : `Removed ${label} keyframe`);
+    const t = usePlaybackStore.getState().currentTime;
+    const added = toggleGradeKeyframe(gradeKey, prop, t);
+    toast.success(added ? `Added ${label} keyframe at ${t.toFixed(2)}s` : `Removed ${label} keyframe`);
   };
 
   const patch = (next: Partial<ColorGradeState>) => {

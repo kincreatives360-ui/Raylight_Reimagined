@@ -42,6 +42,7 @@ import { ScrollArea } from '@/components/ui/ScrollArea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/Tooltip';
 import { findActiveShot } from '@/engine/webgl/SceneGraphBuilder';
 import { WebGLCanvas } from '@/engine/webgl/WebGLCanvas';
+import { disposeMediaTexturePool } from '@/engine/media/VideoTexturePool';
 import { rippleShotStartTimes, splitShotAtTime } from '@/engine/timeline/timeline-ops';
 import {
   duplicateLayerInShot,
@@ -126,7 +127,6 @@ export function EditorRoute({
   const eyedropperActive = useEyedropperStore((s) => s.active);
   const cancelSampling = useEyedropperStore((s) => s.cancelSampling);
 
-  const currentTime = usePlaybackStore((s) => s.currentTime);
   const togglePlay = usePlaybackStore((s) => s.togglePlay);
   const seek = usePlaybackStore((s) => s.seek);
   const duration = usePlaybackStore((s) => s.duration);
@@ -242,6 +242,13 @@ export function EditorRoute({
       stopAutosave();
     };
   }, [projectId, initialView, loadDocument, loadVersions, setActiveWorkspace]);
+
+  // Dispose cached GPU media textures & decode worker only when switching projects or leaving the editor
+  useEffect(() => {
+    return () => {
+      disposeMediaTexturePool();
+    };
+  }, [projectId]);
 
   const resolvedOpenComp = activeCompId
     ? document.canvas.comps.find((c) => c.id === activeCompId) ?? null
@@ -1299,7 +1306,7 @@ export function EditorRoute({
           open={exportOpen}
           onOpenChange={setExportOpen}
           comp={activeComp}
-          currentTime={currentTime}
+          currentTime={exportOpen ? usePlaybackStore.getState().currentTime : 0}
           initialFormat={!inComp || modeRules.isDesignMode ? 'image' : 'mp4'}
         />
       ) : null}

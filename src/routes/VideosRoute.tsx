@@ -43,7 +43,11 @@ export function VideosRoute() {
             >
               <div className="relative flex aspect-video items-center justify-center bg-black">
                 {vid.blobUrl ? (
-                  <video src={vid.blobUrl} controls className="h-full w-full object-contain" />
+                  vid.codec === 'GIF' ? (
+                    <img src={vid.blobUrl} alt={vid.title} className="h-full w-full object-contain" />
+                  ) : (
+                    <video src={vid.blobUrl} controls className="h-full w-full object-contain" />
+                  )
                 ) : (
                   <div className="flex flex-col items-center gap-1 text-center text-xs text-muted-foreground">
                     <span className="font-medium text-foreground">{vid.title}</span>
