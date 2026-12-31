@@ -1,7 +1,7 @@
 import { useRef, type PointerEvent } from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover';
 import { cn } from '@/lib/cn';
-import { findActiveShot } from '@/engine/webgl/SceneGraphBuilder';
+import { resolveTargetShot } from '@/engine/webgl/SceneGraphBuilder';
 import type { CameraEndpoint, CompNode } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
@@ -36,6 +36,7 @@ export function CameraHandlesOverlay({ comp }: CameraHandlesOverlayProps) {
   const abortTransaction = useDocumentStore((s) => s.abortTransaction);
 
   const activeShotId = useEditorUIStore((s) => s.activeShotId);
+  const selectedShotId = useEditorUIStore((s) => s.selectedShotId);
   const selectedCameraMoveId = useEditorUIStore((s) => s.selectedCameraMoveId);
   const cameraFrameScope = useEditorUIStore((s) => s.cameraFrameScope);
   const setCameraFrameScope = useEditorUIStore((s) => s.setCameraFrameScope);
@@ -53,10 +54,7 @@ export function CameraHandlesOverlay({ comp }: CameraHandlesOverlayProps) {
 
   if (!selectedCameraMoveId) return null;
 
-  const shot =
-    (activeShotId ? comp.shots.find((s) => s.id === activeShotId) : null) ??
-    findActiveShot(comp, currentTime) ??
-    comp.shots[0];
+  const shot = resolveTargetShot(comp, activeShotId, selectedShotId, currentTime);
   const move = shot?.camera.moves?.find((m) => m.id === selectedCameraMoveId);
   if (!shot || !move) return null;
 

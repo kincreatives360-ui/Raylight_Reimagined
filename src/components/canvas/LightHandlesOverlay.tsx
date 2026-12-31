@@ -1,5 +1,5 @@
 import { useRef, type PointerEvent } from 'react';
-import { findActiveShot } from '@/engine/webgl/SceneGraphBuilder';
+import { resolveTargetShot } from '@/engine/webgl/SceneGraphBuilder';
 import type { CompNode } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
@@ -26,6 +26,7 @@ export function LightHandlesOverlay({ comp }: LightHandlesOverlayProps) {
   const abortTransaction = useDocumentStore((s) => s.abortTransaction);
 
   const activeShotId = useEditorUIStore((s) => s.activeShotId);
+  const selectedShotId = useEditorUIStore((s) => s.selectedShotId);
   const selectedRoom = useEditorUIStore((s) => s.selectedRoom);
   const selectedLightId = useEditorUIStore((s) => s.selectedLightId);
   const selectLight = useEditorUIStore((s) => s.selectLight);
@@ -42,10 +43,7 @@ export function LightHandlesOverlay({ comp }: LightHandlesOverlayProps) {
 
   if (!selectedRoom && !selectedLightId) return null;
 
-  const shot =
-    (activeShotId ? comp.shots.find((s) => s.id === activeShotId) : null) ??
-    findActiveShot(comp, currentTime) ??
-    comp.shots[0];
+  const shot = resolveTargetShot(comp, activeShotId, selectedShotId, currentTime);
   if (!shot || shot.lights.length === 0) return null;
 
   // Map Raylight normalized light coordinates (~ -10..10) to 0..1000 SVG viewport space

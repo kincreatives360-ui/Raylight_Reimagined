@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
+import { applyFullGradeToRgba } from '@/engine/postfx/shaders/grading/primary-grade.glsl';
+import { ALL_BACKGROUND_SHADERS, getBackgroundShader } from '@/engine/shaders/backgrounds';
+import { normalizeBgHex, resolveBgShaderUniforms } from '@/engine/shaders/backgrounds/types';
+import { removeLayerById } from '@/lib/layer-tree-ops';
 import { coerceProjectDocument } from '@/model/coerce';
-import { createProjectDocument } from '@/model/factories';
+import { createEmptyComp, createEmptyShot, createLayer, createProjectDocument } from '@/model/factories';
 import { migrateProjectDocument } from '@/model/migrations';
 import { CURRENT_SCHEMA_VERSION } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
 import { formatTimecode, usePlaybackStore } from '@/stores/playback-store';
+import { createDefaultGrade } from '@/stores/video-grade-store';
 
 export function runStageS01Verification() {
   // 1. Coercion & v1 -> v2 Migration (F-009)
@@ -120,6 +125,99 @@ export function runStageS01Verification() {
   assert.equal(usePlaybackStore.getState().currentTime, 0, 'play at end rewinds to 0 when loop=false');
   pb.shuttleStop();
   pb.setLoop(true);
+
+  // 5. Clean empty shot/comp factories, selectedShotId unwind, multi-shot deletion, hue curves & 0 dead shader uniforms
+  const emptyShot = createEmptyShot('Shot 2', 4.5, 4);
+  assert.equal(emptyShot.layers.length, 0, 'createEmptyShot has 0 hardcoded layers');
+  assert.equal(emptyShot.lights.length, 0, 'createEmptyShot has 0 hardcoded lights');
+  assert.equal(emptyShot.room.enabled, false, 'createEmptyShot has room disabled');
+
+  const multiComp = createEmptyComp('Multi');
+  const layerInShot1 = createLayer('rectangle', 'Box 1');
+  multiComp.shots[0].layers.push(layerInShot1);
+  multiComp.shots.push(emptyShot);
+  ui.setActiveComp(multiComp.id);
+  ui.selectShot(emptyShot.id);
+  assert.equal(useEditorUIStore.getState().selectedShotId, emptyShot.id);
+  useEditorUIStore.getState().escapeSelection();
+  assert.equal(useEditorUIStore.getState().selectedShotId, null, 'Escape unwinds selectedShotId');
+  let removedAcrossShots = false;
+  for (const s of multiComp.shots) {
+    if (removeLayerById(s.layers, layerInShot1.id)) removedAcrossShots = true;
+  }
+  assert.equal(removedAcrossShots, true, 'Layer in Shot 1 removable even while Shot 2 is selected');
+  assert.equal(multiComp.shots[0].layers.length, 0, 'Shot 1 now has 0 layers after delete');
+
+  const hueGrade = createDefaultGrade();
+  hueGrade.curvesEnabled = true;
+  hueGrade.hueCurveMode = 'Shift one color';
+  hueGrade.hueCurvePoints = [0.95, 0.5, 0.5, 0.5, 0.5, 0.5];
+  const redPixel = new Uint8ClampedArray([220, 40, 40, 255]);
+  const shifted = applyFullGradeToRgba(redPixel, hueGrade, false);
+  assert.ok(shifted[0] !== redPixel[0] || shifted[1] !== redPixel[1] || shifted[2] !== redPixel[2], 'Hue curve shifts pixel RGB');
+
+  for (const sh of ALL_BACKGROUND_SHADERS) {
+    const body = sh.fragmentShader.slice(sh.fragmentShader.indexOf('void main'));
+    let slot = 0;
+    for (const p of sh.params) {
+      if (p.key === 'speed') continue;
+      if (p.key === 'angle') {
+        assert.ok(body.includes('uAngle'), `${sh.id} missing uAngle usage`);
+        continue;
+      }
+      assert.ok(body.includes(`uP${slot}`), `${sh.id}.${p.key} (uP${slot}) unused in shader`);
+      slot++;
+    }
+    if (
+      sh.id === 'Halo' ||
+      sh.id === 'Warp' ||
+      sh.id === 'Dot Matrix' ||
+      sh.id === 'Mosaic' ||
+      sh.id === 'Voxels' ||
+      sh.id === 'Line Screen' ||
+      sh.id === 'Undertones' ||
+      sh.id === 'Prism'
+    ) {
+      assert.ok(
+        body.includes('rotateAspect(') || body.includes('uResolution.x / max(1.0, uResolution.y)'),
+        `${sh.id} missing aspect-ratio correction`,
+      );
+    }
+    if (sh.id === 'Dot Matrix') {
+      assert.ok(!body.includes('rotateUv('), 'Dot Matrix must rotate after aspect scaling (rotateAspect)');
+    }
+  }
+
+  assert.equal(normalizeBgHex('   ', 'F5B82E'), '#F5B82E', 'blank hex falls back cleanly');
+  assert.equal(normalizeBgHex('not-hex', 'F5B82E'), '#F5B82E', 'invalid hex falls back cleanly');
+  assert.equal(normalizeBgHex('#2E6BE6'), '#2E6BE6', 'leading # normalized');
+
+  // Clearing color, accent, palette, or numeric params resets immediately to shader defaults
+  const haloDef = getBackgroundShader('Halo');
+  const clearedHalo = resolveBgShaderUniforms(haloDef, {
+    type: 'shader',
+    shaderId: 'Halo',
+    palette: [],
+    params: { color: '', accent: '   ', speed: '', size: Number.NaN },
+  });
+  assert.equal(clearedHalo.color, `#${haloDef.defaultColor}`, 'cleared color resets to defaultColor');
+  assert.equal(clearedHalo.accent, '#2E6BE6', 'blank accent resets to fallback accent');
+  assert.equal(clearedHalo.palette[0], `#${haloDef.defaultPalette?.[0]}`, 'empty palette resets to defaultPalette');
+  assert.equal(clearedHalo.speed, 1, 'NaN speed resets to 1');
+  assert.equal(clearedHalo.params[0], 100, 'NaN shader slider resets to defaultValue');
+
+  const partialPalHalo = resolveBgShaderUniforms(haloDef, {
+    type: 'shader',
+    shaderId: 'Halo',
+    palette: ['112233', ''],
+    params: {},
+  });
+  assert.equal(partialPalHalo.palette[0], '#112233', 'custom palette slot kept');
+  assert.equal(partialPalHalo.palette[1], `#${haloDef.defaultPalette?.[1]}`, 'empty palette slot falls back to defaultPalette[1]');
+
+  const voxelsDef = getBackgroundShader('Voxels');
+  const clearedVoxels = resolveBgShaderUniforms(voxelsDef, { type: 'shader', shaderId: 'Voxels', params: {} });
+  assert.equal(clearedVoxels.params[3], 100, 'unused uP3 slot resets to 100');
 
   return 'ALL STAGE S01 ASSERTIONS PASSED';
 }

@@ -329,7 +329,13 @@ export function InspectorRouter({
       <div className="font-semibold text-foreground">{foundLayer.name}</div>
 
       {foundLayer.type === 'text' ? (
-        <TypographySection layer={foundLayer} showKeyframes={showKeyframes} onUpdateLayer={updateLayer} />
+        <TypographySection
+          layer={foundLayer}
+          showKeyframes={showKeyframes}
+          onBeginTx={beginTransaction}
+          onEndTx={onEndTx}
+          onUpdateLayer={updateLayer}
+        />
       ) : null}
 
       <PositionSection
@@ -371,7 +377,12 @@ export function InspectorRouter({
       />
 
       {foundLayer.type === 'image' || foundLayer.type === 'video' ? (
-        <DeviceFrameSection layer={foundLayer} onUpdateLayer={updateLayer} />
+        <DeviceFrameSection
+          layer={foundLayer}
+          onBeginTx={beginTransaction}
+          onEndTx={onEndTx}
+          onUpdateLayer={updateLayer}
+        />
       ) : null}
 
       {foundLayer.type !== 'group' && foundLayer.type !== 'image' && foundLayer.type !== 'video' ? (
@@ -385,8 +396,19 @@ export function InspectorRouter({
 
       {foundLayer.type !== 'group' ? (
         <>
-          <StrokeSection layer={foundLayer} showKeyframes={showKeyframes} onUpdateLayer={updateLayer} />
-          <MaskSection layer={foundLayer} onUpdateLayer={updateLayer} />
+          <StrokeSection
+            layer={foundLayer}
+            showKeyframes={showKeyframes}
+            onBeginTx={beginTransaction}
+            onEndTx={onEndTx}
+            onUpdateLayer={updateLayer}
+          />
+          <MaskSection
+            layer={foundLayer}
+            onBeginTx={beginTransaction}
+            onEndTx={onEndTx}
+            onUpdateLayer={updateLayer}
+          />
         </>
       ) : null}
 

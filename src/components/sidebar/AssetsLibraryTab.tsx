@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { Input } from '@/components/ui/Input';
-import { findActiveShot } from '@/engine/webgl/SceneGraphBuilder';
+import { resolveTargetShot } from '@/engine/webgl/SceneGraphBuilder';
 import { countAssetUsage } from '@/lib/layer-tree-ops';
 import { createId, createLayer } from '@/model/factories';
 import type { MediaAsset } from '@/model/project-document';
@@ -81,13 +81,8 @@ export function AssetsLibraryTab({ compId }: AssetsLibraryTabProps) {
     let targetShotName = activeComp.shots[0].name;
     mutate(`Add ${asset.name}`, (draft) => {
       const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-      if (!comp || comp.shots.length === 0) return;
       const ui = useEditorUIStore.getState();
-      const pinnedId = ui.activeShotId ?? ui.selectedShotId;
-      const targetShot =
-        (pinnedId ? comp.shots.find((s) => s.id === pinnedId) : null) ??
-        findActiveShot(comp, usePlaybackStore.getState().currentTime) ??
-        comp.shots[0];
+      const targetShot = resolveTargetShot(comp, ui.activeShotId, ui.selectedShotId, usePlaybackStore.getState().currentTime);
       if (!targetShot) return;
       layer.clipDuration = targetShot.duration;
       targetShotName = targetShot.name;

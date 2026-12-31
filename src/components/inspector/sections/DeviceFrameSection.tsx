@@ -10,10 +10,12 @@ import type { DeviceFrameModel, LayerNode, StagingPreset } from '@/model/project
 
 export interface DeviceFrameSectionProps {
   layer: LayerNode;
+  onBeginTx: (label: string) => void;
+  onEndTx: (commit: boolean) => void;
   onUpdateLayer: (label: string, fn: (l: LayerNode) => void) => void;
 }
 
-export function DeviceFrameSection({ layer, onUpdateLayer }: DeviceFrameSectionProps) {
+export function DeviceFrameSection({ layer, onBeginTx, onEndTx, onUpdateLayer }: DeviceFrameSectionProps) {
   const frame = layer.deviceFrame;
   if (!frame) return null;
 
@@ -126,6 +128,8 @@ export function DeviceFrameSection({ layer, onUpdateLayer }: DeviceFrameSectionP
                   value={frame.gloss}
                   min={0}
                   max={100}
+                  onScrubStart={() => onBeginTx('Frame gloss')}
+                  onScrubEnd={onEndTx}
                   onChange={(gloss) =>
                     onUpdateLayer('Frame gloss', (l) => {
                       if (l.deviceFrame) l.deviceFrame.gloss = gloss;
@@ -138,6 +142,8 @@ export function DeviceFrameSection({ layer, onUpdateLayer }: DeviceFrameSectionP
                   value={frame.reflection}
                   min={0}
                   max={100}
+                  onScrubStart={() => onBeginTx('Frame reflection')}
+                  onScrubEnd={onEndTx}
                   onChange={(reflection) =>
                     onUpdateLayer('Frame reflection', (l) => {
                       if (l.deviceFrame) l.deviceFrame.reflection = reflection;

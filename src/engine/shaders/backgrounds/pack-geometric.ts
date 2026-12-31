@@ -1,29 +1,7 @@
-import type { BackgroundShaderDefinition } from '@/engine/shaders/backgrounds/types';
-
-const COMMON_HEADER = /* glsl */ `
-precision highp float;
-varying vec2 vUv;
-uniform float uTime;
-uniform vec2 uResolution;
-uniform vec3 uColor;
-uniform vec3 uAccent;
-uniform vec3 uPalette[5];
-uniform float uP0;
-uniform float uP1;
-uniform float uP2;
-uniform float uP3;
-uniform float uAngle;
-
-float hash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-}
-vec2 rotateUv(vec2 uv, float deg) {
-  float r = radians(deg);
-  float c = cos(r), s = sin(r);
-  vec2 p = uv - 0.5;
-  return vec2(p.x * c - p.y * s, p.x * s + p.y * c) + 0.5;
-}
-`;
+import {
+  COMMON_BG_FRAGMENT_HEADER as COMMON_HEADER,
+  type BackgroundShaderDefinition,
+} from '@/engine/shaders/backgrounds/types';
 
 export const GEOMETRIC_SHADERS: BackgroundShaderDefinition[] = [
   {
@@ -39,9 +17,10 @@ export const GEOMETRIC_SHADERS: BackgroundShaderDefinition[] = [
     ],
     fragmentShader: `${COMMON_HEADER}
 void main() {
+  float aspect = uResolution.x / max(1.0, uResolution.y);
   float count = max(3.0, 12.0 * (uP0 / 100.0));
   float frost = clamp(uP1 / 100.0, 0.0, 2.0);
-  vec2 tileUv = vUv * count;
+  vec2 tileUv = vec2((vUv.x - 0.5) * aspect, vUv.y - 0.5) * count;
   vec2 id = floor(tileUv);
   vec2 f = fract(tileUv);
   float h = sin(hash(id) * 6.28 + uTime * 0.8) * 0.5 + 0.5;
@@ -95,7 +74,7 @@ void main() {
     fragmentShader: `${COMMON_HEADER}
 void main() {
   float sc = max(0.2, uP0 / 100.0);
-  vec2 uv = (rotateUv(vUv, uAngle) - 0.5) / sc + 0.5;
+  vec2 uv = rotateAspect(vUv, uAngle) / sc + 0.5;
   float freq = max(4.0, 32.0 * (uP1 / 100.0));
   float stripe = smoothstep(0.35, 0.65, sin(uv.y * freq + uTime * 1.2) * 0.5 + 0.5);
   vec3 col = mix(uColor, uAccent, stripe);
@@ -116,10 +95,10 @@ void main() {
     ],
     fragmentShader: `${COMMON_HEADER}
 void main() {
-  vec2 uv = rotateUv(vUv, uAngle);
+  vec2 dotUv = rotateAspect(vUv, uAngle);
   float g = max(4.0, 24.0 * (uP0 / 100.0));
-  vec2 cell = fract(uv * g) - 0.5;
-  vec2 id = floor(uv * g);
+  vec2 cell = fract(dotUv * g) - 0.5;
+  vec2 id = floor(dotUv * g);
   float pulse = sin(id.x * 0.35 + id.y * 0.25 - uTime * 2.0) * 0.5 + 0.5;
   float r = 0.28 * (uP1 / 100.0) * (0.4 + 0.6 * pulse);
   float dotMask = smoothstep(r, r - 0.06, length(cell));
@@ -139,9 +118,10 @@ void main() {
     ],
     fragmentShader: `${COMMON_HEADER}
 void main() {
+  float aspect = uResolution.x / max(1.0, uResolution.y);
   float rows = max(3.0, 14.0 * (uP0 / 100.0));
   float sc = max(0.2, uP1 / 100.0);
-  vec2 gridUv = ((vUv - 0.5) / sc + 0.5) * rows;
+  vec2 gridUv = (vec2((vUv.x - 0.5) * aspect, vUv.y - 0.5) / sc) * rows;
   vec2 id = floor(gridUv);
   vec2 f = fract(gridUv);
   float h = sin(id.x * 0.6 + id.y * 0.4 + uTime) * 0.5 + 0.5;
@@ -152,8 +132,6 @@ void main() {
   },
   {
     id: 'Stipple',
-    looks: ['Blush', 'Moss', 'Citrus'],
-    defaultLook: 'Blush',
     defaultColor: 'FCCBC0',
     defaultAccent: 'C89BD0',
     params: [

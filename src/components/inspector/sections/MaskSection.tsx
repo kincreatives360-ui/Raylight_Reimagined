@@ -4,10 +4,12 @@ import type { LayerNode } from '@/model/project-document';
 
 export interface MaskSectionProps {
   layer: LayerNode;
+  onBeginTx: (label: string) => void;
+  onEndTx: (commit: boolean) => void;
   onUpdateLayer: (label: string, fn: (l: LayerNode) => void) => void;
 }
 
-export function MaskSection({ layer, onUpdateLayer }: MaskSectionProps) {
+export function MaskSection({ layer, onBeginTx, onEndTx, onUpdateLayer }: MaskSectionProps) {
   const m = layer.mask;
   return (
     <div className="space-y-2 border-b border-border pb-3">
@@ -58,6 +60,8 @@ export function MaskSection({ layer, onUpdateLayer }: MaskSectionProps) {
               value={m.feather}
               min={0}
               max={200}
+              onScrubStart={() => onBeginTx('Mask feather')}
+              onScrubEnd={onEndTx}
               onChange={(feather) => onUpdateLayer('Mask feather', (l) => { l.mask.feather = feather; })}
             />
             <NumberField
@@ -66,6 +70,8 @@ export function MaskSection({ layer, onUpdateLayer }: MaskSectionProps) {
               value={m.opacity}
               min={0}
               max={100}
+              onScrubStart={() => onBeginTx('Mask opacity')}
+              onScrubEnd={onEndTx}
               onChange={(opacity) => onUpdateLayer('Mask opacity', (l) => { l.mask.opacity = opacity; })}
             />
             <NumberField
@@ -74,6 +80,8 @@ export function MaskSection({ layer, onUpdateLayer }: MaskSectionProps) {
               value={m.grow}
               min={-100}
               max={100}
+              onScrubStart={() => onBeginTx('Mask grow')}
+              onScrubEnd={onEndTx}
               onChange={(grow) => onUpdateLayer('Mask grow', (l) => { l.mask.grow = grow; })}
             />
           </div>

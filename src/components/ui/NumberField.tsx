@@ -75,8 +75,8 @@ export function NumberField({
       onChange(active.initialValue);
       onScrubEnd(false);
     } else {
-      useDocumentStore.getState().abortTransaction();
       onChange(active.initialValue);
+      useDocumentStore.getState().abortTransaction();
     }
   };
 

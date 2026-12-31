@@ -1,15 +1,19 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn,
+  abs,
   atan,
   clamp,
   cos,
   dot,
+  exp,
   float,
   floor,
   fract,
   length,
+  max,
   mix,
+  pow,
   sin,
   smoothstep,
   uniform,
@@ -19,11 +23,17 @@ import {
   vec4,
 } from 'three/tsl';
 import { getBackgroundShader } from '@/engine/shaders/backgrounds';
+import {
+  DEFAULT_BG_PALETTE,
+  normalizeBgHex,
+  resolveBgShaderUniforms,
+} from '@/engine/shaders/backgrounds/types';
 import type { BackgroundShaderId, CompBackground } from '@/model/project-document';
 
 /**
  * Zone A (0-Compute Fragment-Safe) TSL Node implementations for all 18 Raylight
- * procedural background shaders. Auto-compiles to WGSL on WebGPU and GLSL on WebGL2 (`forceWebGL: true`).
+ * procedural background shaders. Each shader ID has its own dedicated TSL math
+ * matching its WebGL2 GLSL counterpart, auto-compiling to WGSL on WebGPU and GLSL on WebGL2.
  */
 
 function createBgUniforms(
@@ -31,17 +41,17 @@ function createBgUniforms(
   height: number,
   def: ReturnType<typeof getBackgroundShader>,
 ) {
-  const pal = def.defaultPalette ?? ['000102', '2E6BE6', '7C3AED', 'EC4899', '06B6D4'];
+  const pal = def.defaultPalette ?? DEFAULT_BG_PALETTE;
   return {
     uTime: uniform(0),
     uResolution: uniform(new THREE.Vector2(width, height)),
-    uColor: uniform(new THREE.Color(`#${(def.defaultColor ?? '000102').replace(/^#/, '')}`)),
-    uAccent: uniform(new THREE.Color(`#${(def.defaultAccent ?? '2E6BE6').replace(/^#/, '')}`)),
-    uPal0: uniform(new THREE.Color(`#${(pal[0] ?? '000102').replace(/^#/, '')}`)),
-    uPal1: uniform(new THREE.Color(`#${(pal[1] ?? '2E6BE6').replace(/^#/, '')}`)),
-    uPal2: uniform(new THREE.Color(`#${(pal[2] ?? '7C3AED').replace(/^#/, '')}`)),
-    uPal3: uniform(new THREE.Color(`#${(pal[3] ?? 'EC4899').replace(/^#/, '')}`)),
-    uPal4: uniform(new THREE.Color(`#${(pal[4] ?? '06B6D4').replace(/^#/, '')}`)),
+    uColor: uniform(new THREE.Color(normalizeBgHex(def.defaultColor))),
+    uAccent: uniform(new THREE.Color(normalizeBgHex(def.defaultAccent, '2E6BE6'))),
+    uPal0: uniform(new THREE.Color(normalizeBgHex(pal[0]))),
+    uPal1: uniform(new THREE.Color(normalizeBgHex(pal[1], '2E6BE6'))),
+    uPal2: uniform(new THREE.Color(normalizeBgHex(pal[2], '7C3AED'))),
+    uPal3: uniform(new THREE.Color(normalizeBgHex(pal[3], 'EC4899'))),
+    uPal4: uniform(new THREE.Color(normalizeBgHex(pal[4], '06B6D4'))),
     uP0: uniform(100),
     uP1: uniform(100),
     uP2: uniform(100),
@@ -51,6 +61,21 @@ function createBgUniforms(
 }
 
 type TslBgUniforms = ReturnType<typeof createBgUniforms>;
+
+type Vec2Node = ReturnType<typeof vec2>['xy'];
+
+const tslHash2 = (p: Vec2Node) => fract(sin(dot(p, vec2(127.1, 311.7))).mul(43758.5453123));
+
+const tslNoise2 = (p: Vec2Node) => {
+  const i = floor(p);
+  const f = fract(p);
+  const u = f.mul(f).mul(vec2(3.0).sub(f.mul(2.0)));
+  const a = tslHash2(i);
+  const b = tslHash2(i.add(vec2(1.0, 0.0)));
+  const c = tslHash2(i.add(vec2(0.0, 1.0)));
+  const d = tslHash2(i.add(vec2(1.0, 1.0)));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+};
 
 function buildTslBackgroundNode(shaderId: BackgroundShaderId, u: TslBgUniforms) {
   return Fn(() => {
@@ -64,87 +89,235 @@ function buildTslBackgroundNode(shaderId: BackgroundShaderId, u: TslBgUniforms) 
     const c = cos(ang);
     const s = sin(ang);
     const centered = vUv.sub(0.5);
+    const aspect = u.uResolution.x.div(max(float(1.0), u.uResolution.y));
+    const centeredAspect = vec2(centered.x.mul(aspect), centered.y);
+    const rotAspect = vec2(
+      centeredAspect.x.mul(c).sub(centeredAspect.y.mul(s)),
+      centeredAspect.x.mul(s).add(centeredAspect.y.mul(c)),
+    );
     const rotUv = vec2(
       centered.x.mul(c).sub(centered.y.mul(s)),
       centered.x.mul(s).add(centered.y.mul(c)),
     ).add(0.5);
 
+    // 1. Organic Pack (6 distinct shaders)
     if (shaderId === 'Silk') {
-      const wave1 = sin(rotUv.x.mul(6.0).mul(p0.add(0.5)).add(t.mul(0.8)).add(sin(rotUv.y.mul(4.0).sub(t.mul(0.5))).mul(1.5)));
-      const wave2 = cos(rotUv.y.mul(5.0).mul(p0.add(0.4)).sub(t.mul(0.6)).add(wave1.mul(0.8)));
-      const ribbon = smoothstep(float(-0.6), float(0.8), wave1.mul(0.5).add(wave2.mul(0.5)));
-      const shine = smoothstep(float(0.65), float(0.98), ribbon).mul(p3.mul(0.55));
-      const col = mix(u.uColor, u.uAccent, ribbon.mul(p2.mul(0.75).add(0.25))).add(vec3(shine));
+      const p = vUv.mul(2.0).sub(1.0);
+      const waves = max(float(0.1), p0);
+      const focus = max(float(0.1), p1);
+      const w = sin(p.x.mul(3.0).mul(waves).add(t.mul(0.7)).add(cos(p.y.mul(2.4).mul(waves).sub(t.mul(0.5)))));
+      const ribbon = exp(abs(p.y.mul(1.4).sub(w.mul(0.45))).mul(-2.5).mul(focus));
+      const baseCol = mix(u.uColor, u.uAccent, clamp(ribbon.mul(p2), float(0.0), float(1.0)));
+      const col = baseCol.add(vec3(pow(ribbon, float(4.0)).mul(0.35).mul(p3)));
       return vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0);
     }
 
-    if (shaderId === 'Undertones' || shaderId === 'Mesh Gradient' || shaderId === 'Watercolor') {
-      const w1 = sin(rotUv.x.mul(3.2).add(t.mul(0.45))).mul(0.5).add(0.5);
-      const w2 = cos(rotUv.y.mul(2.8).sub(t.mul(0.35))).mul(0.5).add(0.5);
-      const w3 = sin(rotUv.x.add(rotUv.y).mul(2.4).add(t.mul(0.3))).mul(0.5).add(0.5);
-      const c01 = mix(u.uPal0, u.uPal1, w1);
-      const c23 = mix(u.uPal2, u.uPal3, w2);
-      const blended = mix(c01, c23, w3);
-      const finalCol = mix(blended, u.uPal4, smoothstep(float(0.5), float(1.0), w1.mul(w2)).mul(p1.mul(0.6)));
-      return vec4(clamp(finalCol, vec3(0.0), vec3(1.0)), 1.0);
+    if (shaderId === 'Mesh Gradient') {
+      const warped = vUv.add(
+        vec2(
+          sin(vUv.y.mul(4.0).mul(p0).add(t)),
+          cos(vUv.x.mul(4.0).mul(p0).sub(t.mul(0.8))),
+        ).mul(0.15).mul(p1),
+      );
+      const c1 = mix(u.uPal0, u.uPal1, smoothstep(float(0.0), float(1.0), warped.x));
+      const c2 = mix(u.uPal2, u.uPal3, smoothstep(float(0.0), float(1.0), warped.x));
+      const baseCol = mix(c1, c2, smoothstep(float(0.0), float(1.0), warped.y));
+      const blended = mix(baseCol, u.uPal4, tslNoise2(warped.mul(3.0).add(t.mul(0.3))).mul(0.35).mul(p2));
+      const grain = tslHash2(vUv.mul(u.uResolution).add(t)).sub(0.5).mul(0.04).mul(p3);
+      return vec4(clamp(blended.add(vec3(grain)), vec3(0.0), vec3(1.0)), 1.0);
     }
 
-    if (shaderId === 'Mosaic' || shaderId === 'Voxels') {
-      const cells = float(shaderId === 'Voxels' ? 18.0 : 12.0).mul(p0.add(0.4));
-      const grid = floor(rotUv.mul(cells));
-      const n = fract(sin(dot(grid.xy.add(floor(t.mul(0.5))), vec2(127.1, 311.7))).mul(43758.5453123));
-      const col = mix(mix(u.uPal0, u.uPal1, n), u.uPal2, fract(n.mul(3.7).add(t.mul(0.1))));
+    if (shaderId === 'Warp') {
+      const p = centeredAspect.mul(2.0);
+      const r = length(p);
+      const a = atan(p.y, p.x).add(r.mul(2.5).mul(p0)).add(t.mul(0.5));
+      const q = vec2(cos(a), sin(a)).mul(r).mul(float(1.0).add(sin(r.mul(6.0).sub(t)).mul(0.35).mul(p1)));
+      const n = tslNoise2(q.mul(2.5).add(t.mul(0.25)));
+      const col0 = mix(u.uPal0, u.uPal1, smoothstep(float(0.2), float(0.8), n));
+      const col1 = mix(col0, u.uPal2, smoothstep(float(0.4), float(0.9), sin(q.x.mul(3.0)).mul(0.5).add(0.5)).mul(p3));
+      const col = col1.add(u.uPal3.mul(exp(r.mul(-2.5)).mul(0.4).mul(p2)));
       return vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0);
     }
 
-    if (shaderId === 'Warp' || shaderId === 'Flow Light' || shaderId === 'Veil') {
-      const swirl = sin(centered.y.mul(6.0).add(t.mul(0.7))).mul(p0.mul(0.35));
-      const warpedX = rotUv.x.add(swirl);
-      const band = sin(warpedX.mul(8.0).add(rotUv.y.mul(3.0)).sub(t.mul(0.9))).mul(0.5).add(0.5);
-      const col = mix(u.uPal0, mix(u.uPal1, u.uPal2, rotUv.y), band);
+    if (shaderId === 'Grain Gradient') {
+      const sc = max(float(0.2), p0);
+      const n = tslNoise2(vUv.mul(2.5).mul(sc).add(vec2(t.mul(0.2), t.mul(-0.15))));
+      const g1 = mix(u.uPal0, u.uPal1, smoothstep(float(0.0), float(1.0), vUv.x.add(n.mul(0.3).mul(p2))));
+      const g2 = mix(g1, u.uPal2, smoothstep(float(0.0), float(1.0), vUv.y));
+      const col = mix(u.uColor, g2, clamp(p1, float(0.0), float(1.0)));
+      const grain = tslHash2(vUv.mul(u.uResolution).add(fract(t))).sub(0.5).mul(0.08).mul(p3);
+      return vec4(clamp(col.add(vec3(grain)), vec3(0.0), vec3(1.0)), 1.0);
+    }
+
+    if (shaderId === 'Watercolor') {
+      const sc = max(float(0.2), p0);
+      const n1 = tslNoise2(vUv.mul(4.0).mul(sc).add(t.mul(0.1)));
+      const n2 = tslNoise2(vUv.mul(8.0).mul(sc).sub(t.mul(0.08)).add(n1.mul(p1)));
+      const wash = mix(mix(u.uPal0, u.uPal1, n1), u.uPal2, n2.mul(0.6));
+      const col = mix(u.uColor, wash, clamp(p2.mul(0.65), float(0.0), float(1.0)));
+      const paper = tslHash2(vUv.mul(u.uResolution).mul(0.5)).mul(0.05).mul(p3);
+      return vec4(clamp(col.sub(vec3(paper)), vec3(0.0), vec3(1.0)), 1.0);
+    }
+
+    if (shaderId === 'Flow Light') {
+      const sc = max(float(0.2), p0);
+      const f = sin(rotUv.x.mul(5.0).mul(sc).add(t.mul(0.6).mul(p1)).add(tslNoise2(rotUv.mul(3.0)).mul(2.0)));
+      const band = smoothstep(float(-0.6), float(0.8), f.mul(p2));
+      const col0 = mix(u.uPal0, u.uPal1, band);
+      const col1 = mix(col0, u.uPal2, pow(band, float(2.0)).mul(0.8));
+      const col2 = col1.add(u.uPal3.mul(pow(band, float(5.0)).mul(0.4)));
+      const grain = tslHash2(vUv.mul(u.uResolution).add(t)).sub(0.5).mul(0.04).mul(p3);
+      return vec4(clamp(col2.add(vec3(grain)), vec3(0.0), vec3(1.0)), 1.0);
+    }
+
+    // 2. Optical Pack (6 distinct shaders)
+    if (shaderId === 'Undertones') {
+      const uvA = rotAspect.add(0.5);
+      const slats = max(float(2.0), p0.mul(18.0));
+      const slatFrac = fract(uvA.x.mul(slats));
+      const refracted = uvA.y.add(slatFrac.sub(0.5).mul(0.08).mul(p1));
+      const wave = sin(refracted.mul(4.0).add(t.mul(0.6))).mul(0.5).add(0.5);
+      const baseCol = mix(u.uColor, u.uAccent, clamp(wave.mul(p2), float(0.0), float(1.0)));
+      const fringe = smoothstep(float(0.85), float(1.0), slatFrac).mul(0.08).mul(p3);
+      const col = baseCol.add(vec3(fringe, float(0.0), float(0.0)));
       return vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0);
     }
 
-    if (shaderId === 'Grain Gradient' || shaderId === 'Stipple' || shaderId === 'Acrylic') {
-      const grad = mix(u.uPal0, mix(u.uPal1, u.uPal2, rotUv.y), rotUv.x);
-      const grain = fract(sin(dot(vUv.mul(u.uResolution).xy.add(fract(t.mul(13.0))), vec2(127.1, 311.7))).mul(43758.5453123))
-        .sub(0.5)
-        .mul(p1.mul(0.22));
-      return vec4(clamp(grad.add(vec3(grain)), vec3(0.0), vec3(1.0)), 1.0);
-    }
-
-    if (shaderId === 'Prism' || shaderId === 'Geode' || shaderId === 'Shift') {
-      const r = length(centered);
-      const theta = atan(centered.y, centered.x);
-      const facet = sin(theta.mul(6.0).add(r.mul(10.0)).sub(t.mul(0.8))).mul(0.5).add(0.5);
-      const col = mix(mix(u.uPal0, u.uPal1, facet), u.uPal2, smoothstep(float(0.1), float(0.8), r));
+    if (shaderId === 'Prism') {
+      const p = rotAspect;
+      const rays = max(float(1.0), p0.mul(6.0));
+      const beam = exp(abs(p.y).mul(-8.0).div(max(float(0.2), p1)));
+      const spectrum = fract(p.x.mul(rays).mul(0.25).add(t.mul(0.12)));
+      const spec = mix(mix(u.uPal0, u.uPal2, spectrum), u.uPal4, smoothstep(float(0.5), float(1.0), spectrum));
+      const col = u.uColor.rgb.add(spec.mul(beam).mul(p2));
       return vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0);
     }
 
     if (shaderId === 'Halo') {
-      const dist = length(centered);
-      const ring = smoothstep(float(0.36), float(0.22), dist.sub(0.25).abs()).mul(p1.add(0.5));
-      const col = mix(u.uColor, u.uAccent, clamp(ring, float(0.0), float(1.0)));
+      const r = length(centeredAspect);
+      const targetR = p0.mul(0.3);
+      const soft = max(float(0.05), p1.mul(0.18));
+      const diff = r.sub(targetR).div(soft);
+      const ring = exp(diff.mul(diff).mul(-1.0));
+      const angNorm = atan(centeredAspect.y, centeredAspect.x).div(6.28318).add(0.5).add(t.mul(0.08));
+      const ringCol = mix(u.uPal0, u.uPal1, sin(angNorm.mul(6.28318)).mul(0.5).add(0.5));
+      const baseCol = mix(u.uColor, ringCol, clamp(ring.mul(p2), float(0.0), float(1.0)));
+      const grain = tslHash2(vUv.mul(u.uResolution).add(t)).sub(0.5).mul(0.03).mul(p3);
+      return vec4(clamp(baseCol.add(vec3(grain)), vec3(0.0), vec3(1.0)), 1.0);
+    }
+
+    if (shaderId === 'Veil') {
+      const n = tslNoise2(rotUv.mul(3.5).mul(p0).add(vec2(float(0.0), t.mul(0.3).mul(p1))));
+      const col0 = mix(u.uColor, u.uPal1, clamp(smoothstep(float(0.2), float(0.85), n).mul(p2), float(0.0), float(1.0)));
+      const col1 = col0.add(u.uPal2.mul(smoothstep(float(0.6), float(1.0), n).mul(0.35)));
+      const grain = tslHash2(vUv.mul(u.uResolution)).sub(0.5).mul(0.04).mul(p3);
+      return vec4(clamp(col1.add(vec3(grain)), vec3(0.0), vec3(1.0)), 1.0);
+    }
+
+    if (shaderId === 'Acrylic') {
+      const sc = max(float(0.1), u.uP0.div(25.0).mul(2.5));
+      const n = tslNoise2(vUv.mul(sc).add(vec2(t.mul(0.2).mul(p1), float(0.0))));
+      const n2 = tslNoise2(vUv.mul(sc).mul(1.8).sub(n.mul(p2)));
+      const col0 = mix(u.uPal0, u.uPal1, smoothstep(float(0.15), float(0.7), n));
+      const col1 = mix(col0, u.uPal2, smoothstep(float(0.35), float(0.85), n2));
+      const grain = tslHash2(vUv.mul(u.uResolution)).sub(0.5).mul(0.04).mul(p3);
+      return vec4(clamp(col1.add(vec3(grain)), vec3(0.0), vec3(1.0)), 1.0);
+    }
+
+    if (shaderId === 'Geode') {
+      const p = vUv.mul(max(float(0.2), p0).mul(4.0));
+      const blurAmt = clamp(p1, float(0.0), float(2.0));
+      const spread = blurAmt.mul(0.22);
+      const nCenter = tslNoise2(p.add(t.mul(0.15)));
+      const nBlur = nCenter.mul(2.0)
+        .add(tslNoise2(p.add(vec2(spread, float(0.0))).add(t.mul(0.15))))
+        .add(tslNoise2(p.sub(vec2(spread, float(0.0))).add(t.mul(0.15))))
+        .add(tslNoise2(p.add(vec2(float(0.0), spread)).add(t.mul(0.15))))
+        .add(tslNoise2(p.sub(vec2(float(0.0), spread)).add(t.mul(0.15))))
+        .div(6.0);
+      const band = sin(nBlur.mul(18.0).mul(p3)).mul(0.5).add(0.5);
+      const col0 = mix(u.uPal0, u.uPal1, nBlur);
+      const col1 = mix(col0, u.uPal2, band.mul(0.5).mul(p2));
+      const veinEdge = mix(float(0.94), float(0.72), clamp(blurAmt.mul(0.5), float(0.0), float(1.0)));
+      const col = col1.add(u.uPal3.mul(smoothstep(veinEdge, float(1.0), band).mul(0.4)));
+      return vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0);
+    }
+
+    // 3. Geometric Pack (6 distinct shaders)
+    if (shaderId === 'Mosaic') {
+      const count = max(float(3.0), p0.mul(12.0));
+      const frost = clamp(p1, float(0.0), float(2.0));
+      const tileUv = centeredAspect.mul(count);
+      const id = floor(tileUv);
+      const f = fract(tileUv);
+      const h = sin(tslHash2(id).mul(6.28).add(t.mul(0.8))).mul(0.5).add(0.5);
+      const frostNoise = tslHash2(floor(vUv.mul(u.uResolution).mul(0.5))).sub(0.5).mul(0.14).mul(frost);
+      const baseCol = mix(u.uColor, u.uAccent, clamp(h.add(frostNoise).mul(p2), float(0.0), float(1.0)));
+      const bevelStart = max(float(0.25), float(0.42).sub(frost.mul(0.07)));
+      const rim = smoothstep(bevelStart, float(0.5), max(abs(f.x.sub(0.5)), abs(f.y.sub(0.5))));
+      const col = baseCol.sub(vec3(rim.mul(0.15).mul(p3)));
+      return vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0);
+    }
+
+    if (shaderId === 'Shift') {
+      const cols = max(float(2.0), p0.mul(8.0));
+      const colCoord = vUv.x.mul(cols);
+      const idx = floor(colCoord);
+      const fracX = fract(colCoord);
+      const soft = clamp(p3, float(0.0), float(2.0));
+      const shiftCurr = sin(idx.mul(1.7).add(t.mul(0.7))).mul(0.25).mul(p1);
+      const shiftNext = sin(idx.add(1.0).mul(1.7).add(t.mul(0.7))).mul(0.25).mul(p1);
+      const edgeStart = float(1.0).sub(clamp(soft.mul(0.25), float(0.01), float(0.5)));
+      const shift = mix(shiftCurr, shiftNext, smoothstep(edgeStart, float(1.0), fracX));
+      const v = clamp(vUv.y.add(shift), float(0.0), float(1.0));
+      const col0 = mix(u.uPal0, u.uPal1, v);
+      const glowStart = mix(float(0.62), float(0.32), clamp(soft.mul(0.5), float(0.0), float(1.0)));
+      const col = mix(col0, u.uPal2, smoothstep(glowStart, float(1.0), v).mul(p2));
       return vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0);
     }
 
     if (shaderId === 'Line Screen') {
-      const lines = sin(rotUv.y.mul(120.0).mul(p0.add(0.3)).add(t.mul(2.0))).mul(0.5).add(0.5);
-      const col = mix(u.uColor, u.uAccent, smoothstep(float(0.35), float(0.65), lines));
+      const sc = max(float(0.2), p0);
+      const scaledUv = rotAspect.div(sc).add(0.5);
+      const freq = max(float(4.0), p1.mul(32.0));
+      const stripe = smoothstep(float(0.35), float(0.65), sin(scaledUv.y.mul(freq).add(t.mul(1.2))).mul(0.5).add(0.5));
+      const baseCol = mix(u.uColor, u.uAccent, stripe);
+      const col = baseCol.add(vec3(sin(scaledUv.x.mul(4.0).sub(t)).mul(0.15).mul(p2)));
+      return vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0);
+    }
+
+    if (shaderId === 'Voxels') {
+      const rows = max(float(3.0), p0.mul(14.0));
+      const sc = max(float(0.2), p1);
+      const gridUv = centeredAspect.div(sc).mul(rows);
+      const id = floor(gridUv);
+      const f = fract(gridUv);
+      const h = sin(id.x.mul(0.6).add(id.y.mul(0.4)).add(t)).mul(0.5).add(0.5);
+      const shade = mix(float(1.0), f.x.mul(0.4).add(f.y.mul(0.6)), p2);
+      const col = mix(u.uColor, u.uAccent, clamp(h.mul(shade), float(0.0), float(1.0)));
+      return vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0);
+    }
+
+    if (shaderId === 'Stipple') {
+      const grad = clamp(rotUv.y.mul(p2).add(sin(rotUv.x.mul(3.0).add(t.mul(0.5))).mul(0.15)), float(0.0), float(1.0));
+      const dither = tslHash2(floor(vUv.mul(u.uResolution).mul(0.5).mul(max(float(0.2), p0))));
+      const grainAmt = clamp(p3, float(0.0), float(2.0));
+      const stippled = smoothstep(dither.sub(0.15), dither.add(0.15), grad.mul(p1));
+      const mask = mix(clamp(grad.mul(p1), float(0.0), float(1.0)), stippled, clamp(grainAmt, float(0.0), float(1.0)));
+      const col = mix(u.uColor, u.uAccent, mask).add(vec3(dither.sub(0.5).mul(0.05).mul(max(float(0.0), grainAmt.sub(0.5)))));
       return vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0);
     }
 
     // Dot Matrix
-    const freq = float(28.0).mul(p0.add(0.4));
-    const cellUv = fract(rotUv.mul(freq)).sub(0.5);
-    const dotMask = smoothstep(float(0.32), float(0.22), length(cellUv));
-    const col = mix(u.uColor, u.uAccent, dotMask);
+    const g = max(float(4.0), p0.mul(24.0));
+    const cellUv = fract(rotAspect.mul(g)).sub(0.5);
+    const id = floor(rotAspect.mul(g));
+    const pulse = sin(id.x.mul(0.35).add(id.y.mul(0.25)).sub(t.mul(2.0))).mul(0.5).add(0.5);
+    const r = p1.mul(0.28).mul(float(0.4).add(pulse.mul(0.6)));
+    const dotMask = smoothstep(r, r.sub(0.06), length(cellUv));
+    const col = mix(u.uColor, u.uAccent, dotMask.mul(float(0.5).add(p2.mul(0.5))));
     return vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0);
   })();
-}
-
-function setHex(target: THREE.Color, hex?: string, fallback = '000102'): void {
-  target.set(`#${(hex ?? fallback).replace(/^#/, '')}`);
 }
 
 /**
@@ -168,7 +341,7 @@ export class TslBackgroundHost {
     height: number,
   ): void {
     if (background.type === 'color') {
-      setHex(this.clearColor, background.hex);
+      this.clearColor.set(normalizeBgHex(background.hex));
       renderer.setClearColor(this.clearColor, 1);
       renderer.clear(true, true, true);
       return;
@@ -199,39 +372,21 @@ export class TslBackgroundHost {
     }
 
     const u = this.uniforms;
-    const params = background.params ?? {};
-    const speed = Number(params.speed ?? 1);
-    u.uTime.value = timeSec * speed;
+    const resolved = resolveBgShaderUniforms(def, background);
+    u.uTime.value = timeSec * resolved.speed;
     u.uResolution.value.set(width, height);
-    if (typeof params.color === 'string') setHex(u.uColor.value, params.color);
-    if (typeof params.accent === 'string') setHex(u.uAccent.value, params.accent);
-    if (background.palette && background.palette.length > 0) {
-      const p = background.palette;
-      const last = p[p.length - 1] ?? '000102';
-      setHex(u.uPal0.value, p[0] ?? last);
-      setHex(u.uPal1.value, p[1] ?? last);
-      setHex(u.uPal2.value, p[2] ?? last);
-      setHex(u.uPal3.value, p[3] ?? last);
-      setHex(u.uPal4.value, p[4] ?? last);
-    }
-
-    let slot = 0;
-    let angleDefault = 0;
-    for (let i = 0; i < def.params.length; i++) {
-      const p = def.params[i];
-      if (p.key === 'speed') continue;
-      if (p.key === 'angle') {
-        angleDefault = Number(p.defaultValue ?? 0);
-        continue;
-      }
-      const val = Number(params[p.key] ?? p.defaultValue ?? 100);
-      if (slot === 0) u.uP0.value = val;
-      else if (slot === 1) u.uP1.value = val;
-      else if (slot === 2) u.uP2.value = val;
-      else if (slot === 3) u.uP3.value = val;
-      slot++;
-    }
-    u.uAngle.value = Number(params.angle ?? angleDefault);
+    u.uColor.value.set(resolved.color);
+    u.uAccent.value.set(resolved.accent);
+    u.uPal0.value.set(resolved.palette[0]);
+    u.uPal1.value.set(resolved.palette[1]);
+    u.uPal2.value.set(resolved.palette[2]);
+    u.uPal3.value.set(resolved.palette[3]);
+    u.uPal4.value.set(resolved.palette[4]);
+    u.uP0.value = resolved.params[0];
+    u.uP1.value = resolved.params[1];
+    u.uP2.value = resolved.params[2];
+    u.uP3.value = resolved.params[3];
+    u.uAngle.value = resolved.angle;
 
     renderer.autoClear = false;
     renderer.clear(true, true, true);

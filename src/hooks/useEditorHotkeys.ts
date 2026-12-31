@@ -1,0 +1,363 @@
+import { useEffect, useRef } from 'react';
+import { toast } from 'sonner';
+import { rippleShotStartTimes } from '@/engine/timeline/timeline-ops';
+import { resolveTargetShot } from '@/engine/webgl/SceneGraphBuilder';
+import {
+  duplicateLayerInShot,
+  groupLayersInShot,
+  moveLayerOrder,
+  removeLayerById,
+  ungroupLayerInShot,
+  updateLayerById,
+} from '@/lib/layer-tree-ops';
+import type { CompNode } from '@/model/project-document';
+import type { WorkspaceId } from '@/router';
+import { saveSnapshotToIDB } from '@/services/storage-idb';
+import { useDocumentStore } from '@/stores/document-store';
+import { useEditorUIStore } from '@/stores/editor-ui-store';
+import { useEyedropperStore } from '@/stores/eyedropper-store';
+import { usePlaybackStore } from '@/stores/playback-store';
+import { useWebGLStore } from '@/stores/webgl-store';
+
+export interface UseEditorHotkeysOptions {
+  activeComp: CompNode | null;
+  inComp: boolean;
+  onToggleCommandPalette: () => void;
+  onCopySelectedLayers: (cut: boolean) => void;
+  onPasteClipboardLayers: () => void;
+  onAddEffectsLayer: () => void;
+  onSwitchWorkspace: (next: WorkspaceId) => void;
+}
+
+/**
+ * Global editor keyboard shortcuts (`⌘K`, `Esc`, `⌘Z`/`⇧⌘Z`, `⌫`, `⌘D`, `⌘G`, `⌘C`/`X`/`V`,
+ * `Tab` camera scope, single-key tools, and `⌥1..4` workspaces).
+ * Uses a ref to always read fresh callbacks/comp state with zero listener churn.
+ */
+export function useEditorHotkeys(opts: UseEditorHotkeysOptions): void {
+  const optsRef = useRef(opts);
+  optsRef.current = opts;
+
+  useEffect(() => {
+    const getShot = (comp: CompNode | undefined | null) => {
+      const ui = useEditorUIStore.getState();
+      return resolveTargetShot(comp, ui.activeShotId, ui.selectedShotId, usePlaybackStore.getState().currentTime);
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
+
+      const {
+        activeComp,
+        inComp,
+        onToggleCommandPalette,
+        onCopySelectedLayers,
+        onPasteClipboardLayers,
+        onAddEffectsLayer,
+        onSwitchWorkspace,
+      } = optsRef.current;
+
+      const docStore = useDocumentStore.getState();
+      const uiStore = useEditorUIStore.getState();
+      const webglStore = useWebGLStore.getState();
+      const eyedropper = useEyedropperStore.getState();
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        onToggleCommandPalette();
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (
+          window.document.querySelector(
+            '[role="dialog"], [role="alertdialog"], [role="menu"], [data-radix-popper-content-wrapper]',
+          )
+        ) {
+          return;
+        }
+        if (eyedropper.active) {
+          eyedropper.cancelSampling();
+          return;
+        }
+        uiStore.escapeSelection();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.altKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        const snap = docStore.createVersionSnapshot(
+          `Saved ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+          false,
+        );
+        saveSnapshotToIDB(docStore.document.id, snap).catch(() => {});
+        toast.success('Saved snapshot to Version history');
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) docStore.redo();
+        else docStore.undo();
+        return;
+      }
+      if ((e.key === 'Backspace' || e.key === 'Delete') && activeComp) {
+        if (uiStore.selectedLightId) {
+          e.preventDefault();
+          const targetLightId = uiStore.selectedLightId;
+          docStore.mutate('Delete selected light', (draft) => {
+            const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
+            const shot = getShot(comp);
+            if (!shot) return;
+            shot.lights = shot.lights.filter((l) => l.id !== targetLightId);
+          });
+          uiStore.clearSelection();
+          return;
+        }
+        if (uiStore.selectedRoom) {
+          e.preventDefault();
+          docStore.mutate('Remove room', (draft) => {
+            const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
+            const shot = getShot(comp);
+            if (shot) shot.room.enabled = false;
+          });
+          uiStore.clearSelection();
+          return;
+        }
+        const selectedIds = uiStore.selectedLayerIds;
+        if (selectedIds.length > 0) {
+          e.preventDefault();
+          docStore.mutate('Delete selected layers', (draft) => {
+            const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
+            if (!comp) return;
+            for (const id of selectedIds) {
+              for (const s of comp.shots) {
+                if (removeLayerById(s.layers, id)) break;
+              }
+            }
+          });
+          uiStore.clearSelection();
+          return;
+        }
+        if (uiStore.selectedShotId) {
+          e.preventDefault();
+          const targetShotId = uiStore.selectedShotId;
+          let clearedOnly = false;
+          docStore.mutate('Delete shot', (draft) => {
+            const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
+            if (!comp) return;
+            if (comp.shots.length > 1) {
+              comp.shots = comp.shots.filter((s) => s.id !== targetShotId);
+              rippleShotStartTimes(comp);
+            } else {
+              const onlyShot = comp.shots.find((s) => s.id === targetShotId);
+              if (onlyShot) {
+                onlyShot.layers = [];
+                onlyShot.lights = [];
+                onlyShot.room.enabled = false;
+                onlyShot.room.ambience = 0;
+                clearedOnly = true;
+              }
+            }
+          });
+          if (!clearedOnly) {
+            if (uiStore.activeShotId === targetShotId) uiStore.setActiveShot(null);
+            uiStore.clearSelection();
+          }
+          return;
+        }
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd' && activeComp) {
+        const selectedIds = uiStore.selectedLayerIds;
+        if (selectedIds.length > 0) {
+          e.preventDefault();
+          let lastCloneId: string | null = null;
+          docStore.mutate('Duplicate layer', (draft) => {
+            const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
+            const shot = getShot(comp);
+            if (!shot) return;
+            for (const id of selectedIds) {
+              const cloned = duplicateLayerInShot(shot, id);
+              if (cloned) lastCloneId = cloned.id;
+            }
+          });
+          if (lastCloneId) uiStore.selectLayer(lastCloneId);
+          return;
+        }
+      }
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'h' && activeComp) {
+        const selectedIds = uiStore.selectedLayerIds;
+        if (selectedIds.length > 0) {
+          e.preventDefault();
+          docStore.mutate('Toggle layer visibility', (draft) => {
+            const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
+            const shot = getShot(comp);
+            if (!shot) return;
+            for (const id of selectedIds) {
+              updateLayerById(shot.layers, id, (l) => { l.visible = !l.visible; });
+            }
+          });
+          return;
+        }
+      }
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'l' && activeComp) {
+        const selectedIds = uiStore.selectedLayerIds;
+        if (selectedIds.length > 0) {
+          e.preventDefault();
+          docStore.mutate('Toggle layer lock', (draft) => {
+            const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
+            const shot = getShot(comp);
+            if (!shot) return;
+            for (const id of selectedIds) {
+              updateLayerById(shot.layers, id, (l) => { l.locked = !l.locked; });
+            }
+          });
+          return;
+        }
+      }
+      if ((e.metaKey || e.ctrlKey) && (e.key === ']' || e.key === '[') && activeComp) {
+        const selectedIds = uiStore.selectedLayerIds;
+        if (selectedIds.length > 0) {
+          e.preventDefault();
+          const dir = e.key === ']' ? 'front' : 'back';
+          docStore.mutate(dir === 'front' ? 'Bring to front' : 'Send to back', (draft) => {
+            const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
+            const shot = getShot(comp);
+            if (shot) moveLayerOrder(shot.layers, selectedIds[0], dir);
+          });
+          return;
+        }
+      }
+      if (e.altKey && e.key.toLowerCase() === 'c' && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        uiStore.togglePane('comments');
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'g' && activeComp) {
+        const selectedIds = uiStore.selectedLayerIds;
+        if (selectedIds.length > 0) {
+          e.preventDefault();
+          if (e.shiftKey) {
+            docStore.mutate('Ungroup selection', (draft) => {
+              const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
+              const shot = getShot(comp);
+              if (shot) ungroupLayerInShot(shot, selectedIds[0]);
+            });
+          } else {
+            let groupId: string | null = null;
+            docStore.mutate('Group selection', (draft) => {
+              const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
+              const shot = getShot(comp);
+              if (shot) {
+                const grp = groupLayersInShot(shot, selectedIds);
+                if (grp) groupId = grp.id;
+              }
+            });
+            if (groupId) uiStore.selectLayer(groupId);
+          }
+          return;
+        }
+      }
+      if (e.shiftKey && e.key.toLowerCase() === 'g' && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        webglStore.toggleFlag('showLayoutGuides');
+        return;
+      }
+      if (e.shiftKey && (e.key === '"' || e.code === 'Quote') && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        webglStore.toggleFlag('showPixelGrid');
+        return;
+      }
+      if (e.shiftKey && (e.metaKey || e.ctrlKey) && (e.key === '"' || e.code === 'Quote')) {
+        e.preventDefault();
+        webglStore.toggleFlag('snapToPixelGrid');
+        return;
+      }
+      if (e.altKey && e.key.toLowerCase() === 'f' && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        uiStore.setActiveTool('screen');
+        return;
+      }
+      if (e.key.toLowerCase() === 'i' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        if (eyedropper.active) {
+          eyedropper.cancelSampling();
+        } else {
+          eyedropper.startSampling((hex) => {
+            navigator.clipboard?.writeText(`#${hex}`).catch(() => {});
+            toast.success(`Sampled #${hex}`);
+          });
+        }
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'c' && activeComp) {
+        if (uiStore.selectedLayerIds.length > 0) {
+          e.preventDefault();
+          onCopySelectedLayers(false);
+          return;
+        }
+      }
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'x' && activeComp) {
+        if (uiStore.selectedLayerIds.length > 0) {
+          e.preventDefault();
+          onCopySelectedLayers(true);
+          return;
+        }
+      }
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'v' && activeComp) {
+        if (uiStore.clipboardLayers.length > 0) {
+          e.preventDefault();
+          onPasteClipboardLayers();
+          return;
+        }
+      }
+      if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey && activeComp) {
+        if (uiStore.selectedCameraMoveId) {
+          e.preventDefault();
+          const nextScope = uiStore.cycleCameraFrameScope();
+          const shot = getShot(activeComp);
+          const move = shot?.camera.moves?.find((m) => m.id === uiStore.selectedCameraMoveId);
+          if (shot && move) {
+            usePlaybackStore
+              .getState()
+              .seek(shot.startTime + (nextScope === 'start' ? move.startTime : move.startTime + move.duration));
+          }
+          return;
+        }
+      }
+      if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+        const lower = e.key.toLowerCase();
+        if (e.shiftKey && lower === 'a') { uiStore.setActiveTool('animate'); return; }
+        if (e.shiftKey && lower === 'c') { uiStore.setActiveTool('cut'); return; }
+        if (e.shiftKey && lower === 'f') { uiStore.setActiveTool('orbit'); return; }
+        if (e.shiftKey && lower === 'l') { uiStore.setActiveTool('arrow'); return; }
+        if (e.shiftKey && lower === 'i') { uiStore.setSidebarTab('assets'); return; }
+        if (!e.shiftKey) {
+          if (lower === 'k' && !usePlaybackStore.getState().isPlaying) {
+            uiStore.setActiveTool('scale');
+            return;
+          }
+          if (lower === 'v') { uiStore.setActiveTool('select'); return; }
+          if (lower === 'h') { uiStore.setActiveTool('hand'); return; }
+          if (lower === 'g') { uiStore.setActiveTool('move'); return; }
+          if (lower === 'y') { uiStore.setActiveTool('tilt'); return; }
+          if (lower === 'r') { uiStore.setActiveTool('rectangle'); return; }
+          if (lower === 'o') { uiStore.setActiveTool('ellipse'); return; }
+          if (lower === 't') { uiStore.setActiveTool('text'); return; }
+          if (lower === 'p') { uiStore.setActiveTool('pen'); return; }
+          if (lower === 'c') { uiStore.setActiveTool('comment'); return; }
+          if (lower === 'x') { uiStore.setActiveTool('split'); return; }
+          if (lower === 'f') { uiStore.setActiveTool(inComp ? 'frame' : 'comp'); return; }
+          if (lower === 'e') { onAddEffectsLayer(); return; }
+        }
+      }
+      if (!e.altKey) return;
+      if (e.key === '1') onSwitchWorkspace('canvas');
+      else if (e.key === '2') onSwitchWorkspace('generate');
+      else if (e.key === '3') onSwitchWorkspace('audio');
+      else if (e.key === '4') onSwitchWorkspace('footage');
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+}

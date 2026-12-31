@@ -14,7 +14,7 @@ import { StackInputNode } from '@/components/effect-graph/nodes/StackInputNode';
 import { StackOutputNode } from '@/components/effect-graph/nodes/StackOutputNode';
 import { Button } from '@/components/ui/Button';
 import { sortPostEffectsCanonical } from '@/engine/postfx/canonical-order';
-import { findActiveShot } from '@/engine/webgl/SceneGraphBuilder';
+import { resolveTargetShot } from '@/engine/webgl/SceneGraphBuilder';
 import { createEffectNode, createLayer } from '@/model/factories';
 import type { CompNode, PostEffectId } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
@@ -35,11 +35,7 @@ function EffectGraphInner({ comp }: { comp: CompNode }) {
   const selectLayer = useEditorUIStore((s) => s.selectLayer);
   const currentTime = usePlaybackStore((s) => s.currentTime);
 
-  const pinnedId = activeShotId ?? selectedShotId;
-  const shot =
-    (pinnedId ? comp.shots.find((s) => s.id === pinnedId) : null) ??
-    findActiveShot(comp, currentTime) ??
-    comp.shots[0];
+  const shot = resolveTargetShot(comp, activeShotId, selectedShotId, currentTime);
   const effectsLayer = shot?.layers.find((l) => l.type === 'effects');
   const layerNames = (shot?.layers ?? [])
     .filter((l) => l.type !== 'effects')

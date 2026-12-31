@@ -22,6 +22,8 @@ const ALIGN_V_ICONS: ReadonlyArray<{ id: 'top' | 'middle' | 'bottom'; label: str
 export interface TypographySectionProps {
   layer: LayerNode;
   showKeyframes: boolean;
+  onBeginTx: (label: string) => void;
+  onEndTx: (commit: boolean) => void;
   onUpdateLayer: (label: string, fn: (l: LayerNode) => void) => void;
 }
 
@@ -31,6 +33,8 @@ const WEIGHTS = ['Light', 'Regular', 'Medium', 'SemiBold', 'Bold', 'Black'];
 export function TypographySection({
   layer,
   showKeyframes,
+  onBeginTx,
+  onEndTx,
   onUpdateLayer,
 }: TypographySectionProps) {
   const typo = layer.typography;
@@ -86,6 +90,8 @@ export function TypographySection({
           max={400}
           step={1}
           unit="px"
+          onScrubStart={() => onBeginTx('Font size')}
+          onScrubEnd={onEndTx}
           onChange={(fontSize) => patch({ fontSize })}
         />
       </div>
@@ -98,6 +104,8 @@ export function TypographySection({
           max={100}
           step={0.5}
           showKeyframe={showKeyframes}
+          onScrubStart={() => onBeginTx('Letter spacing')}
+          onScrubEnd={onEndTx}
           onChange={(letterSpacing) => patch({ letterSpacing })}
         />
         <NumberField
@@ -107,6 +115,8 @@ export function TypographySection({
           max={4}
           step={0.05}
           showKeyframe={showKeyframes}
+          onScrubStart={() => onBeginTx('Line height')}
+          onScrubEnd={onEndTx}
           onChange={(lineHeight) => patch({ lineHeight })}
         />
       </div>

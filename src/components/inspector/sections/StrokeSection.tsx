@@ -7,10 +7,12 @@ import type { LayerNode, StrokeConfig } from '@/model/project-document';
 export interface StrokeSectionProps {
   layer: LayerNode;
   showKeyframes: boolean;
+  onBeginTx: (label: string) => void;
+  onEndTx: (commit: boolean) => void;
   onUpdateLayer: (label: string, fn: (l: LayerNode) => void) => void;
 }
 
-export function StrokeSection({ layer, showKeyframes, onUpdateLayer }: StrokeSectionProps) {
+export function StrokeSection({ layer, showKeyframes, onBeginTx, onEndTx, onUpdateLayer }: StrokeSectionProps) {
   const s = layer.stroke;
   return (
     <div className="space-y-2 border-b border-border pb-3">
@@ -54,6 +56,8 @@ export function StrokeSection({ layer, showKeyframes, onUpdateLayer }: StrokeSec
               max={100}
               step={0.2}
               showKeyframe={showKeyframes}
+              onScrubStart={() => onBeginTx('Stroke width')}
+              onScrubEnd={onEndTx}
               onChange={(width) => onUpdateLayer('Stroke width', (l) => { l.stroke.width = width; })}
             />
           </div>

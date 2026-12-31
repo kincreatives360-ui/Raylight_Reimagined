@@ -40,25 +40,21 @@ import { Icon } from '@/components/ui/Icon';
 import { Input } from '@/components/ui/Input';
 import { ScrollArea } from '@/components/ui/ScrollArea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/Tooltip';
-import { findActiveShot } from '@/engine/webgl/SceneGraphBuilder';
 import { WebGLCanvas } from '@/engine/webgl/WebGLCanvas';
 import { disposeMediaTexturePool } from '@/engine/media/VideoTexturePool';
-import { rippleShotStartTimes, splitShotAtTime } from '@/engine/timeline/timeline-ops';
+import { resolveTargetShot as resolveCompTargetShot } from '@/engine/webgl/SceneGraphBuilder';
+import { useEditorCommands } from '@/hooks/useEditorCommands';
+import { useEditorHotkeys } from '@/hooks/useEditorHotkeys';
 import {
-  duplicateLayerInShot,
   findLayerById,
-  groupLayersInShot,
-  moveLayerOrder,
   removeLayerById,
-  ungroupLayerInShot,
-  updateLayerById,
 } from '@/lib/layer-tree-ops';
-import { createDefaultComp, createDefaultLight, createEmptyComp, createEmptyShot, createId, createLayer, createProjectDocument } from '@/model/factories';
+import { createDefaultComp, createDefaultLight, createEmptyComp, createId, createLayer, createProjectDocument } from '@/model/factories';
 import type { CompNode, LayerType, ShotNode } from '@/model/project-document';
 import { useTheme } from '@/providers/ThemeProvider';
 import { useRouter, type WorkspaceId } from '@/router';
 import { startAutosaveService } from '@/services/autosave';
-import { deleteProjectFromIDB, loadProjectFromIDB, loadSnapshotsFromIDB, saveProjectToIDB, saveSnapshotToIDB } from '@/services/storage-idb';
+import { loadProjectFromIDB, loadSnapshotsFromIDB, saveProjectToIDB } from '@/services/storage-idb';
 import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
 import { useEyedropperStore } from '@/stores/eyedropper-store';
@@ -95,11 +91,8 @@ export function EditorRoute({
 
   const document = useDocumentStore((s) => s.getEffectiveDocument());
   const mutate = useDocumentStore((s) => s.mutate);
-  const undo = useDocumentStore((s) => s.undo);
-  const redo = useDocumentStore((s) => s.redo);
   const loadDocument = useDocumentStore((s) => s.loadDocument);
   const loadVersions = useDocumentStore((s) => s.loadVersions);
-  const createVersionSnapshot = useDocumentStore((s) => s.createVersionSnapshot);
 
   const workspace = useEditorUIStore((s) => s.activeWorkspace);
   const setActiveWorkspace = useEditorUIStore((s) => s.setActiveWorkspace);
@@ -107,7 +100,6 @@ export function EditorRoute({
   const activeShotId = useEditorUIStore((s) => s.activeShotId);
   const bottomPanel = useEditorUIStore((s) => s.bottomPanel);
   const setActiveComp = useEditorUIStore((s) => s.setActiveComp);
-  const escapeSelection = useEditorUIStore((s) => s.escapeSelection);
   const sidebarTab = useEditorUIStore((s) => s.sidebarTab);
   const setSidebarTab = useEditorUIStore((s) => s.setSidebarTab);
   const rightPanelMode = useEditorUIStore((s) => s.rightPanelMode);
@@ -122,34 +114,21 @@ export function EditorRoute({
   const showPixelGrid = useWebGLStore((s) => s.showPixelGrid);
   const showLayoutGuides = useWebGLStore((s) => s.showLayoutGuides);
   const layoutGridSize = useWebGLStore((s) => s.layoutGridSize);
-  const toggleFlag = useWebGLStore((s) => s.toggleFlag);
 
   const eyedropperActive = useEyedropperStore((s) => s.active);
   const cancelSampling = useEyedropperStore((s) => s.cancelSampling);
 
-  const togglePlay = usePlaybackStore((s) => s.togglePlay);
-  const seek = usePlaybackStore((s) => s.seek);
-  const duration = usePlaybackStore((s) => s.duration);
   const setDuration = usePlaybackStore((s) => s.setDuration);
   const setFps = usePlaybackStore((s) => s.setFps);
-  const timelineZoom = usePlaybackStore((s) => s.timelineZoom);
-  const setTimelineZoom = usePlaybackStore((s) => s.setTimelineZoom);
   const setActiveTool = useEditorUIStore((s) => s.setActiveTool);
   const activeTool = useEditorUIStore((s) => s.activeTool);
   const selectedLayerIds = useEditorUIStore((s) => s.selectedLayerIds);
   const selectLayer = useEditorUIStore((s) => s.selectLayer);
   const clearSelection = useEditorUIStore((s) => s.clearSelection);
-  const togglePane = useEditorUIStore((s) => s.togglePane);
 
   const resolveTargetShot = (comp: CompNode | undefined | null): ShotNode | null => {
-    if (!comp || comp.shots.length === 0) return null;
     const ui = useEditorUIStore.getState();
-    const pinnedId = ui.activeShotId ?? ui.selectedShotId;
-    if (pinnedId) {
-      const pinned = comp.shots.find((s) => s.id === pinnedId);
-      if (pinned) return pinned;
-    }
-    return findActiveShot(comp, usePlaybackStore.getState().currentTime) ?? comp.shots[0] ?? null;
+    return resolveCompTargetShot(comp, ui.activeShotId, ui.selectedShotId, usePlaybackStore.getState().currentTime);
   };
 
   const copySelectedLayers = (cut = false) => {
@@ -267,313 +246,21 @@ export function EditorRoute({
     setDuration(Math.max(0.5, totalDuration));
   }, [activeComp, setDuration, setFps]);
 
-  // Global S02 hotkeys: Undo/Redo, Esc hierarchy unwind, Alt+1..4 workspaces, Shift+G guides, Shift+' pixel grid
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setCommandOpen((v) => !v);
-        return;
-      }
-      if (e.key === 'Escape') {
-        if (
-          window.document.querySelector(
-            '[role="dialog"], [role="alertdialog"], [role="menu"], [data-radix-popper-content-wrapper]',
-          )
-        ) {
-          return;
-        }
-        if (useEyedropperStore.getState().active) {
-          cancelSampling();
-          return;
-        }
-        escapeSelection();
-        return;
-      }
-      if ((e.metaKey || e.ctrlKey) && e.altKey && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        const snap = createVersionSnapshot(
-          `Saved ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
-          false,
-        );
-        saveSnapshotToIDB(useDocumentStore.getState().document.id, snap).catch(() => {});
-        toast.success('Saved snapshot to Version history');
-        return;
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) redo();
-        else undo();
-        return;
-      }
-      if ((e.key === 'Backspace' || e.key === 'Delete') && activeComp) {
-        const uiState = useEditorUIStore.getState();
-        if (uiState.selectedLightId) {
-          e.preventDefault();
-          const targetLightId = uiState.selectedLightId;
-          mutate('Delete selected light', (draft) => {
-            const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-            const shot = resolveTargetShot(comp);
-            if (!shot) return;
-            shot.lights = shot.lights.filter((l) => l.id !== targetLightId);
-          });
-          clearSelection();
-          return;
-        }
-        if (uiState.selectedRoom) {
-          e.preventDefault();
-          mutate('Remove room', (draft) => {
-            const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-            const shot = resolveTargetShot(comp);
-            if (shot) shot.room.enabled = false;
-          });
-          clearSelection();
-          return;
-        }
-        const selectedIds = uiState.selectedLayerIds;
-        if (selectedIds.length > 0) {
-          e.preventDefault();
-          mutate('Delete selected layers', (draft) => {
-            const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-            if (!comp) return;
-            for (const id of selectedIds) {
-              for (const s of comp.shots) {
-                if (removeLayerById(s.layers, id)) break;
-              }
-            }
-          });
-          clearSelection();
-          return;
-        }
-        if (uiState.selectedShotId) {
-          e.preventDefault();
-          const targetShotId = uiState.selectedShotId;
-          let clearedOnly = false;
-          mutate('Delete shot', (draft) => {
-            const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-            if (!comp) return;
-            if (comp.shots.length > 1) {
-              comp.shots = comp.shots.filter((s) => s.id !== targetShotId);
-              rippleShotStartTimes(comp);
-            } else {
-              const onlyShot = comp.shots.find((s) => s.id === targetShotId);
-              if (onlyShot) {
-                onlyShot.layers = [];
-                onlyShot.lights = [];
-                onlyShot.room.enabled = false;
-                onlyShot.room.ambience = 0;
-                clearedOnly = true;
-              }
-            }
-          });
-          if (!clearedOnly) {
-            if (uiState.activeShotId === targetShotId) useEditorUIStore.getState().setActiveShot(null);
-            clearSelection();
-          }
-          return;
-        }
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd' && activeComp) {
-        const selectedIds = useEditorUIStore.getState().selectedLayerIds;
-        if (selectedIds.length > 0) {
-          e.preventDefault();
-          let lastCloneId: string | null = null;
-          mutate('Duplicate layer', (draft) => {
-            const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-            const shot = resolveTargetShot(comp);
-            if (!shot) return;
-            for (const id of selectedIds) {
-              const cloned = duplicateLayerInShot(shot, id);
-              if (cloned) lastCloneId = cloned.id;
-            }
-          });
-          if (lastCloneId) selectLayer(lastCloneId);
-          return;
-        }
-      }
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'h' && activeComp) {
-        const selectedIds = useEditorUIStore.getState().selectedLayerIds;
-        if (selectedIds.length > 0) {
-          e.preventDefault();
-          mutate('Toggle layer visibility', (draft) => {
-            const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-            const shot = resolveTargetShot(comp);
-            if (!shot) return;
-            for (const id of selectedIds) {
-              updateLayerById(shot.layers, id, (l) => { l.visible = !l.visible; });
-            }
-          });
-          return;
-        }
-      }
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'l' && activeComp) {
-        const selectedIds = useEditorUIStore.getState().selectedLayerIds;
-        if (selectedIds.length > 0) {
-          e.preventDefault();
-          mutate('Toggle layer lock', (draft) => {
-            const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-            const shot = resolveTargetShot(comp);
-            if (!shot) return;
-            for (const id of selectedIds) {
-              updateLayerById(shot.layers, id, (l) => { l.locked = !l.locked; });
-            }
-          });
-          return;
-        }
-      }
-      if ((e.metaKey || e.ctrlKey) && (e.key === ']' || e.key === '[') && activeComp) {
-        const selectedIds = useEditorUIStore.getState().selectedLayerIds;
-        if (selectedIds.length > 0) {
-          e.preventDefault();
-          const dir = e.key === ']' ? 'front' : 'back';
-          mutate(dir === 'front' ? 'Bring to front' : 'Send to back', (draft) => {
-            const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-            const shot = resolveTargetShot(comp);
-            if (shot) moveLayerOrder(shot.layers, selectedIds[0], dir);
-          });
-          return;
-        }
-      }
-      if (e.altKey && e.key.toLowerCase() === 'c' && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        togglePane('comments');
-        return;
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'g' && activeComp) {
-        const selectedIds = useEditorUIStore.getState().selectedLayerIds;
-        if (selectedIds.length > 0) {
-          e.preventDefault();
-          if (e.shiftKey) {
-            mutate('Ungroup selection', (draft) => {
-              const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-              const shot = resolveTargetShot(comp);
-              if (shot) ungroupLayerInShot(shot, selectedIds[0]);
-            });
-          } else {
-            mutate('Group selection', (draft) => {
-              const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-              const shot = resolveTargetShot(comp);
-              if (shot) {
-                const grp = groupLayersInShot(shot, selectedIds);
-                if (grp) selectLayer(grp.id);
-              }
-            });
-          }
-          return;
-        }
-      }
-      if (e.shiftKey && e.key.toLowerCase() === 'g' && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        toggleFlag('showLayoutGuides');
-        return;
-      }
-      if (e.shiftKey && (e.key === '"' || e.code === 'Quote') && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        toggleFlag('showPixelGrid');
-        return;
-      }
-      if (e.shiftKey && (e.metaKey || e.ctrlKey) && (e.key === '"' || e.code === 'Quote')) {
-        e.preventDefault();
-        toggleFlag('snapToPixelGrid');
-        return;
-      }
-      if (e.altKey && e.key.toLowerCase() === 'f' && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        setActiveTool('screen');
-        return;
-      }
-      if (e.key.toLowerCase() === 'i' && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        e.preventDefault();
-        if (useEyedropperStore.getState().active) {
-          cancelSampling();
-        } else {
-          useEyedropperStore.getState().startSampling((hex) => {
-            navigator.clipboard?.writeText(`#${hex}`).catch(() => {});
-            toast.success(`Sampled #${hex}`);
-          });
-        }
-        return;
-      }
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'c' && activeComp) {
-        if (useEditorUIStore.getState().selectedLayerIds.length > 0) {
-          e.preventDefault();
-          copySelectedLayers(false);
-          return;
-        }
-      }
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'x' && activeComp) {
-        if (useEditorUIStore.getState().selectedLayerIds.length > 0) {
-          e.preventDefault();
-          copySelectedLayers(true);
-          return;
-        }
-      }
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'v' && activeComp) {
-        if (useEditorUIStore.getState().clipboardLayers.length > 0) {
-          e.preventDefault();
-          pasteClipboardLayers();
-          return;
-        }
-      }
-      // Tab cycles Start/End camera views when a Camera move is selected
-      if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey && activeComp) {
-        const ui = useEditorUIStore.getState();
-        if (ui.selectedCameraMoveId) {
-          e.preventDefault();
-          const nextScope = ui.cycleCameraFrameScope();
-          const shot = resolveTargetShot(activeComp);
-          const move = shot?.camera.moves?.find((m) => m.id === ui.selectedCameraMoveId);
-          if (shot && move) {
-            seek(shot.startTime + (nextScope === 'start' ? move.startTime : move.startTime + move.duration));
-          }
-          return;
-        }
-      }
-      // Single-key tool hotkeys (no Cmd/Ctrl/Alt); transport/shuttle hotkeys live in TransportBar.tsx
-      if (!e.metaKey && !e.ctrlKey && !e.altKey) {
-        const lower = e.key.toLowerCase();
-        if (e.shiftKey && lower === 'a') { setActiveTool('animate'); return; }
-        if (e.shiftKey && lower === 'c') { setActiveTool('cut'); return; }
-        if (e.shiftKey && lower === 'f') { setActiveTool('orbit'); return; }
-        if (e.shiftKey && lower === 'l') { setActiveTool('arrow'); return; }
-        if (e.shiftKey && lower === 'i') { setSidebarTab('assets'); return; }
-        if (!e.shiftKey) {
-          if (lower === 'k' && !usePlaybackStore.getState().isPlaying) {
-            setActiveTool('scale');
-            return;
-          }
-          if (lower === 'v') { setActiveTool('select'); return; }
-          if (lower === 'h') { setActiveTool('hand'); return; }
-          if (lower === 'g') { setActiveTool('move'); return; }
-          if (lower === 'y') { setActiveTool('tilt'); return; }
-          if (lower === 'r') { setActiveTool('rectangle'); return; }
-          if (lower === 'o') { setActiveTool('ellipse'); return; }
-          if (lower === 't') { setActiveTool('text'); return; }
-          if (lower === 'p') { setActiveTool('pen'); return; }
-          if (lower === 'c') { setActiveTool('comment'); return; }
-          if (lower === 'x') { setActiveTool('split'); return; }
-          if (lower === 'f') { setActiveTool(inComp ? 'frame' : 'comp'); return; }
-          if (lower === 'e') { handleAddEffectsLayer(); return; }
-        }
-      }
-      if (!e.altKey) return;
-      if (e.key === '1') switchWorkspace('canvas');
-      else if (e.key === '2') switchWorkspace('generate');
-      else if (e.key === '3') switchWorkspace('audio');
-      else if (e.key === '4') switchWorkspace('footage');
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [projectId, undo, redo, escapeSelection, toggleFlag]);
-
   const switchWorkspace = (next: WorkspaceId) => {
     setActiveWorkspace(next);
     const query = next === 'canvas' ? '' : `?view=${next}`;
     navigate(`/editor/${projectId}${query}`, { replace: true });
   };
+
+  useEditorHotkeys({
+    activeComp,
+    inComp,
+    onToggleCommandPalette: () => setCommandOpen((v) => !v),
+    onCopySelectedLayers: copySelectedLayers,
+    onPasteClipboardLayers: pasteClipboardLayers,
+    onAddEffectsLayer: () => handleAddEffectsLayer(),
+    onSwitchWorkspace: switchWorkspace,
+  });
 
   const handleNewProject = () => {
     const next = createProjectDocument();
@@ -672,203 +359,19 @@ export function EditorRoute({
     toast.success(`Added ${type} light to ${targetName}`);
   };
 
-  const handleExecuteCommand = (commandId: string) => {
-    switch (commandId) {
-      case 'command.new-project': {
-        const next = createProjectDocument();
-        loadDocument(next);
-        navigate(`/editor/${next.id}`);
-        break;
-      }
-      case 'command.switch-project':
-        navigate('/projects');
-        break;
-      case 'command.delete-project':
-        void deleteProjectFromIDB(projectId).catch(() => undefined);
-        toast.success('Deleted project');
-        navigate('/projects');
-        break;
-      case 'command.export-mp4':
-        setExportOpen(true);
-        break;
-      case 'command.canvas.go-to-comp':
-        if (document.canvas.comps[0]) setActiveComp(document.canvas.comps[0].id);
-        break;
-      case 'command.canvas.split-layers':
-        setActiveTool('split');
-        break;
-      case 'command.canvas.back-to-canvas':
-        setActiveComp(null);
-        break;
-      case 'command.play-pause':
-        togglePlay();
-        break;
-      case 'command.go-to-start':
-        seek(0);
-        break;
-      case 'command.go-to-end':
-        seek(duration);
-        break;
-      case 'command.timeline-zoom-in':
-        setTimelineZoom(Math.min(100, timelineZoom + 10));
-        break;
-      case 'command.timeline-zoom-out':
-        setTimelineZoom(Math.max(10, timelineZoom - 10));
-        break;
-      case 'command.timeline-fit':
-        setTimelineZoom(40);
-        break;
-      case 'command.tool.select':
-        setActiveTool('select');
-        break;
-      case 'command.tool.cut':
-        setActiveTool('cut');
-        break;
-      case 'command.split-selected':
-      case 'command.split-all':
-        if (activeComp && activeComp.shots.length > 0) {
-          mutate('Split shot at playhead', (draft) => {
-            const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-            const t = usePlaybackStore.getState().currentTime;
-            const shot = resolveTargetShot(comp);
-            if (comp && shot) splitShotAtTime(comp, shot.id, t);
-          });
-        }
-        break;
-      case 'command.duplicate':
-        if (activeComp) {
-          const ids = useEditorUIStore.getState().selectedLayerIds;
-          if (ids.length > 0) {
-            mutate('Duplicate selection', (draft) => {
-              const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-              const shot = resolveTargetShot(comp);
-              if (!shot) return;
-              for (const id of ids) duplicateLayerInShot(shot, id);
-            });
-          }
-        }
-        break;
-      case 'command.delete':
-        if (activeComp) {
-          const uiState = useEditorUIStore.getState();
-          if (uiState.selectedLightId) {
-            const targetLightId = uiState.selectedLightId;
-            mutate('Delete light', (draft) => {
-              const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-              const shot = resolveTargetShot(comp);
-              if (shot) shot.lights = shot.lights.filter((l) => l.id !== targetLightId);
-            });
-            clearSelection();
-          } else if (uiState.selectedRoom) {
-            mutate('Remove room', (draft) => {
-              const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-              const shot = resolveTargetShot(comp);
-              if (shot) shot.room.enabled = false;
-            });
-            clearSelection();
-          } else {
-            const ids = uiState.selectedLayerIds;
-            if (ids.length > 0) {
-              mutate('Delete selection', (draft) => {
-                const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-                const shot = resolveTargetShot(comp);
-                if (!shot) return;
-                for (const id of ids) removeLayerById(shot.layers, id);
-              });
-              clearSelection();
-            }
-          }
-        }
-        break;
-      case 'command.undo':
-        undo();
-        break;
-      case 'command.redo':
-        redo();
-        break;
-      case 'command.cut':
-        copySelectedLayers(true);
-        break;
-      case 'command.copy':
-        copySelectedLayers(false);
-        break;
-      case 'command.paste':
-        pasteClipboardLayers();
-        break;
-      case 'command.deselect-all':
-        clearSelection();
-        break;
-      case 'command.add-shot':
-        if (activeComp) {
-          let newShotId: string | null = null;
-          let newShotStart = 0;
-          let newTotalDuration = duration;
-          mutate('Add shot', (draft) => {
-            const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-            if (comp) {
-              const shot = createEmptyShot(`Shot ${comp.shots.length + 1}`, 0, 4);
-              comp.shots.push(shot);
-              rippleShotStartTimes(comp);
-              newShotId = shot.id;
-              newShotStart = shot.startTime;
-              newTotalDuration = comp.shots.reduce((sum, s) => sum + s.duration, 0);
-            }
-          });
-          setDuration(Math.max(1, newTotalDuration));
-          if (newShotId) useEditorUIStore.getState().selectShot(newShotId);
-          seek(newShotStart);
-          toast.success('Added new Shot');
-        }
-        break;
-      case 'command.add-text':
-        if (activeComp) {
-          mutate('Add text', (draft) => {
-            const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-            resolveTargetShot(comp)?.layers.unshift(createLayer('text', 'Text'));
-          });
-          toast.success('Added Text layer');
-        }
-        break;
-      case 'command.add-effects-layer':
-        handleAddEffectsLayer();
-        break;
-      case 'command.toggle-sidebar':
-        togglePane('leftSidebar');
-        break;
-      case 'command.toggle-timeline':
-        togglePane('timeline');
-        break;
-      case 'command.toggle-canvas':
-        togglePane('canvas');
-        break;
-      case 'command.toggle-comments':
-        togglePane('comments');
-        break;
-      case 'command.toggle-preview-mode':
-        togglePane('previewMode');
-        break;
-      case 'command.toggle-agent-view':
-        setSidebarTab(sidebarTab === 'agent' ? 'file' : 'agent');
-        break;
-      case 'command.theme.light':
-        setTheme('light');
-        break;
-      case 'command.theme.dark':
-        setTheme('dark');
-        break;
-      case 'command.theme.system':
-        setTheme('system');
-        break;
-      case 'command.keyboard-shortcuts':
-        setShortcutsOpen(true);
-        break;
-      case 'command.editor-settings':
-        setSettingsOpen(true);
-        break;
-      default:
-        break;
-    }
-  };
+  const handleExecuteCommand = useEditorCommands({
+    projectId,
+    activeComp,
+    firstCompId: document.canvas.comps[0]?.id ?? null,
+    navigate,
+    setTheme,
+    onCopySelectedLayers: copySelectedLayers,
+    onPasteClipboardLayers: pasteClipboardLayers,
+    onAddEffectsLayer: () => handleAddEffectsLayer(),
+    onOpenExport: () => setExportOpen(true),
+    onOpenShortcuts: () => setShortcutsOpen(true),
+    onOpenSettings: () => setSettingsOpen(true),
+  });
 
   const leftSidebar = (
     <div className="flex h-full flex-col">

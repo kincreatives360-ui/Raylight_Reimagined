@@ -9,7 +9,7 @@ import {
   type ElementCategoryId,
 } from '@/data/element-catalog';
 import { ALL_BACKGROUND_SHADERS } from '@/engine/shaders/backgrounds';
-import { findActiveShot } from '@/engine/webgl/SceneGraphBuilder';
+import { resolveTargetShot } from '@/engine/webgl/SceneGraphBuilder';
 import { createLayer } from '@/model/factories';
 import type { BackgroundShaderId, LayerType } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
@@ -34,13 +34,8 @@ export function InsertElementBrowser({ compId }: InsertElementBrowserProps) {
     const newLayer = createLayer(type, name);
     mutate(`Insert ${name}`, (draft) => {
       const comp = draft.canvas.comps.find((c) => c.id === compId);
-      if (!comp || comp.shots.length === 0) return;
       const ui = useEditorUIStore.getState();
-      const pinnedId = ui.activeShotId ?? ui.selectedShotId;
-      const targetShot =
-        (pinnedId ? comp.shots.find((s) => s.id === pinnedId) : null) ??
-        findActiveShot(comp, usePlaybackStore.getState().currentTime) ??
-        comp.shots[0];
+      const targetShot = resolveTargetShot(comp, ui.activeShotId, ui.selectedShotId, usePlaybackStore.getState().currentTime);
       if (!targetShot) return;
       newLayer.clipDuration = targetShot.duration;
       targetShot.layers.push(newLayer);

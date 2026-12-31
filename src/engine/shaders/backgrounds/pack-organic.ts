@@ -1,39 +1,7 @@
-import type { BackgroundShaderDefinition } from '@/engine/shaders/backgrounds/types';
-
-const COMMON_HEADER = /* glsl */ `
-precision highp float;
-varying vec2 vUv;
-uniform float uTime;
-uniform vec2 uResolution;
-uniform vec3 uColor;
-uniform vec3 uAccent;
-uniform vec3 uPalette[5];
-uniform float uP0;
-uniform float uP1;
-uniform float uP2;
-uniform float uP3;
-uniform float uAngle;
-
-float hash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-}
-float noise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
-    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
-vec2 rotateUv(vec2 uv, float deg) {
-  float r = radians(deg);
-  float c = cos(r), s = sin(r);
-  vec2 p = uv - 0.5;
-  return vec2(p.x * c - p.y * s, p.x * s + p.y * c) + 0.5;
-}
-`;
+import {
+  COMMON_BG_FRAGMENT_HEADER as COMMON_HEADER,
+  type BackgroundShaderDefinition,
+} from '@/engine/shaders/backgrounds/types';
 
 export const ORGANIC_SHADERS: BackgroundShaderDefinition[] = [
   {
@@ -97,7 +65,8 @@ void main() {
     ],
     fragmentShader: `${COMMON_HEADER}
 void main() {
-  vec2 p = vUv * 2.0 - 1.0;
+  float aspect = uResolution.x / max(1.0, uResolution.y);
+  vec2 p = vec2((vUv.x - 0.5) * 2.0 * aspect, (vUv.y - 0.5) * 2.0);
   float r = length(p);
   float a = atan(p.y, p.x) + r * 2.5 * (uP0 / 100.0) + uTime * 0.5;
   vec2 q = vec2(cos(a), sin(a)) * r * (1.0 + 0.35 * (uP1 / 100.0) * sin(r * 6.0 - uTime));
@@ -155,8 +124,6 @@ void main() {
   },
   {
     id: 'Flow Light',
-    looks: ['Violet', 'Dusk', 'Lagoon', 'Meadow', 'Blush', 'Sky', 'Ember', 'Glade', 'Orchid', 'Dawn'],
-    defaultLook: 'Violet',
     defaultPalette: ['090616', '5B21B6', '8B5CF6', 'C084FC', 'F5D0FE'],
     params: [
       { key: 'speed', label: 'Speed', unit: 'x', defaultValue: 1, min: 0, max: 5, step: 0.1 },

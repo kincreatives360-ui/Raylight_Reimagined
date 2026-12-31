@@ -23,6 +23,28 @@ export function findActiveShot(comp: CompNode, timeSec: number): ShotNode | null
   return comp.shots[comp.shots.length - 1];
 }
 
+/**
+ * Shared shot-targeting resolver: prefers drilled-in `activeShotId`, then `selectedShotId`,
+ * then the shot under `currentTimeSec`, falling back to `comp.shots[0]`.
+ */
+export function resolveTargetShot(
+  comp: CompNode | undefined | null,
+  activeShotId: string | null,
+  selectedShotId: string | null,
+  currentTimeSec: number,
+): ShotNode | null {
+  if (!comp || comp.shots.length === 0) return null;
+  if (activeShotId) {
+    const active = comp.shots.find((s) => s.id === activeShotId);
+    if (active) return active;
+  }
+  if (selectedShotId) {
+    const selected = comp.shots.find((s) => s.id === selectedShotId);
+    if (selected) return selected;
+  }
+  return findActiveShot(comp, currentTimeSec) ?? comp.shots[0] ?? null;
+}
+
 function hasTimeVaryingDeform(layer: LayerNode): boolean {
   return layer.layerEffects.some(
     (fx) =>

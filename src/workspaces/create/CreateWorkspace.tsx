@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { Input } from '@/components/ui/Input';
-import { findActiveShot } from '@/engine/webgl/SceneGraphBuilder';
+import { resolveTargetShot } from '@/engine/webgl/SceneGraphBuilder';
 import { createLayer } from '@/model/factories';
 import type { CompNode, WorkspaceId } from '@/model/project-document';
 import { useCreateStudioStore, type GenerationItem } from '@/stores/create-studio-store';
@@ -91,13 +91,8 @@ export function CreateWorkspace({
 
     mutate(`Insert generated ${item.kind}`, (draft) => {
       const targetComp = draft.canvas.comps.find((c) => c.id === comp.id);
-      if (!targetComp || targetComp.shots.length === 0) return;
       const ui = useEditorUIStore.getState();
-      const pinnedId = ui.activeShotId ?? ui.selectedShotId;
-      const targetShot =
-        (pinnedId ? targetComp.shots.find((s) => s.id === pinnedId) : null) ??
-        findActiveShot(targetComp, usePlaybackStore.getState().currentTime) ??
-        targetComp.shots[0];
+      const targetShot = resolveTargetShot(targetComp, ui.activeShotId, ui.selectedShotId, usePlaybackStore.getState().currentTime);
       if (!targetShot) return;
       newLayer.clipDuration = targetShot.duration;
       targetShot.layers.unshift(newLayer);

@@ -11,7 +11,10 @@ import {
   buildCurvesLutData,
   hueCurveModeToIndex,
 } from '@/engine/postfx/shaders/grading/primary-grade.glsl';
-import { FULLSCREEN_QUAD_VERTEX_SHADER } from '@/engine/shaders/backgrounds/types';
+import {
+  FULLSCREEN_QUAD_VERTEX_SHADER,
+  normalizeBgHex,
+} from '@/engine/shaders/backgrounds/types';
 import type { LayerNode, PostEffectId, PostEffectNode } from '@/model/project-document';
 import { LOOK_PRESETS, type ColorGradeState, type GradeLookId } from '@/stores/video-grade-store';
 
@@ -524,12 +527,16 @@ export class PostFXComposer {
         }
 
         if (colorCtrls[0]?.kind === 'color') {
-          const hex = String(fx.params[colorCtrls[0].key] ?? colorCtrls[0].defaultValue).replace(/^#/, '');
-          mat.uniforms.uColor0.value.set(`#${hex}`);
+          const raw = fx.params[colorCtrls[0].key];
+          mat.uniforms.uColor0.value.set(
+            normalizeBgHex(typeof raw === 'string' ? raw : undefined, colorCtrls[0].defaultValue),
+          );
         }
         if (colorCtrls[1]?.kind === 'color') {
-          const hex = String(fx.params[colorCtrls[1].key] ?? colorCtrls[1].defaultValue).replace(/^#/, '');
-          mat.uniforms.uColor1.value.set(`#${hex}`);
+          const raw = fx.params[colorCtrls[1].key];
+          mat.uniforms.uColor1.value.set(
+            normalizeBgHex(typeof raw === 'string' ? raw : undefined, colorCtrls[1].defaultValue),
+          );
         }
 
         this.quadMesh.material = mat;

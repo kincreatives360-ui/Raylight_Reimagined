@@ -1,39 +1,7 @@
-import type { BackgroundShaderDefinition } from '@/engine/shaders/backgrounds/types';
-
-const COMMON_HEADER = /* glsl */ `
-precision highp float;
-varying vec2 vUv;
-uniform float uTime;
-uniform vec2 uResolution;
-uniform vec3 uColor;
-uniform vec3 uAccent;
-uniform vec3 uPalette[5];
-uniform float uP0;
-uniform float uP1;
-uniform float uP2;
-uniform float uP3;
-uniform float uAngle;
-
-float hash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-}
-float noise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
-    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
-vec2 rotateUv(vec2 uv, float deg) {
-  float r = radians(deg);
-  float c = cos(r), s = sin(r);
-  vec2 p = uv - 0.5;
-  return vec2(p.x * c - p.y * s, p.x * s + p.y * c) + 0.5;
-}
-`;
+import {
+  COMMON_BG_FRAGMENT_HEADER as COMMON_HEADER,
+  type BackgroundShaderDefinition,
+} from '@/engine/shaders/backgrounds/types';
 
 export const OPTICAL_SHADERS: BackgroundShaderDefinition[] = [
   {
@@ -50,7 +18,7 @@ export const OPTICAL_SHADERS: BackgroundShaderDefinition[] = [
     ],
     fragmentShader: `${COMMON_HEADER}
 void main() {
-  vec2 uv = rotateUv(vUv, uAngle);
+  vec2 uv = rotateAspect(vUv, uAngle) + 0.5;
   float slats = max(2.0, 18.0 * (uP0 / 100.0));
   float s = fract(uv.x * slats);
   float refracted = uv.y + (s - 0.5) * 0.08 * (uP1 / 100.0);
@@ -73,7 +41,7 @@ void main() {
     ],
     fragmentShader: `${COMMON_HEADER}
 void main() {
-  vec2 uv = rotateUv(vUv, uAngle) - 0.5;
+  vec2 uv = rotateAspect(vUv, uAngle);
   float rays = max(1.0, 6.0 * (uP0 / 100.0));
   float beam = exp(-abs(uv.y) * (8.0 / max(0.2, uP1 / 100.0)));
   float spectrum = fract(uv.x * rays * 0.25 + uTime * 0.12);
@@ -96,7 +64,8 @@ void main() {
     ],
     fragmentShader: `${COMMON_HEADER}
 void main() {
-  vec2 p = vUv - 0.5;
+  float aspect = uResolution.x / max(1.0, uResolution.y);
+  vec2 p = vec2((vUv.x - 0.5) * aspect, vUv.y - 0.5);
   float r = length(p);
   float targetR = 0.3 * (uP0 / 100.0);
   float ring = exp(-pow((r - targetR) / max(0.05, 0.18 * (uP1 / 100.0)), 2.0));
@@ -109,8 +78,6 @@ void main() {
   },
   {
     id: 'Veil',
-    looks: ['Dusk', 'Ember', 'Jade', 'Silver'],
-    defaultLook: 'Dusk',
     defaultColor: '050601',
     defaultPalette: ['1E1B4B', '4338CA', '6366F1', 'A5B4FC', '050601'],
     params: [
@@ -133,8 +100,6 @@ void main() {
   },
   {
     id: 'Acrylic',
-    looks: ['Ember', 'Coral', 'Rust', 'Opal', 'Umber'],
-    defaultLook: 'Ember',
     defaultPalette: ['1A0B08', '9A3412', 'EA580C', 'FB923C', 'FED7AA'],
     params: [
       { key: 'speed', label: 'Speed', unit: 'x', defaultValue: 1, min: 0, max: 5, step: 0.1 },
