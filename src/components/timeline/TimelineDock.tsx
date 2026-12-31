@@ -11,7 +11,7 @@ import { ShotTrack } from '@/components/timeline/ShotTrack';
 import { TimelineRuler } from '@/components/timeline/TimelineRuler';
 import { TransportBar } from '@/components/timeline/TransportBar';
 import { addCompMarker, rippleShotStartTimes } from '@/engine/timeline/timeline-ops';
-import { createDefaultShot } from '@/model/factories';
+import { createEmptyShot } from '@/model/factories';
 import type { CompNode } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
@@ -27,6 +27,7 @@ export function TimelineDock({ comp }: TimelineDockProps) {
   const mutate = useDocumentStore((s) => s.mutate);
   const bottomPanel = useEditorUIStore((s) => s.bottomPanel);
   const activeShotId = useEditorUIStore((s) => s.activeShotId);
+  const selectShot = useEditorUIStore((s) => s.selectShot);
   const timelineZoom = usePlaybackStore((s) => s.timelineZoom);
   const seek = usePlaybackStore((s) => s.seek);
   const setHoverTime = usePlaybackStore((s) => s.setHoverTime);
@@ -52,14 +53,23 @@ export function TimelineDock({ comp }: TimelineDockProps) {
   const activeShot = activeShotId ? comp.shots.find((s) => s.id === activeShotId) ?? null : null;
 
   const handleAddShot = () => {
+    let newShotId: string | null = null;
+    let newShotStart = 0;
+    let newTotalDuration = totalDuration;
     mutate('Add shot', (draft) => {
       const target = draft.canvas.comps.find((c) => c.id === comp.id);
       if (!target) return;
       const nextNum = target.shots.length + 1;
-      const shot = createDefaultShot(`Shot ${nextNum}`, 0, 4);
+      const shot = createEmptyShot(`Shot ${nextNum}`, 0, 4);
       target.shots.push(shot);
       rippleShotStartTimes(target);
+      newShotId = shot.id;
+      newShotStart = shot.startTime;
+      newTotalDuration = target.shots.reduce((sum, s) => sum + s.duration, 0);
     });
+    setDuration(Math.max(1, newTotalDuration));
+    if (newShotId) selectShot(newShotId);
+    seek(newShotStart);
   };
 
   const handleAddMarker = () => {

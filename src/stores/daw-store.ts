@@ -81,16 +81,7 @@ const INITIAL_TRACKS: DawTrack[] = [
     volumeDb: 0,
     muted: false,
     solo: false,
-    clips: [
-      {
-        id: 'clip_init_1',
-        name: 'Smooth Sweep 01',
-        startSec: 0.46875,
-        durationSec: 1.4,
-        muted: false,
-        color: '#3b82f6',
-      },
-    ],
+    clips: [],
   },
   {
     id: 'trk_music',

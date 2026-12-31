@@ -70,7 +70,7 @@ export function ProjectsDashboard() {
       .then((list) => {
         if (!active) return;
         if (list.length === 0) {
-          const starter = createProjectDocument('default-comp', 'Raylight Demo Project');
+          const starter = createProjectDocument('default-comp', 'Untitled project');
           void saveProjectToIDB(starter);
           hydrateMeta([starter]);
           setProjects([starter]);
@@ -81,7 +81,7 @@ export function ProjectsDashboard() {
       })
       .catch(() => {
         if (!active) return;
-        const fallback = [createProjectDocument('default-comp', 'Raylight Demo Project')];
+        const fallback = [createProjectDocument('default-comp', 'Untitled project')];
         hydrateMeta(fallback);
         setProjects(fallback);
       });

@@ -3,7 +3,6 @@ import { buildShapeGeometry } from '@/engine/actors/shape-geometry';
 import { getCachedImageTexture, getCachedVideoTexture } from '@/engine/media/VideoTexturePool';
 import { applyPerLayerEffects } from '@/engine/shaders/layer-effects/LayerEffectsApplier';
 import { applyBlendMode } from '@/engine/webgl/BlendModes';
-import { createLayerMaskTexture } from '@/engine/webgl/MaskRenderer';
 import { createStrokeMesh } from '@/engine/webgl/StrokeRenderer';
 import type { LayerNode, MediaAsset } from '@/model/project-document';
 
@@ -25,7 +24,6 @@ export function createMediaActor(
       ? getCachedVideoTexture(asset.url, timeSec) ?? undefined
       : getCachedImageTexture(asset.url)
     : undefined;
-  const alphaMap = createLayerMaskTexture(w, h, layer.mask);
 
   const geom =
     layer.cornerRadius > 0
@@ -38,17 +36,15 @@ export function createMediaActor(
         color: texture ? new THREE.Color('#ffffff') : new THREE.Color('#182030'),
         roughness: 0.35,
         metalness: 0.1,
-        transparent: layer.opacity < 100 || Boolean(alphaMap),
+        transparent: layer.opacity < 100,
         opacity: layer.opacity / 100,
-        alphaMap: alphaMap ?? null,
         side: THREE.DoubleSide,
       })
     : new THREE.MeshBasicMaterial({
         map: texture ?? null,
         color: texture ? new THREE.Color('#ffffff') : new THREE.Color('#182030'),
-        transparent: layer.opacity < 100 || Boolean(alphaMap),
+        transparent: layer.opacity < 100,
         opacity: layer.opacity / 100,
-        alphaMap: alphaMap ?? null,
         side: THREE.DoubleSide,
       });
 

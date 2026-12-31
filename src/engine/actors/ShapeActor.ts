@@ -32,7 +32,8 @@ export function createShapeActor(layer: LayerNode, useLitMaterial = true, timeSe
   );
 
   const liquidGlassFx = layer.layerEffects.find((fx) => fx.effectId === 'Liquid glass' && fx.visible);
-  const alphaMap = createLayerMaskTexture(layer.transform.width, layer.transform.height, layer.mask);
+  // GPU SDF mask shader in LayerEffectsApplier handles non-LiquidGlass masks at full 4K resolution
+  const alphaMap = liquidGlassFx ? createLayerMaskTexture(layer.transform.width, layer.transform.height, layer.mask) : null;
   const effectiveOpacity = (layer.opacity / 100) * (layer.fill.enabled ? layer.fill.opacity / 100 : 0);
 
   let material: THREE.Material;

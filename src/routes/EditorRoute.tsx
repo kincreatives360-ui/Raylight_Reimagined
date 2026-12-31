@@ -52,7 +52,7 @@ import {
   ungroupLayerInShot,
   updateLayerById,
 } from '@/lib/layer-tree-ops';
-import { createDefaultComp, createDefaultLight, createDefaultShot, createId, createLayer, createProjectDocument } from '@/model/factories';
+import { createDefaultComp, createDefaultLight, createEmptyComp, createEmptyShot, createId, createLayer, createProjectDocument } from '@/model/factories';
 import type { CompNode, LayerType, ShotNode } from '@/model/project-document';
 import { useTheme } from '@/providers/ThemeProvider';
 import { useRouter, type WorkspaceId } from '@/router';
@@ -143,7 +143,8 @@ export function EditorRoute({
 
   const resolveTargetShot = (comp: CompNode | undefined | null): ShotNode | null => {
     if (!comp || comp.shots.length === 0) return null;
-    const pinnedId = useEditorUIStore.getState().activeShotId;
+    const ui = useEditorUIStore.getState();
+    const pinnedId = ui.activeShotId ?? ui.selectedShotId;
     if (pinnedId) {
       const pinned = comp.shots.find((s) => s.id === pinnedId);
       if (pinned) return pinned;
@@ -330,11 +331,41 @@ export function EditorRoute({
           e.preventDefault();
           mutate('Delete selected layers', (draft) => {
             const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-            const shot = resolveTargetShot(comp);
-            if (!shot) return;
-            for (const id of selectedIds) removeLayerById(shot.layers, id);
+            if (!comp) return;
+            for (const id of selectedIds) {
+              for (const s of comp.shots) {
+                if (removeLayerById(s.layers, id)) break;
+              }
+            }
           });
           clearSelection();
+          return;
+        }
+        if (uiState.selectedShotId) {
+          e.preventDefault();
+          const targetShotId = uiState.selectedShotId;
+          let clearedOnly = false;
+          mutate('Delete shot', (draft) => {
+            const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
+            if (!comp) return;
+            if (comp.shots.length > 1) {
+              comp.shots = comp.shots.filter((s) => s.id !== targetShotId);
+              rippleShotStartTimes(comp);
+            } else {
+              const onlyShot = comp.shots.find((s) => s.id === targetShotId);
+              if (onlyShot) {
+                onlyShot.layers = [];
+                onlyShot.lights = [];
+                onlyShot.room.enabled = false;
+                onlyShot.room.ambience = 0;
+                clearedOnly = true;
+              }
+            }
+          });
+          if (!clearedOnly) {
+            if (uiState.activeShotId === targetShotId) useEditorUIStore.getState().setActiveShot(null);
+            clearSelection();
+          }
           return;
         }
       }
@@ -560,7 +591,11 @@ export function EditorRoute({
     const created = createLayer(type, label);
     mutate(`Add ${label}`, (draft) => {
       const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-      resolveTargetShot(comp)?.layers.unshift(created);
+      const shot = resolveTargetShot(comp);
+      if (shot) {
+        created.clipDuration = shot.duration;
+        shot.layers.unshift(created);
+      }
     });
     selectLayer(created.id);
     setActiveTool('select');
@@ -758,13 +793,23 @@ export function EditorRoute({
         break;
       case 'command.add-shot':
         if (activeComp) {
+          let newShotId: string | null = null;
+          let newShotStart = 0;
+          let newTotalDuration = duration;
           mutate('Add shot', (draft) => {
             const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
             if (comp) {
-              comp.shots.push(createDefaultShot(`Shot ${comp.shots.length + 1}`));
+              const shot = createEmptyShot(`Shot ${comp.shots.length + 1}`, 0, 4);
+              comp.shots.push(shot);
               rippleShotStartTimes(comp);
+              newShotId = shot.id;
+              newShotStart = shot.startTime;
+              newTotalDuration = comp.shots.reduce((sum, s) => sum + s.duration, 0);
             }
           });
+          setDuration(Math.max(1, newTotalDuration));
+          if (newShotId) useEditorUIStore.getState().selectShot(newShotId);
+          seek(newShotStart);
           toast.success('Added new Shot');
         }
         break;
@@ -1006,7 +1051,7 @@ export function EditorRoute({
 
             <div
               onClick={handleViewportClick}
-              className="relative aspect-video w-[86%] max-w-[780px] overflow-hidden rounded-xs border border-border/70 shadow-2xl"
+              className="relative h-full w-full overflow-hidden"
               style={{
                 cursor:
                   activeTool === 'rectangle' ||
@@ -1020,7 +1065,7 @@ export function EditorRoute({
                     : undefined,
               }}
             >
-              <WebGLCanvas comp={activeComp} className="h-full w-full" />
+              <WebGLCanvas comp={activeComp} fullBleedMatte className="h-full w-full" />
               <VectorDrawingOverlay comp={activeComp} shotId={resolveTargetShot(activeComp)?.id ?? null} />
               <CameraHandlesOverlay comp={activeComp} />
               <LightHandlesOverlay comp={activeComp} />
@@ -1056,8 +1101,7 @@ export function EditorRoute({
       ) : document.canvas.comps.length === 0 && document.canvas.looseLayers.length === 0 ? (
         <EmptyOnboarding
           onDrawComp={() => {
-            const comp = createDefaultComp('Comp 1');
-            comp.shots = [createDefaultShot('Shot 1', 0, 4.5)];
+            const comp = createEmptyComp('Comp 1');
             mutate('Draw Comp 1', (draft) => {
               draft.canvas.comps.push(comp);
             });
@@ -1073,7 +1117,7 @@ export function EditorRoute({
           }}
           onImportAep={() => setAepOpen(true)}
           onDrawScreen={() => {
-            const screen = createDefaultComp('Screen 1');
+            const screen = createEmptyComp('Screen 1');
             screen.kind = 'screen';
             screen.width = 1440;
             screen.height = 900;
@@ -1083,7 +1127,7 @@ export function EditorRoute({
             setActiveComp(screen.id);
           }}
           onImportFigma={() => {
-            const screen = createDefaultComp('Figma Frame 1');
+            const screen = createEmptyComp('Figma Frame 1');
             screen.kind = 'screen';
             screen.width = 1440;
             screen.height = 900;

@@ -13,6 +13,7 @@ export interface LayerRowProps {
   layer: LayerNode;
   depth: number;
   selected: boolean;
+  parentShotSelected?: boolean;
   expanded: boolean;
   onToggleExpand: () => void;
   onSelect: (e: MouseEvent) => void;
@@ -54,6 +55,7 @@ export function LayerRow({
   layer,
   depth,
   selected,
+  parentShotSelected = false,
   expanded,
   onToggleExpand,
   onSelect,
@@ -157,7 +159,9 @@ export function LayerRow({
           'group flex h-[25px] w-full cursor-pointer items-center gap-1 rounded-sm pr-1.5 text-xs select-none transition-colors',
           selected
             ? 'bg-primary/20 text-foreground'
-            : 'text-foreground/85 hover:bg-sidebar-accent',
+            : parentShotSelected
+              ? 'bg-primary/35 text-foreground'
+              : 'text-foreground/85 hover:bg-sidebar-accent',
           !layer.visible && 'opacity-45',
           dropMode === 'before' && 'border-t-2 border-primary',
           dropMode === 'after' && 'border-b-2 border-primary',

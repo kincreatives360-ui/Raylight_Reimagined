@@ -1,7 +1,11 @@
 import { useEffect, useRef, type PointerEvent } from 'react';
 import * as THREE from 'three';
 import { evaluateLayerAtTime } from '@/engine/animation/evaluator';
-import { configureCompCamera, type OrbitOffset } from '@/engine/webgl/CameraController';
+import {
+  computeCompMatteRect,
+  configureCompCamera,
+  type OrbitOffset,
+} from '@/engine/webgl/CameraController';
 import { findActiveShot } from '@/engine/webgl/SceneGraphBuilder';
 import { transformToEuler } from '@/engine/webgl/TransformEngine';
 import type { CompNode, LayerNode, Transform3D } from '@/model/project-document';
@@ -14,6 +18,7 @@ export interface SelectionOverlayProps {
   orbit: OrbitOffset;
   viewportWidth: number;
   viewportHeight: number;
+  fullBleedMatte?: boolean;
 }
 
 type HandleCorner = 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'e' | 'w';
@@ -35,10 +40,19 @@ function projectLayerBounds(
   orbit: OrbitOffset,
   viewportW: number,
   viewportH: number,
+  fullBleedMatte = false,
 ): { left: number; top: number; width: number; height: number } | null {
   if (viewportW <= 0 || viewportH <= 0) return null;
   const camera = new THREE.PerspectiveCamera();
-  configureCompCamera(camera, comp.width, comp.height, comp.lensMm, orbit);
+  configureCompCamera(
+    camera,
+    comp.width,
+    comp.height,
+    comp.lensMm,
+    orbit,
+    undefined,
+    fullBleedMatte ? { width: viewportW, height: viewportH, paddingPx: 12 } : undefined,
+  );
   camera.updateMatrixWorld();
 
   const t = layer.transform;
@@ -94,6 +108,7 @@ export function SelectionOverlay({
   orbit,
   viewportWidth,
   viewportHeight,
+  fullBleedMatte = false,
 }: SelectionOverlayProps) {
   const selectedLayerIds = useEditorUIStore((s) => s.selectedLayerIds);
   const currentTime = usePlaybackStore((s) => s.currentTime);
@@ -126,8 +141,11 @@ export function SelectionOverlay({
 
   if (selectedLayers.length === 0) return null;
 
-  const pxToWorldX = comp.width / Math.max(1, viewportWidth);
-  const pxToWorldY = comp.height / Math.max(1, viewportHeight);
+  const matte = fullBleedMatte
+    ? computeCompMatteRect(viewportWidth, viewportHeight, comp.width, comp.height, 12)
+    : { width: viewportWidth, height: viewportHeight };
+  const pxToWorldX = comp.width / Math.max(1, matte.width);
+  const pxToWorldY = comp.height / Math.max(1, matte.height);
 
   const beginResize = (e: PointerEvent<HTMLDivElement>, layer: LayerNode, corner: HandleCorner) => {
     if (e.button !== 0 || layer.locked) return;
@@ -218,7 +236,7 @@ export function SelectionOverlay({
       {selectedLayers.map((layer) => {
         const evaluated = evaluateLayerAtTime(layer, localTimeSec);
         if (!evaluated.visible) return null;
-        const box = projectLayerBounds(evaluated, comp, orbit, viewportWidth, viewportHeight);
+        const box = projectLayerBounds(evaluated, comp, orbit, viewportWidth, viewportHeight, fullBleedMatte);
         if (!box) return null;
         return (
           <div

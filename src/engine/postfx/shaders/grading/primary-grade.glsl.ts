@@ -1,5 +1,20 @@
 import { sampleCubeLut } from '@/engine/postfx/lut-parser';
-import type { ColorGradeState, CurveChannelPoints } from '@/stores/video-grade-store';
+import type { ColorGradeState, CurveChannelPoints, HueCurveMode } from '@/stores/video-grade-store';
+
+export function hueCurveModeToIndex(mode: HueCurveMode): number {
+  switch (mode) {
+    case 'Shift one color':
+      return 0;
+    case 'Saturate one color':
+      return 1;
+    case 'Brighten one color':
+      return 2;
+    case 'Saturation by brightness':
+      return 3;
+    case 'Saturation by saturation':
+      return 4;
+  }
+}
 
 /**
  * WebGL2 (GLSL ES 3.00) Fullscreen Vertex Shader for the Color Grading pass.
@@ -39,6 +54,9 @@ uniform vec3 uLift;
 uniform vec3 uGamma;
 uniform vec3 uGain;
 uniform int uCurvesEnabled;
+uniform int uHueCurveEnabled;
+uniform int uHueCurveMode; // 0=Shift, 1=Saturate, 2=Brighten, 3=SatByLuma, 4=SatBySat
+uniform float uHueCurvePts[6];
 uniform int uLutEnabled;
 uniform float uLutMix;
 uniform int uToneMapping; // 0=Linear, 1=ACES, 2=Filmic, 3=AgX
@@ -60,6 +78,49 @@ float hash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
+}
+
+vec3 rgb2hsl(vec3 c) {
+  float maxC = max(c.r, max(c.g, c.b));
+  float minC = min(c.r, min(c.g, c.b));
+  float l = 0.5 * (maxC + minC);
+  float d = maxC - minC;
+  float s = d < 1e-5 ? 0.0 : d / max(1e-5, 1.0 - abs(2.0 * l - 1.0));
+  float h = 0.0;
+  if (d >= 1e-5) {
+    if (maxC == c.r) h = mod((c.g - c.b) / d, 6.0) / 6.0;
+    else if (maxC == c.g) h = ((c.b - c.r) / d + 2.0) / 6.0;
+    else h = ((c.r - c.g) / d + 4.0) / 6.0;
+    if (h < 0.0) h += 1.0;
+  }
+  return vec3(h, clamp(s, 0.0, 1.0), clamp(l, 0.0, 1.0));
+}
+
+float hue2rgb(float p, float q, float t) {
+  float tt = fract(t);
+  if (tt < 1.0 / 6.0) return p + (q - p) * 6.0 * tt;
+  if (tt < 0.5) return q;
+  if (tt < 2.0 / 3.0) return p + (q - p) * (2.0 / 3.0 - tt) * 6.0;
+  return p;
+}
+
+vec3 hsl2rgb(vec3 hsl) {
+  if (hsl.y < 1e-5) return vec3(hsl.z);
+  float q = hsl.z < 0.5 ? hsl.z * (1.0 + hsl.y) : hsl.z + hsl.y - hsl.z * hsl.y;
+  float p = 2.0 * hsl.z - q;
+  return vec3(
+    hue2rgb(p, q, hsl.x + 1.0 / 3.0),
+    hue2rgb(p, q, hsl.x),
+    hue2rgb(p, q, hsl.x - 1.0 / 3.0)
+  );
+}
+
+float sampleHueCurve6(float x, bool wrap) {
+  float pos = wrap ? fract(x) * 6.0 : clamp(x, 0.0, 1.0) * 5.0;
+  int i0 = clamp(int(floor(pos)), 0, 5);
+  float f = fract(pos);
+  int i1 = wrap ? ((i0 + 1) % 6) : min(5, i0 + 1);
+  return mix(uHueCurvePts[i0], uHueCurvePts[i1], f);
 }
 
 void main() {
@@ -92,6 +153,22 @@ void main() {
     col.r = texture(tCurves, vec2(myR, 0.5)).r;
     col.g = texture(tCurves, vec2(myG, 0.5)).g;
     col.b = texture(tCurves, vec2(myB, 0.5)).b;
+  }
+
+  // 5b. Color (Hue-vs-Hue / Hue-vs-Sat / Hue-vs-Luma / Luma-vs-Sat / Sat-vs-Sat) Curves
+  if (uHueCurveEnabled == 1) {
+    vec3 hsl = rgb2hsl(clamp(col, 0.0, 1.0));
+    bool byHue = uHueCurveMode <= 2;
+    float axis = byHue ? hsl.x : (uHueCurveMode == 3 ? hsl.z : hsl.y);
+    float delta = sampleHueCurve6(axis, byHue) - 0.5;
+    if (uHueCurveMode == 0) {
+      hsl.x = fract(hsl.x + delta * 0.5);
+    } else if (uHueCurveMode == 2) {
+      hsl.z = clamp(hsl.z + delta * 0.5, 0.0, 1.0);
+    } else {
+      hsl.y = clamp(hsl.y * (1.0 + delta * 2.0), 0.0, 1.0);
+    }
+    col = hsl2rgb(hsl);
   }
 
   // 6. Saturation & Vibrance
@@ -172,6 +249,47 @@ function acesScalar(x: number): number {
   return clamp01((x * (a * x + b)) / (x * (c * x + d) + e));
 }
 
+function rgbToHslCpu(r: number, g: number, b: number): [number, number, number] {
+  const maxC = Math.max(r, g, b);
+  const minC = Math.min(r, g, b);
+  const l = 0.5 * (maxC + minC);
+  const d = maxC - minC;
+  const s = d < 1e-5 ? 0 : d / Math.max(1e-5, 1 - Math.abs(2 * l - 1));
+  let h = 0;
+  if (d >= 1e-5) {
+    if (maxC === r) h = (((g - b) / d) % 6) / 6;
+    else if (maxC === g) h = ((b - r) / d + 2) / 6;
+    else h = ((r - g) / d + 4) / 6;
+    if (h < 0) h += 1;
+  }
+  return [h, clamp01(s), clamp01(l)];
+}
+
+function hueToRgbCpu(p: number, q: number, t: number): number {
+  const tt = ((t % 1) + 1) % 1;
+  if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+  if (tt < 0.5) return q;
+  if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+  return p;
+}
+
+function hslToRgbCpu(h: number, s: number, l: number): [number, number, number] {
+  if (s < 1e-5) return [l, l, l];
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  return [hueToRgbCpu(p, q, h + 1 / 3), hueToRgbCpu(p, q, h), hueToRgbCpu(p, q, h - 1 / 3)];
+}
+
+function sampleHueCurveCpu(x: number, pts: number[], wrap: boolean): number {
+  const pos = wrap ? (((x % 1) + 1) % 1) * 6 : clamp01(x) * 5;
+  const i0 = Math.floor(pos) % 6;
+  const f = pos - Math.floor(pos);
+  const i1 = wrap ? (i0 + 1) % 6 : Math.min(5, i0 + 1);
+  const v0 = pts[i0] ?? 0.5;
+  const v1 = pts[i1] ?? 0.5;
+  return v0 + (v1 - v0) * f;
+}
+
 /**
  * Evaluates the exact same Stage S13 color pipeline on CPU RGBA buffers for real-time Scopes.
  */
@@ -214,6 +332,9 @@ export function applyFullGradeToRgba(
 
   const useLut = grade.lutEnabled && grade.parsedLut !== null && grade.lutIntensity > 0;
   const lutMix = clamp01(grade.lutIntensity / 100);
+  const huePts = grade.hueCurvePoints;
+  const useHueCurve = grade.curvesEnabled && huePts.some((v) => Math.abs(v - 0.5) > 0.005);
+  const hueModeIdx = hueCurveModeToIndex(grade.hueCurveMode);
 
   for (let i = 0; i < src.length; i += 4) {
     let r = (src[i] / 255) * expMul;
@@ -238,6 +359,17 @@ export function applyFullGradeToRgba(
       r = evalCurveChannel(clamp01(evalCurveChannel(clamp01(r), grade.curves.master)), grade.curves.r);
       g = evalCurveChannel(clamp01(evalCurveChannel(clamp01(g), grade.curves.master)), grade.curves.g);
       b = evalCurveChannel(clamp01(evalCurveChannel(clamp01(b), grade.curves.master)), grade.curves.b);
+    }
+
+    if (useHueCurve) {
+      let [h, s, l] = rgbToHslCpu(clamp01(r), clamp01(g), clamp01(b));
+      const byHue = hueModeIdx <= 2;
+      const axis = byHue ? h : hueModeIdx === 3 ? l : s;
+      const delta = sampleHueCurveCpu(axis, huePts, byHue) - 0.5;
+      if (hueModeIdx === 0) h = (((h + delta * 0.5) % 1) + 1) % 1;
+      else if (hueModeIdx === 2) l = clamp01(l + delta * 0.5);
+      else s = clamp01(s * (1 + delta * 2));
+      [r, g, b] = hslToRgbCpu(h, s, l);
     }
 
     const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;

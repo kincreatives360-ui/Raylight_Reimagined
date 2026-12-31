@@ -78,18 +78,23 @@ export class BackgroundHost {
 
     this.material.uniforms.uTime.value = timeSec * speed;
     this.material.uniforms.uResolution.value.set(width, height);
-    if (typeof params.color === 'string') {
-      setColorFromHex(this.material.uniforms.uColor.value as THREE.Color, params.color);
-    }
-    if (typeof params.accent === 'string') {
-      setColorFromHex(this.material.uniforms.uAccent.value as THREE.Color, params.accent);
-    }
-    if (background.palette && background.palette.length > 0) {
-      const targetPalette = this.material.uniforms.uPalette.value as THREE.Color[];
-      for (let i = 0; i < 5; i++) {
-        const hex = background.palette[i] ?? background.palette[background.palette.length - 1] ?? '000102';
-        setColorFromHex(targetPalette[i], hex);
-      }
+    setColorFromHex(
+      this.material.uniforms.uColor.value as THREE.Color,
+      typeof params.color === 'string' ? params.color : def.defaultColor,
+    );
+    setColorFromHex(
+      this.material.uniforms.uAccent.value as THREE.Color,
+      typeof params.accent === 'string' ? params.accent : def.defaultAccent,
+      '2E6BE6',
+    );
+    const activePalette =
+      background.palette && background.palette.length > 0
+        ? background.palette
+        : (def.defaultPalette ?? ['000102', '2E6BE6', '7C3AED', 'EC4899', '06B6D4']);
+    const targetPalette = this.material.uniforms.uPalette.value as THREE.Color[];
+    for (let i = 0; i < 5; i++) {
+      const hex = activePalette[i] ?? activePalette[activePalette.length - 1] ?? '000102';
+      setColorFromHex(targetPalette[i], hex);
     }
 
     let slot = 0;

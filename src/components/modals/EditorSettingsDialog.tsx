@@ -19,6 +19,7 @@ export function EditorSettingsDialog({ open, onOpenChange }: EditorSettingsDialo
   const rendererEngine = useWebGLStore((s) => s.rendererEngine);
   const setRendererEngine = useWebGLStore((s) => s.setRendererEngine);
   const activeBackend = useWebGLStore((s) => s.activeBackend);
+  const webglHardwareClass = useWebGLStore((s) => s.webglHardwareClass);
   const gpuTier = useWebGLStore((s) => s.gpuTier);
   const gpuDeviceClass = useWebGLStore((s) => s.gpuDeviceClass);
   const toolbarPosition = useWebGLStore((s) => s.toolbarPosition);
@@ -60,6 +61,7 @@ export function EditorSettingsDialog({ open, onOpenChange }: EditorSettingsDialo
                 <span>Renderer</span>
                 <span className="text-[10px] text-muted-foreground">
                   {activeBackend.toUpperCase()}
+                  {webglHardwareClass ? ` · ${webglHardwareClass}` : ''}
                   {gpuTier ? ` · ${gpuTier} (${gpuDeviceClass ?? 'auto'})` : ''}
                 </span>
               </div>

@@ -32,6 +32,7 @@ export interface EditorUIState {
   activeWorkspace: WorkspaceId;
   activeCompId: string | null;
   activeShotId: string | null;
+  selectedShotId: string | null;
   focusedGroupId: string | null;
   selectedLayerIds: string[];
   selectedBlockIds: string[];
@@ -62,6 +63,7 @@ export interface EditorUIState {
   setActiveWorkspace: (ws: WorkspaceId) => void;
   setActiveComp: (compId: string | null) => void;
   setActiveShot: (shotId: string | null) => void;
+  selectShot: (shotId: string | null) => void;
   setFocusedGroupId: (groupId: string | null) => void;
   selectLayer: (layerId: string, opts?: { additive?: boolean }) => void;
   rangeSelectLayers: (orderedIds: string[], targetId: string) => void;
@@ -93,6 +95,7 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
   activeWorkspace: 'canvas',
   activeCompId: null,
   activeShotId: null,
+  selectedShotId: null,
   focusedGroupId: null,
   selectedLayerIds: [],
   selectedBlockIds: [],
@@ -126,6 +129,7 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
     set({
       activeCompId,
       activeShotId: null,
+      selectedShotId: null,
       focusedGroupId: null,
       selectedLayerIds: [],
       selectedBlockIds: [],
@@ -137,9 +141,21 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
     }),
 
   setActiveShot: (activeShotId) =>
-    set({
+    set((state) => ({
       activeShotId,
+      selectedShotId: activeShotId ?? state.selectedShotId,
       focusedGroupId: null,
+      selectedLayerIds: activeShotId ? [] : state.selectedLayerIds,
+      selectedBlockIds: [],
+      selectedLightId: null,
+      selectedRoom: false,
+      selectedCameraMoveId: null,
+    })),
+
+  selectShot: (selectedShotId) =>
+    set({
+      selectedShotId,
+      selectedLayerIds: [],
       selectedBlockIds: [],
       selectedLightId: null,
       selectedRoom: false,
@@ -153,6 +169,7 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
       if (opts?.additive) {
         const exists = state.selectedLayerIds.includes(layerId);
         return {
+          selectedShotId: null,
           selectedLayerIds: exists
             ? state.selectedLayerIds.filter((id) => id !== layerId)
             : [...state.selectedLayerIds, layerId],
@@ -163,6 +180,7 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
         };
       }
       return {
+        selectedShotId: null,
         selectedLayerIds: [layerId],
         selectedBlockIds: [],
         selectedLightId: null,
@@ -179,6 +197,7 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
       if (a === -1 || b === -1) return { selectedLayerIds: [targetId] };
       const [start, end] = a < b ? [a, b] : [b, a];
       return {
+        selectedShotId: null,
         selectedLayerIds: orderedIds.slice(start, end + 1),
         selectedBlockIds: [],
         selectedLightId: null,
@@ -199,13 +218,14 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
     })),
 
   selectLight: (selectedLightId) =>
-    set({ selectedLightId, selectedRoom: false, selectedCameraMoveId: null, selectedLayerIds: [], selectedBlockIds: [] }),
+    set({ selectedShotId: null, selectedLightId, selectedRoom: false, selectedCameraMoveId: null, selectedLayerIds: [], selectedBlockIds: [] }),
 
   selectRoom: () =>
-    set({ selectedRoom: true, selectedLightId: null, selectedCameraMoveId: null, selectedLayerIds: [], selectedBlockIds: [] }),
+    set({ selectedShotId: null, selectedRoom: true, selectedLightId: null, selectedCameraMoveId: null, selectedLayerIds: [], selectedBlockIds: [] }),
 
   selectCameraMove: (selectedCameraMoveId) =>
     set({
+      selectedShotId: null,
       selectedCameraMoveId,
       cameraFrameScope: 'both',
       selectedLightId: null,
@@ -233,11 +253,11 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
   setEditingDofEffectId: (editingDofEffectId) => set({ editingDofEffectId }),
 
   clearSelection: () =>
-    set({ selectedLayerIds: [], selectedBlockIds: [], selectedLightId: null, selectedRoom: false, selectedCameraMoveId: null, vectorEditLayerId: null }),
+    set({ selectedShotId: null, selectedLayerIds: [], selectedBlockIds: [], selectedLightId: null, selectedRoom: false, selectedCameraMoveId: null, vectorEditLayerId: null }),
 
   /**
    * Unwinds Raylight's observed Escape hierarchy:
-   * AnimationBlock -> Layer/Light/Room/CameraMove -> FreeOrbit -> Shot drill-down -> Comp -> Infinite Canvas
+   * AnimationBlock -> Layer/Light/Room/CameraMove -> Shot selection -> FreeOrbit -> Shot drill-down -> Comp -> Infinite Canvas
    */
   escapeSelection: () =>
     set((state) => {
@@ -246,6 +266,7 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
       if (state.selectedLayerIds.length > 0 || state.selectedLightId || state.selectedRoom || state.selectedCameraMoveId) {
         return { selectedLayerIds: [], selectedLightId: null, selectedRoom: false, selectedCameraMoveId: null };
       }
+      if (state.selectedShotId) return { selectedShotId: null };
       if (state.freeOrbit.active) {
         return { freeOrbit: { yawDeg: 0, pitchDeg: 0, active: false, preset: null } };
       }

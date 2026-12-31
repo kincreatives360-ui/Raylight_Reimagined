@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/Dialog';
 import { importFigmaFrame, type FigmaNodeInput } from '@/importers/figma-importer';
-import { createDefaultComp } from '@/model/factories';
+import { createEmptyComp } from '@/model/factories';
 import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
 
@@ -39,7 +39,7 @@ export function AepImportDialog({
       }
     }
 
-    const comp = createDefaultComp(file.name.replace(/\.(aep|zip)$/i, ''));
+    const comp = createEmptyComp(file.name.replace(/\.(aep|zip)$/i, ''));
     mutate(`Import ${file.name}`, (d) => {
       d.canvas.comps.push(comp);
     });

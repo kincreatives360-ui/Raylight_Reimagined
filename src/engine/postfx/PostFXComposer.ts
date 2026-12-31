@@ -9,6 +9,7 @@ import {
   PRIMARY_GRADE_FRAGMENT_SHADER,
   PRIMARY_GRADE_VERTEX_SHADER,
   buildCurvesLutData,
+  hueCurveModeToIndex,
 } from '@/engine/postfx/shaders/grading/primary-grade.glsl';
 import { FULLSCREEN_QUAD_VERTEX_SHADER } from '@/engine/shaders/backgrounds/types';
 import type { LayerNode, PostEffectId, PostEffectNode } from '@/model/project-document';
@@ -358,6 +359,9 @@ export class PostFXComposer {
         uGamma: { value: new THREE.Vector3(1, 1, 1) },
         uGain: { value: new THREE.Vector3(1, 1, 1) },
         uCurvesEnabled: { value: 0 },
+        uHueCurveEnabled: { value: 0 },
+        uHueCurveMode: { value: 0 },
+        uHueCurvePts: { value: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5] },
         uLutEnabled: { value: 0 },
         uLutMix: { value: 1 },
         uToneMapping: { value: 1 },
@@ -582,6 +586,14 @@ export class PostFXComposer {
       );
 
       mat.uniforms.uCurvesEnabled.value = grade.curvesEnabled ? 1 : 0;
+      const hueActive =
+        grade.curvesEnabled && grade.hueCurvePoints.some((v) => Math.abs(v - 0.5) > 0.005);
+      mat.uniforms.uHueCurveEnabled.value = hueActive ? 1 : 0;
+      mat.uniforms.uHueCurveMode.value = hueCurveModeToIndex(grade.hueCurveMode);
+      const ptsUniform = mat.uniforms.uHueCurvePts.value as number[];
+      for (let i = 0; i < 6; i++) {
+        ptsUniform[i] = grade.hueCurvePoints[i] ?? 0.5;
+      }
       if (grade.curvesEnabled && this.curvesTexture) {
         const curvesKey = buildCurvesCacheKey(grade.curves);
         if (this.lastCurvesKey !== curvesKey) {

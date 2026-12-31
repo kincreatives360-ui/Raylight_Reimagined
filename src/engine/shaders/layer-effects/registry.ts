@@ -76,10 +76,11 @@ export const PER_LAYER_EFFECTS: readonly PerLayerEffectSpec[] = [
   },
   {
     id: 'Layer blur',
-    defaults: { mode: 'Uniform', radius: 16 },
+    defaults: { mode: 'Uniform', radius: 16, angle: 0 },
     params: [
-      { kind: 'select', key: 'mode', label: 'Mode', options: ['Uniform', 'Progressive', 'Radial'], defaultValue: 'Uniform' },
+      { kind: 'select', key: 'mode', label: 'Mode', options: ['Uniform', 'Progressive', 'Directional', 'Radial'], defaultValue: 'Uniform' },
       { kind: 'scrub', key: 'radius', label: 'Blur', unit: 'px', defaultValue: 16, min: 0, max: 160, animatable: true },
+      { kind: 'scrub', key: 'angle', label: 'Angle', unit: '°', defaultValue: 0, min: -180, max: 180, animatable: true },
     ],
   },
   {

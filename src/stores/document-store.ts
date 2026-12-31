@@ -40,7 +40,7 @@ export interface DocumentStoreState {
 }
 
 export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
-  document: createProjectDocument('default-comp', 'Dark cinematic mobile app'),
+  document: createProjectDocument('default-comp', 'Untitled project'),
   history: createHistoryState(100),
   versions: [],
   previewVersionId: null,

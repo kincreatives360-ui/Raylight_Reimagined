@@ -6,6 +6,7 @@ import {
   configureCompCamera,
   evaluateCameraAtTime,
   type OrbitOffset,
+  type ViewportFrameSpec,
 } from '@/engine/webgl/CameraController';
 import { disposeObjectTree, findActiveShot } from '@/engine/webgl/SceneGraphBuilder';
 import type { CompNode } from '@/model/project-document';
@@ -27,6 +28,7 @@ export interface RenderCompFrameOptions {
   gradeOverride?: ColorGradeState | null;
   editingDofEffectId?: string | null;
   interactive?: boolean;
+  viewportFrame?: ViewportFrameSpec;
 }
 
 /**
@@ -50,6 +52,7 @@ export function renderCompFrame(opts: RenderCompFrameOptions): void {
     gradeOverride,
     editingDofEffectId = null,
     interactive = false,
+    viewportFrame,
   } = opts;
 
   if (width <= 0 || height <= 0) return;
@@ -72,7 +75,7 @@ export function renderCompFrame(opts: RenderCompFrameOptions): void {
 
   const localTimeSec = activeShot ? Math.max(0, evalTimeSec - activeShot.startTime) : 0;
   const evaluatedCam = evaluateCameraAtTime(activeShot?.camera, localTimeSec);
-  configureCompCamera(camera, comp.width, comp.height, comp.lensMm, orbit, evaluatedCam);
+  configureCompCamera(camera, comp.width, comp.height, comp.lensMm, orbit, evaluatedCam, viewportFrame);
 
   let resolvedGrade: ColorGradeState | null = null;
   if (gradeOverride !== undefined) {

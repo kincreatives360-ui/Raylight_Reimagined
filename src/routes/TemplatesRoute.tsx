@@ -36,6 +36,14 @@ export function TemplatesRoute() {
           <Badge variant="muted">{templates.length} published</Badge>
         </div>
 
+        {templates.length === 0 ? (
+          <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card/40 p-10 text-center text-xs text-muted-foreground">
+            <div className="font-medium text-foreground">No published templates yet</div>
+            <p className="mt-1 max-w-xs">
+              Publish a project as a template from the Share dialog or project menu to list it here.
+            </p>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {templates.map((tpl) => (
             <div
@@ -64,6 +72,7 @@ export function TemplatesRoute() {
             </div>
           ))}
         </div>
+        )}
       </main>
     </div>
   );

@@ -26,6 +26,14 @@ export function VideosRoute() {
           <Badge variant="muted">{exportedVideos.length} exports</Badge>
         </div>
 
+        {exportedVideos.length === 0 ? (
+          <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card/40 p-10 text-center text-xs text-muted-foreground">
+            <div className="font-medium text-foreground">No exported videos yet</div>
+            <p className="mt-1 max-w-xs">
+              Export a composition from the editor to see your rendered MP4 and WebM videos here.
+            </p>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {exportedVideos.map((vid) => (
             <div
@@ -79,6 +87,7 @@ export function VideosRoute() {
             </div>
           ))}
         </div>
+        )}
       </main>
     </div>
   );

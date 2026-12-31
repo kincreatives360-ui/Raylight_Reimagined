@@ -139,9 +139,13 @@ export function ShotTimelineView({ comp, shot, pixelsPerSecond }: ShotTimelineVi
               type="button"
               onClick={() => setSidebarTab('insert')}
               style={{ width: shotWidthPx }}
-              className="group absolute inset-y-0 left-0 flex cursor-pointer items-center justify-center rounded-md border border-dashed border-transparent transition-colors duration-200 hover:border-primary/40 hover:bg-primary/5"
+              className={
+                shot.layers.length === 0
+                  ? 'group absolute inset-y-0 left-0 flex cursor-pointer items-center justify-center gap-1 rounded-md border border-dashed border-primary/40 bg-primary/5 text-[11px] font-medium text-muted-foreground transition-colors duration-200 hover:border-primary/70 hover:text-foreground'
+                  : 'group absolute inset-y-0 left-0 flex cursor-pointer items-center justify-center rounded-md border border-dashed border-transparent transition-colors duration-200 hover:border-primary/40 hover:bg-primary/5'
+              }
             >
-              <span className="sr-only">Add layer</span>
+              <span className={shot.layers.length === 0 ? '' : 'sr-only'}>+ Add layer</span>
             </button>
           </div>
 

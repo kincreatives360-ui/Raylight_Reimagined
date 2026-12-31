@@ -6,7 +6,8 @@ import { Icon } from '@/components/ui/Icon';
 import { Input } from '@/components/ui/Input';
 import { ScrollArea } from '@/components/ui/ScrollArea';
 import { WebGLCanvas } from '@/engine/webgl/WebGLCanvas';
-import { updateLayerById } from '@/lib/layer-tree-ops';
+import { findLayerById, updateLayerById } from '@/lib/layer-tree-ops';
+import { createId } from '@/model/factories';
 import type { CompNode, WorkspaceId } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
 import { usePlaybackStore } from '@/stores/playback-store';
@@ -58,10 +59,15 @@ export function VideoWorkspace({
   const activeShot =
     activeComp?.shots.find((s) => s.id === selectedShotId) ?? activeComp?.shots[0] ?? null;
 
+  const shotGradeKey = `shot:${activeShot?.id ?? 'default'}`;
   const gradeKey =
     targetScope === 'layer' && selectedLayerId
       ? `layer:${selectedLayerId}`
-      : `shot:${activeShot?.id ?? 'default'}`;
+      : shotGradeKey;
+
+  const shotGrade =
+    useVideoGradeStore((s) => s.gradesByKey[shotGradeKey]) ??
+    useVideoGradeStore.getState().getGrade(shotGradeKey);
 
   const grade =
     useVideoGradeStore((s) => s.gradesByKey[gradeKey]) ??
@@ -97,6 +103,43 @@ export function VideoWorkspace({
 
   const markShotGraded = (graded: boolean) => {
     if (!activeComp || !activeShot) return;
+    if (targetScope === 'layer' && selectedLayerId) {
+      const layerGrade = useVideoGradeStore.getState().getGrade(`layer:${selectedLayerId}`);
+      mutate(graded ? 'Grade layer' : 'Reset layer grade', (draft) => {
+        const shot = draft.canvas.comps
+          .find((c) => c.id === activeComp.id)
+          ?.shots.find((s) => s.id === activeShot.id);
+        if (!shot) return;
+        updateLayerById(shot.layers, selectedLayerId, (layer) => {
+          const existingIdx = layer.layerEffects.findIndex((fx) => fx.effectId === 'Color grade');
+          if (!graded) {
+            if (existingIdx !== -1) layer.layerEffects.splice(existingIdx, 1);
+            return;
+          }
+          const params = {
+            exposure: layerGrade.exposure,
+            contrast: layerGrade.contrast,
+            saturation: layerGrade.saturation,
+            temp: layerGrade.temp,
+            tint: layerGrade.tint,
+            look: layerGrade.look,
+          };
+          if (existingIdx !== -1) {
+            layer.layerEffects[existingIdx].visible = true;
+            layer.layerEffects[existingIdx].params = params;
+          } else {
+            layer.layerEffects.push({
+              id: createId('lfx'),
+              effectId: 'Color grade',
+              visible: true,
+              params,
+            });
+          }
+        });
+      });
+      return;
+    }
+
     const latestGrade = useVideoGradeStore.getState().getGrade(`shot:${activeShot.id}`);
     mutate(graded ? 'Mark shot graded' : 'Reset shot grade', (draft) => {
       const shot = draft.canvas.comps
@@ -210,6 +253,10 @@ export function VideoWorkspace({
                           setSelectedShotId(shot.id);
                           setSelectedLayerId(null);
                           setTargetScope('shot');
+                          const pb = usePlaybackStore.getState();
+                          if (pb.currentTime < shot.startTime || pb.currentTime >= shot.startTime + shot.duration) {
+                            pb.seek(shot.startTime);
+                          }
                         }}
                         className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 truncate text-left"
                       >
@@ -242,6 +289,10 @@ export function VideoWorkspace({
                                   setSelectedShotId(shot.id);
                                   setSelectedLayerId(layer.id);
                                   setTargetScope('layer');
+                                  const pb = usePlaybackStore.getState();
+                                  if (pb.currentTime < shot.startTime || pb.currentTime >= shot.startTime + shot.duration) {
+                                    pb.seek(shot.startTime);
+                                  }
                                 }}
                                 className={`min-w-0 flex-1 cursor-pointer truncate text-left ${
                                   !layer.visible ? 'opacity-45 line-through' : ''
@@ -307,7 +358,8 @@ export function VideoWorkspace({
               <WebGLCanvas
                 comp={activeComp}
                 interactive={false}
-                gradeOverride={bypassGrade ? null : grade}
+                preserveDrawingBuffer
+                gradeOverride={bypassGrade ? null : shotGrade}
                 className="h-full w-full"
               />
 
@@ -346,8 +398,8 @@ export function VideoWorkspace({
       <GradeInspector
         gradeKey={gradeKey}
         targetLabel={
-          targetScope === 'layer' && selectedLayerId
-            ? activeShot?.layers.find((l) => l.id === selectedLayerId)?.name ?? 'Layer'
+          targetScope === 'layer' && selectedLayerId && activeShot
+            ? findLayerById(activeShot.layers, selectedLayerId)?.name ?? 'Layer'
             : activeShot?.name ?? 'Shot 1'
         }
         onMarkGraded={markShotGraded}

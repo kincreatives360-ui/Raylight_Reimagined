@@ -39,6 +39,7 @@ export function LayerContextMenu({
   const selectedLayerIds = useEditorUIStore((s) => s.selectedLayerIds);
   const setInspectorTab = useEditorUIStore((s) => s.setInspectorTab);
   const selectLayer = useEditorUIStore((s) => s.selectLayer);
+  const clearSelection = useEditorUIStore((s) => s.clearSelection);
 
   const runOnShot = (label: string, fn: (shot: NonNullable<ReturnType<typeof getShot>>) => void) => {
     mutate(label, (draft) => {
@@ -213,11 +214,13 @@ export function LayerContextMenu({
 
         <ContextMenuItem
           className="text-destructive"
-          onSelect={() =>
+          onSelect={() => {
+            const ids = selectedLayerIds.includes(layer.id) ? selectedLayerIds : [layer.id];
             runOnShot('Delete layer', (shot) => {
-              removeLayerById(shot.layers, layer.id);
-            })
-          }
+              for (const id of ids) removeLayerById(shot.layers, id);
+            });
+            clearSelection();
+          }}
         >
           <span>Delete layer</span>
           <span className="font-mono text-[10px]">⌫</span>

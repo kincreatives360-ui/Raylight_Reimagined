@@ -4,11 +4,13 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { Input } from '@/components/ui/Input';
+import { findActiveShot } from '@/engine/webgl/SceneGraphBuilder';
 import { createLayer } from '@/model/factories';
 import type { CompNode, WorkspaceId } from '@/model/project-document';
 import { useCreateStudioStore, type GenerationItem } from '@/stores/create-studio-store';
 import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
+import { usePlaybackStore } from '@/stores/playback-store';
 import { AudioGenerators } from '@/workspaces/create/AudioGenerators';
 import { GenerationGallery } from '@/workspaces/create/GenerationGallery';
 import { ImageGeneratorBar } from '@/workspaces/create/ImageGeneratorBar';
@@ -89,7 +91,16 @@ export function CreateWorkspace({
 
     mutate(`Insert generated ${item.kind}`, (draft) => {
       const targetComp = draft.canvas.comps.find((c) => c.id === comp.id);
-      targetComp?.shots[0]?.layers.unshift(newLayer);
+      if (!targetComp || targetComp.shots.length === 0) return;
+      const ui = useEditorUIStore.getState();
+      const pinnedId = ui.activeShotId ?? ui.selectedShotId;
+      const targetShot =
+        (pinnedId ? targetComp.shots.find((s) => s.id === pinnedId) : null) ??
+        findActiveShot(targetComp, usePlaybackStore.getState().currentTime) ??
+        targetComp.shots[0];
+      if (!targetShot) return;
+      newLayer.clipDuration = targetShot.duration;
+      targetShot.layers.unshift(newLayer);
     });
 
     selectLayer(newLayer.id);

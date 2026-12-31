@@ -7,6 +7,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@/components/ui/ContextMenu';
+import { cn } from '@/lib/cn';
 import { duplicateShot, rippleShotStartTimes, splitShotAtTime } from '@/engine/timeline/timeline-ops';
 import type { ShotNode } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
@@ -30,8 +31,12 @@ export function ShotBlock({ compId, shot, pixelsPerSecond }: ShotBlockProps) {
   const commitTransaction = useDocumentStore((s) => s.commitTransaction);
   const abortTransaction = useDocumentStore((s) => s.abortTransaction);
   const setActiveShot = useEditorUIStore((s) => s.setActiveShot);
+  const selectedShotId = useEditorUIStore((s) => s.selectedShotId);
+  const selectShot = useEditorUIStore((s) => s.selectShot);
+  const clearSelection = useEditorUIStore((s) => s.clearSelection);
   const activeTool = useEditorUIStore((s) => s.activeTool);
   const blockLabels = useEditorSettingsStore((s) => s.blockLabels);
+  const isSelected = selectedShotId === shot.id;
 
   const trimRef = useRef<{
     edge: 'start' | 'end';
@@ -106,6 +111,7 @@ export function ShotBlock({ compId, shot, pixelsPerSecond }: ShotBlockProps) {
           role="button"
           tabIndex={0}
           data-ui="timeline.shot-block"
+          data-selected={isSelected || undefined}
           onClick={(e) => {
             if (activeTool === 'cut') {
               const rect = e.currentTarget.getBoundingClientRect();
@@ -116,14 +122,30 @@ export function ShotBlock({ compId, shot, pixelsPerSecond }: ShotBlockProps) {
               });
               return;
             }
+            selectShot(shot.id);
+            const pb = usePlaybackStore.getState();
+            if (pb.currentTime < shot.startTime || pb.currentTime >= shot.startTime + shot.duration) {
+              pb.seek(shot.startTime);
+            }
           }}
-          onDoubleClick={() => setActiveShot(shot.id)}
+          onDoubleClick={() => {
+            setActiveShot(shot.id);
+            const pb = usePlaybackStore.getState();
+            if (pb.currentTime < shot.startTime || pb.currentTime >= shot.startTime + shot.duration) {
+              pb.seek(shot.startTime);
+            }
+          }}
           style={{
             left: leftPx,
             width: widthPx,
             '--layer-color': `var(${shot.colorToken})`,
           } as React.CSSProperties}
-          className="group absolute inset-y-0 flex h-[30px] cursor-grab active:cursor-grabbing items-center overflow-hidden rounded-md border-2 border-(--layer-color)/60 bg-gradient-to-b from-(--layer-color)/20 to-transparent px-2.5 text-[11px] text-foreground/85 transition-colors duration-200 hover:border-(--layer-color) select-none"
+          className={cn(
+            'group absolute inset-y-0 flex h-[30px] cursor-grab active:cursor-grabbing items-center overflow-hidden rounded-md border-2 bg-gradient-to-b from-(--layer-color)/20 to-transparent px-2.5 text-[11px] text-foreground/85 transition-colors duration-200 select-none',
+            isSelected
+              ? 'border-(--layer-color) ring-1 ring-(--layer-color)/50 text-foreground'
+              : 'border-(--layer-color)/60 hover:border-(--layer-color)',
+          )}
         >
           {/* Left Trim Handle with 4x24px centered white pill */}
           <div
@@ -135,7 +157,12 @@ export function ShotBlock({ compId, shot, pixelsPerSecond }: ShotBlockProps) {
             onPointerCancel={endTrim(true)}
             className="absolute bottom-0 left-0 top-0 z-20 flex w-3 cursor-ew-resize items-center justify-center"
           >
-            <span className="h-6 w-1 rounded-full border border-black/20 bg-white/70 opacity-0 transition-opacity group-hover:opacity-100" />
+            <span
+              className={cn(
+                'h-6 w-1 rounded-full border border-black/20 bg-white/70 transition-opacity',
+                isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+              )}
+            />
           </div>
 
           {blockLabels === 'shown' ? (
@@ -154,7 +181,12 @@ export function ShotBlock({ compId, shot, pixelsPerSecond }: ShotBlockProps) {
             onPointerCancel={endTrim(true)}
             className="absolute bottom-0 right-0 top-0 z-20 flex w-3 cursor-ew-resize items-center justify-center"
           >
-            <span className="h-6 w-1 rounded-full border border-black/20 bg-white/70 opacity-0 transition-opacity group-hover:opacity-100" />
+            <span
+              className={cn(
+                'h-6 w-1 rounded-full border border-black/20 bg-white/70 transition-opacity',
+                isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+              )}
+            />
           </div>
         </div>
       </ContextMenuTrigger>
@@ -218,14 +250,32 @@ export function ShotBlock({ compId, shot, pixelsPerSecond }: ShotBlockProps) {
         <ContextMenuItem
           data-ui="timeline.shot.menu.delete"
           className="text-destructive"
-          onSelect={() =>
+          onSelect={() => {
+            let clearedOnly = false;
             mutate('Delete shot', (draft) => {
               const comp = draft.canvas.comps.find((c) => c.id === compId);
-              if (!comp || comp.shots.length <= 1) return;
-              comp.shots = comp.shots.filter((s) => s.id !== shot.id);
-              rippleShotStartTimes(comp);
-            })
-          }
+              if (!comp) return;
+              if (comp.shots.length > 1) {
+                comp.shots = comp.shots.filter((s) => s.id !== shot.id);
+                rippleShotStartTimes(comp);
+              } else {
+                const onlyShot = comp.shots.find((s) => s.id === shot.id);
+                if (onlyShot) {
+                  onlyShot.layers = [];
+                  onlyShot.lights = [];
+                  onlyShot.room.enabled = false;
+                  onlyShot.room.ambience = 0;
+                  clearedOnly = true;
+                }
+              }
+            });
+            if (clearedOnly) {
+              toast.success(`Cleared ${shot.name}`);
+            } else {
+              if (useEditorUIStore.getState().activeShotId === shot.id) setActiveShot(null);
+              clearSelection();
+            }
+          }}
         >
           <span>Delete</span>
           <span className="font-mono text-[10px]">⌫</span>

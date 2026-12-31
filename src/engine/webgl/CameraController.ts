@@ -171,9 +171,57 @@ export function evaluateCameraAtTime(
   return result;
 }
 
+export interface ViewportFrameSpec {
+  width: number;
+  height: number;
+  paddingPx?: number;
+}
+
+export interface CompMatteRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Computes the centered aspect-correct Comp matte cutout inside a full-bleed viewport
+ * (matches raylight.app's full-bleed WebGL canvas + CSS 16:9 matte cutout).
+ */
+export function computeCompMatteRect(
+  viewportW: number,
+  viewportH: number,
+  compW: number,
+  compH: number,
+  paddingPx = 12,
+): CompMatteRect {
+  const availW = Math.max(1, viewportW - paddingPx * 2);
+  const availH = Math.max(1, viewportH - paddingPx * 2);
+  const compAspect = compW / Math.max(1, compH);
+  const availAspect = availW / availH;
+
+  let width: number;
+  let height: number;
+  if (availAspect > compAspect) {
+    height = availH;
+    width = height * compAspect;
+  } else {
+    width = availW;
+    height = width / compAspect;
+  }
+
+  return {
+    left: (viewportW - width) * 0.5,
+    top: (viewportH - height) * 0.5,
+    width,
+    height,
+  };
+}
+
 /**
  * Configures a Three.js PerspectiveCamera to match Comp dimensions, Lens (F mm),
- * evaluated Shot CameraActor moves/animations, and interactive free Orbit offset.
+ * evaluated Shot CameraActor moves/animations, interactive free Orbit offset,
+ * and optional full-bleed viewport matte framing.
  */
 export function configureCompCamera(
   camera: THREE.PerspectiveCamera,
@@ -182,17 +230,32 @@ export function configureCompCamera(
   lensMm: number,
   orbit: OrbitOffset = { yawDeg: 0, pitchDeg: 0 },
   evaluated?: EvaluatedCamera,
+  viewport?: ViewportFrameSpec,
 ): void {
   const baseFov = lensMmToVerticalFov(lensMm);
   const zoomScale = Math.max(0.1, evaluated?.zoomScale ?? 1);
   const fov = Math.min(120, Math.max(5, baseFov / zoomScale));
-  const aspect = compWidth / Math.max(1, compHeight);
+
+  let aspect = compWidth / Math.max(1, compHeight);
+  let visibleHeightScale = 1;
+  if (viewport && viewport.width > 0 && viewport.height > 0) {
+    aspect = viewport.width / viewport.height;
+    const matte = computeCompMatteRect(
+      viewport.width,
+      viewport.height,
+      compWidth,
+      compHeight,
+      viewport.paddingPx ?? 12,
+    );
+    visibleHeightScale = viewport.height / Math.max(1, matte.height);
+  }
+
   camera.fov = fov;
   camera.aspect = aspect;
   camera.near = 1;
   camera.far = 25000;
 
-  const halfHeight = compHeight / 2;
+  const halfHeight = (compHeight * visibleHeightScale) / 2;
   const baseDist = halfHeight / Math.tan(THREE.MathUtils.degToRad(baseFov / 2));
   const dist = Math.max(120, (baseDist + (evaluated?.offsetZ ?? 0)) / Math.max(0.2, evaluated?.dollyScale ?? 1));
 

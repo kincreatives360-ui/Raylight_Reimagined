@@ -4,12 +4,15 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { Input } from '@/components/ui/Input';
+import { findActiveShot } from '@/engine/webgl/SceneGraphBuilder';
 import { countAssetUsage } from '@/lib/layer-tree-ops';
 import { createId, createLayer } from '@/model/factories';
 import type { MediaAsset } from '@/model/project-document';
+import { registerHydratedAssetUrl, saveAssetBlobToIDB } from '@/services/storage-idb';
 import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
 import { useMediaLibraryViewStore } from '@/stores/media-library-view-store';
+import { usePlaybackStore } from '@/stores/playback-store';
 
 export interface AssetsLibraryTabProps {
   compId: string | null;
@@ -35,8 +38,8 @@ export function AssetsLibraryTab({ compId }: AssetsLibraryTabProps) {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
-    mutate('Upload assets', (draft) => {
-      for (const file of Array.from(files)) {
+    const uploadedEntries: Array<{ id: string; file: File; url: string; kind: MediaAsset['kind'] }> =
+      Array.from(files).map((file) => {
         const id = createId('asset');
         const kind: MediaAsset['kind'] = file.type.startsWith('video/')
           ? 'video'
@@ -45,15 +48,25 @@ export function AssetsLibraryTab({ compId }: AssetsLibraryTabProps) {
             : /\.(glb|gltf|obj)$/i.test(file.name)
               ? 'model'
               : 'image';
-        draft.assets[id] = {
-          id,
-          name: file.name,
-          kind,
-          url: URL.createObjectURL(file),
+        const url = URL.createObjectURL(file);
+        registerHydratedAssetUrl(id, url);
+        return { id, file, url, kind };
+      });
+
+    mutate('Upload assets', (draft) => {
+      for (const entry of uploadedEntries) {
+        draft.assets[entry.id] = {
+          id: entry.id,
+          name: entry.file.name,
+          kind: entry.kind,
+          url: entry.url,
           createdAt: new Date().toISOString(),
         };
       }
     });
+    for (const entry of uploadedEntries) {
+      void saveAssetBlobToIDB(entry.id, entry.file).catch(() => {});
+    }
     toast.success(`Uploaded ${files.length} file(s)`);
     e.target.value = '';
   };
@@ -65,12 +78,23 @@ export function AssetsLibraryTab({ compId }: AssetsLibraryTabProps) {
       asset.name,
     );
     layer.assetId = asset.id;
+    let targetShotName = activeComp.shots[0].name;
     mutate(`Add ${asset.name}`, (draft) => {
       const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-      comp?.shots[0]?.layers.push(layer);
+      if (!comp || comp.shots.length === 0) return;
+      const ui = useEditorUIStore.getState();
+      const pinnedId = ui.activeShotId ?? ui.selectedShotId;
+      const targetShot =
+        (pinnedId ? comp.shots.find((s) => s.id === pinnedId) : null) ??
+        findActiveShot(comp, usePlaybackStore.getState().currentTime) ??
+        comp.shots[0];
+      if (!targetShot) return;
+      layer.clipDuration = targetShot.duration;
+      targetShotName = targetShot.name;
+      targetShot.layers.push(layer);
     });
     selectLayer(layer.id);
-    toast.success(`Added ${asset.name} to Shot 1`);
+    toast.success(`Added ${asset.name} to ${targetShotName}`);
   };
 
   const filtered = allAssets

@@ -27,7 +27,7 @@ export function createLayerMaskTexture(
   ctx.fillRect(0, 0, size, size);
 
   const growFrac = mask.grow / Math.max(1, Math.min(width, height));
-  const pad = Math.max(0, 16 - growFrac * size);
+  const pad = Math.max(0, Math.min(size * 0.48, -growFrac * size));
   const featherPx = Math.max(0, (mask.feather / Math.max(1, Math.min(width, height))) * size);
   if (featherPx > 0) {
     ctx.filter = `blur(${featherPx}px)`;

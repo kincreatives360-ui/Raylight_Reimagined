@@ -167,11 +167,18 @@ void main() {
     fragmentShader: `${COMMON_HEADER}
 void main() {
   vec2 p = vUv * (4.0 * max(0.2, uP0 / 100.0));
+  float blurAmt = clamp(uP1 / 100.0, 0.0, 2.0);
   float n = noise(p + uTime * 0.15);
+  if (blurAmt > 0.05) {
+    float spread = blurAmt * 0.22;
+    n = (n * 2.0 + noise(p + vec2(spread, 0.0) + uTime * 0.15) + noise(p - vec2(spread, 0.0) + uTime * 0.15)
+        + noise(p + vec2(0.0, spread) + uTime * 0.15) + noise(p - vec2(0.0, spread) + uTime * 0.15)) / 6.0;
+  }
   float band = sin(n * 18.0 * (uP3 / 100.0)) * 0.5 + 0.5;
   vec3 col = mix(uPalette[0], uPalette[1], n);
   col = mix(col, uPalette[2], band * 0.5 * (uP2 / 100.0));
-  col += uPalette[3] * smoothstep(0.92, 1.0, band) * 0.4;
+  float veinEdge = mix(0.94, 0.72, clamp(blurAmt * 0.5, 0.0, 1.0));
+  col += uPalette[3] * smoothstep(veinEdge, 1.0, band) * 0.4;
   gl_FragColor = vec4(col, 1.0);
 }`,
   },

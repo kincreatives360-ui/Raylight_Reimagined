@@ -11,6 +11,7 @@ import { applyRoomEnvironment } from '@/engine/lighting/RoomEnvironment';
 import { getCachedImageTexture, getCachedVideoTexture } from '@/engine/media/VideoTexturePool';
 import { applyLayerTransform } from '@/engine/webgl/TransformEngine';
 import type { CompNode, LayerNode, MediaAsset, ShotNode } from '@/model/project-document';
+import { useVideoGradeStore } from '@/stores/video-grade-store';
 
 export function findActiveShot(comp: CompNode, timeSec: number): ShotNode | null {
   if (comp.shots.length === 0) return null;
@@ -194,6 +195,7 @@ export function buildShotScene(
   scene.userData.shotId = shot.id;
   scene.userData.assetsRef = assets;
   scene.userData.useLitMaterials = hasCustomLighting;
+  scene.userData.bypassGrade = useVideoGradeStore.getState().bypassGrade;
   scene.userData.lastTimeSec = timeSec;
 
   if (hasCustomLighting) {
@@ -325,7 +327,8 @@ export function updateShotScene(
   if (
     scene.userData.compRef !== comp ||
     scene.userData.shotId !== shot.id ||
-    scene.userData.assetsRef !== assets
+    scene.userData.assetsRef !== assets ||
+    scene.userData.bypassGrade !== useVideoGradeStore.getState().bypassGrade
   ) {
     return false;
   }
@@ -356,7 +359,7 @@ export function disposeObjectTree(root: THREE.Object3D): void {
   root.traverse((obj) => {
     obj.userData.disposed = true;
 
-    const light = obj as THREE.Light;
+    const light = obj as THREE.Light & { shadow?: THREE.LightShadow };
     if (light.isLight && light.shadow?.map) {
       light.shadow.map.dispose();
       light.shadow.map = null;

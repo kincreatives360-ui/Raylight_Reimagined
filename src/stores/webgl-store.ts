@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { GpuDeviceClass, GpuTierName } from '@/engine/webgl/gpu-tier';
+import type { WebGLHardwareClass } from '@/engine/webgl/webgl-probe';
 
 export type PreviewResolution = 'full' | 'half' | 'quarter';
 export type RendererEngine = 'current' | 'new-engine';
@@ -56,12 +57,14 @@ export interface WebGLStoreState extends PersistedWebGLPrefs {
   webglAvailable: boolean;
   contextLost: boolean;
   activeBackend: ActiveGraphicsBackend;
+  webglHardwareClass: WebGLHardwareClass | null;
   gpuTier: GpuTierName | null;
   gpuDeviceClass: GpuDeviceClass | null;
 
   setWebGLAvailable: (available: boolean) => void;
   setContextLost: (lost: boolean) => void;
   setActiveBackend: (backend: ActiveGraphicsBackend) => void;
+  setWebGLHardwareClass: (cls: WebGLHardwareClass) => void;
   setGpuProfile: (tier: GpuTierName, deviceClass: GpuDeviceClass) => void;
   setRendererEngine: (engine: RendererEngine) => void;
   setPreviewResolution: (res: PreviewResolution) => void;
@@ -91,12 +94,14 @@ export const useWebGLStore = create<WebGLStoreState>((set, get) => {
     webglAvailable: true,
     contextLost: false,
     activeBackend: 'webgl2',
+    webglHardwareClass: null,
     gpuTier: null,
     gpuDeviceClass: null,
 
     setWebGLAvailable: (webglAvailable) => set({ webglAvailable }),
     setContextLost: (contextLost) => set({ contextLost }),
     setActiveBackend: (activeBackend) => set({ activeBackend }),
+    setWebGLHardwareClass: (webglHardwareClass) => set({ webglHardwareClass }),
     setGpuProfile: (gpuTier, gpuDeviceClass) => set({ gpuTier, gpuDeviceClass }),
 
     setRendererEngine: (rendererEngine) => {

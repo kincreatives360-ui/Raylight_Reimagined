@@ -37,6 +37,7 @@ export function InspectorShell({
 }: InspectorShellProps) {
   const canvasZoom = useEditorUIStore((s) => s.canvasZoom);
   const setCanvasZoom = useEditorUIStore((s) => s.setCanvasZoom);
+  const selectedShotId = useEditorUIStore((s) => s.selectedShotId);
   const selectedLayerIds = useEditorUIStore((s) => s.selectedLayerIds);
   const selectedRoom = useEditorUIStore((s) => s.selectedRoom);
   const selectedLightId = useEditorUIStore((s) => s.selectedLightId);
@@ -52,7 +53,7 @@ export function InspectorShell({
     inComp &&
     showKeyframes &&
     !selectedCameraMoveId &&
-    (selectedLayerIds.length > 0 || selectedRoom || Boolean(selectedLightId));
+    (Boolean(selectedShotId) || selectedLayerIds.length > 0 || selectedRoom || Boolean(selectedLightId));
 
   return (
     <div className="flex h-full flex-col">
@@ -207,6 +208,7 @@ export function InspectorShell({
             inComp={inComp}
             showFrameRate={showFrameRate}
             showKeyframes={showKeyframes}
+            onOpenExport={onOpenExport}
           />
         ) : null}
       </ScrollArea>

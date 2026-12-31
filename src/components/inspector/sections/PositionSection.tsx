@@ -20,6 +20,8 @@ const ALIGN_ACTIONS: ReadonlyArray<{
 
 export interface PositionSectionProps {
   layer: LayerNode;
+  compWidth: number;
+  compHeight: number;
   showKeyframes: boolean;
   onBeginTx: (label: string) => void;
   onEndTx: (commit: boolean) => void;
@@ -29,6 +31,8 @@ export interface PositionSectionProps {
 
 export function PositionSection({
   layer,
+  compWidth,
+  compHeight,
   showKeyframes,
   onBeginTx,
   onEndTx,
@@ -52,14 +56,17 @@ export function PositionSection({
                   variant="ghost"
                   aria-label={a.label}
                   onClick={() => {
-                    const halfW = t.width / 2;
-                    const halfH = t.height / 2;
-                    if (a.id === 'L') onPatchTransform({ x: Math.round(-960 + halfW) }, 'Align left');
+                    const scale = (t.scale ?? 100) / 100;
+                    const halfW = (t.width * scale) / 2;
+                    const halfH = (t.height * scale) / 2;
+                    const halfCompW = compWidth / 2;
+                    const halfCompH = compHeight / 2;
+                    if (a.id === 'L') onPatchTransform({ x: Math.round(-halfCompW + halfW) }, 'Align left');
                     else if (a.id === 'C') onPatchTransform({ x: 0 }, 'Align center X');
-                    else if (a.id === 'R') onPatchTransform({ x: Math.round(960 - halfW) }, 'Align right');
-                    else if (a.id === 'T') onPatchTransform({ y: Math.round(-540 + halfH) }, 'Align top');
+                    else if (a.id === 'R') onPatchTransform({ x: Math.round(halfCompW - halfW) }, 'Align right');
+                    else if (a.id === 'T') onPatchTransform({ y: Math.round(-halfCompH + halfH) }, 'Align top');
                     else if (a.id === 'M') onPatchTransform({ y: 0 }, 'Align middle Y');
-                    else if (a.id === 'B') onPatchTransform({ y: Math.round(540 - halfH) }, 'Align bottom');
+                    else if (a.id === 'B') onPatchTransform({ y: Math.round(halfCompH - halfH) }, 'Align bottom');
                   }}
                   className="h-5 w-5 px-0 text-muted-foreground hover:text-foreground"
                 >

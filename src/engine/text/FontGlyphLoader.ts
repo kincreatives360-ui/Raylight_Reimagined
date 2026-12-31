@@ -35,5 +35,5 @@ export function textToThreeShapes(font: Font, text: string, fontSize: number): T
     else if (cmd.type === 'C') shapePath.bezierCurveTo(cmd.x1, -cmd.y1, cmd.x2, -cmd.y2, cmd.x, -cmd.y);
   }
 
-  return shapePath.toShapes(true);
+  return shapePath.toShapes();
 }

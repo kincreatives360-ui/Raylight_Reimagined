@@ -58,9 +58,10 @@ export function renderTextToCanvas(
 ): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
 
-  const dpr = 2;
   const w = Math.max(32, Math.round(width));
   const h = Math.max(32, Math.round(height));
+  // Adaptive high-DPI super-sampling (up to 4x, capped at 2048px) for crisp 3D zoom & tilt
+  const dpr = Math.max(2, Math.min(4, Math.floor(2048 / Math.max(w, h))));
   const canvas = document.createElement('canvas');
   canvas.width = w * dpr;
   canvas.height = h * dpr;

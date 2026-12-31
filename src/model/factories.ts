@@ -207,8 +207,54 @@ export function createLayer(type: LayerType, name?: string): LayerNode {
   return base;
 }
 
+/**
+ * Creates a completely clean, empty Shot with zero pre-populated layers, lights, or room HDRI.
+ * Used when the user adds a new Shot or draws a fresh Comp/Screen.
+ */
+export function createEmptyShot(name = 'Shot 1', startTime = 0, duration = 4): ShotNode {
+  return {
+    id: createId('shot'),
+    name,
+    startTime,
+    duration,
+    colorToken: '--color-asset-layer',
+    graded: false,
+    layers: [],
+    camera: {
+      position: { x: 0, y: 0, z: 1800 },
+      target: { x: 0, y: 0, z: 0 },
+      animations: [],
+      moves: [],
+    },
+    room: { enabled: false, ambience: 0, environment: 'Studio' },
+    lights: [],
+  };
+}
+
+/**
+ * Creates a clean Comp starting with a single empty Shot (no hardcoded demo layers).
+ */
+export function createEmptyComp(name = 'Comp 1'): CompNode {
+  return {
+    id: createId('comp'),
+    kind: 'comp',
+    name,
+    canvasPosition: { x: 0, y: 0 },
+    preset: 'Landscape',
+    width: 1920,
+    height: 1080,
+    aspectLocked: false,
+    fps: 30,
+    lensMm: 39,
+    background: { type: 'color', hex: '000102' },
+    shots: [createEmptyShot('Shot 1', 0, 4.5)],
+    markers: [],
+  };
+}
+
 export function createDefaultShot(name = 'Shot 1', startTime = 0, duration = 4.5): ShotNode {
   const effects = createLayer('effects', 'Effects');
+  effects.clipDuration = duration;
   effects.adjustmentEffects = [
     createEffectNode('Color grade'),
     createEffectNode('Depth of field'),
@@ -219,6 +265,7 @@ export function createDefaultShot(name = 'Shot 1', startTime = 0, duration = 4.5
   ];
 
   const rect = createLayer('rectangle', 'Rectangle');
+  rect.clipDuration = duration;
   rect.cornerRadius = 100;
   rect.fill.opacity = 0;
   rect.layerEffects = [
@@ -231,6 +278,7 @@ export function createDefaultShot(name = 'Shot 1', startTime = 0, duration = 4.5
   ];
 
   const phone = createLayer('image', 'Image');
+  phone.clipDuration = duration;
   phone.transform.width = 551;
   phone.transform.height = 1197;
   phone.transform.tiltX = -38;
@@ -238,6 +286,7 @@ export function createDefaultShot(name = 'Shot 1', startTime = 0, duration = 4.5
   if (phone.deviceFrame) phone.deviceFrame.enabled = true;
 
   const group = createLayer('group', 'Group');
+  group.clipDuration = duration;
   group.children = [rect, phone];
 
   return {
@@ -294,7 +343,7 @@ export function createProjectDocument(id = createId('proj'), name = 'Untitled pr
       layoutGridSize: 10,
       layoutGridVisible: false,
       looseLayers: [],
-      comps: [createDefaultComp('Comp 1')],
+      comps: [createEmptyComp('Comp 1')],
     },
     assets: {},
     comments: [],

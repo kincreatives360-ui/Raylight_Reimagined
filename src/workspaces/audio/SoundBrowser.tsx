@@ -11,6 +11,7 @@ import { SFX_SOUND_PACKS, type SfxPackItem } from '@/data/sfx-packs';
 import { dawAudioEngine } from '@/engine/audio/DawAudioEngine';
 import { readAudioMetadata } from '@/engine/audio/id3-reader';
 import { createId } from '@/model/factories';
+import { registerHydratedAssetUrl, saveAssetBlobToIDB } from '@/services/storage-idb';
 import { useCreateStudioStore } from '@/stores/create-studio-store';
 import { useDawStore } from '@/stores/daw-store';
 import { useDocumentStore } from '@/stores/document-store';
@@ -49,6 +50,8 @@ export function SoundBrowser() {
       const meta = await readAudioMetadata(file);
       const id = createId('asset');
       const url = URL.createObjectURL(file);
+      registerHydratedAssetUrl(id, url);
+      void saveAssetBlobToIDB(id, file).catch(() => {});
       const decoded = await dawAudioEngine.decodeAudioFile(url, file);
       mutate(`Upload audio ${meta.title}`, (d) => {
         d.assets[id] = {

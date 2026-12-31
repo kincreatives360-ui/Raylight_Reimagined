@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { buildShapeGeometry } from '@/engine/actors/shape-geometry';
 import { DEVICE_FRAME_SPECS } from '@/engine/assets/devices/device-specs';
 import { getCachedImageTexture, getCachedVideoTexture } from '@/engine/media/VideoTexturePool';
+import { applyPerLayerEffects } from '@/engine/shaders/layer-effects/LayerEffectsApplier';
+import { createLayerMaskTexture } from '@/engine/webgl/MaskRenderer';
 import type { LayerNode, MediaAsset } from '@/model/project-document';
 
 /**
@@ -52,8 +54,11 @@ export function createDeviceFrameActor(
   const reflection = (frame?.reflection ?? 100) / 100;
 
   const screenGeom = new THREE.PlaneGeometry(w, h);
+  const screenAlphaMap = createLayerMaskTexture(w, h, layer.mask);
   const screenMat = new THREE.MeshPhysicalMaterial({
     map: screenTex ?? null,
+    alphaMap: screenAlphaMap ?? null,
+    transparent: Boolean(screenAlphaMap),
     color: new THREE.Color('#ffffff'),
     roughness: Math.max(0.03, 0.35 - gloss * 0.3),
     metalness: 0.05,
@@ -66,6 +71,16 @@ export function createDeviceFrameActor(
   if (spec.hasBrowserChrome) screenMesh.position.y = -18;
   screenMesh.userData.layerId = layer.id;
   group.add(screenMesh);
+
+  if (layer.layerEffects.some((fx) => fx.visible)) {
+    applyPerLayerEffects(group, screenMesh, layer, {
+      width: w,
+      height: h,
+      texture: screenTex ?? null,
+      fillHex: '182030',
+      timeSec,
+    });
+  }
 
   // 3. Dynamic Island (iPhone)
   if (spec.hasDynamicIsland) {

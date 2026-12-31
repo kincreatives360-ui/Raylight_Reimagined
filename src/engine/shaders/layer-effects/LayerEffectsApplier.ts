@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { LayerNode } from '@/model/project-document';
-import { LOOK_PRESETS, type GradeLookId } from '@/stores/video-grade-store';
+import { LOOK_PRESETS, useVideoGradeStore, type GradeLookId } from '@/stores/video-grade-store';
 
 const SPECTRUM_PALETTES: Record<string, [string, string, string]> = {
   'Retro Pop': ['#FF5F6D', '#FFC371', '#38BDF8'],
@@ -97,6 +97,16 @@ uniform vec2 uContentSize;
 uniform float uCornerRadius;
 uniform float uIsEllipse;
 uniform float uBlurPx;
+uniform float uBlurMode; // 0=Uniform, 1=Progressive, 2=Directional, 3=Radial
+uniform float uBlurAngle;
+
+// GPU Analytical SDF Feathered Mask (resolution-independent 4K crispness)
+uniform float uMaskEnabled;
+uniform float uMaskEllipse;
+uniform float uMaskGrow;
+uniform float uMaskFeather;
+uniform float uMaskInvert;
+uniform float uMaskOpacity;
 
 // Filters & Color Grade
 uniform float uBrightness;
@@ -104,6 +114,8 @@ uniform float uContrast;
 uniform float uSaturate;
 uniform float uHueRad;
 uniform float uExposure;
+uniform float uTemp;
+uniform float uTint;
 
 // Screen overlay (LCD/OLED/CRT/LED)
 uniform float uScreenEnabled;
@@ -150,26 +162,72 @@ void main() {
     col = sampleLayerAt(localPos);
   } else {
     float angleOffset = ign(gl_FragCoord.xy) * 6.2831853;
-    vec4 acc = vec4(0.0);
-    float totalW = 0.0;
-    for (int i = 0; i < 16; i++) {
-      float fi = float(i);
-      float rad = sqrt((fi + 0.5) / 16.0) * uBlurPx;
-      float theta = fi * 2.39996323 + angleOffset;
-      float w = exp(-1.6 * (fi / 16.0));
-      vec4 s = sampleLayerAt(localPos + vec2(cos(theta), sin(theta)) * rad);
-      acc += vec4(s.rgb * s.a, s.a) * w;
-      totalW += w;
+    float effectiveBlur = uBlurPx;
+    vec2 blurDir = vec2(cos(uBlurAngle), sin(uBlurAngle));
+
+    if (uBlurMode > 0.5 && uBlurMode < 1.5) {
+      // Progressive gradient blur along uBlurAngle
+      vec2 normUv = localPos / max(vec2(1.0), uContentSize);
+      float ramp = clamp(dot(normUv, blurDir) + 0.5, 0.0, 1.0);
+      effectiveBlur = uBlurPx * smoothstep(0.05, 0.95, ramp);
+    } else if (uBlurMode > 2.5) {
+      // Radial blur increasing from center to edges
+      vec2 normUv = localPos / max(vec2(1.0), uContentSize * 0.5);
+      effectiveBlur = uBlurPx * clamp(length(normUv), 0.0, 1.0);
     }
-    float outA = acc.a / max(0.0001, totalW);
-    col = vec4(outA > 0.0005 ? (acc.rgb / max(0.0001, acc.a)) : vec3(0.0), outA);
+
+    if (effectiveBlur < 0.25) {
+      col = sampleLayerAt(localPos);
+    } else {
+      vec4 acc = vec4(0.0);
+      float totalW = 0.0;
+      if (uBlurMode > 1.5 && uBlurMode < 2.5) {
+        // Directional 16-tap linear streak blur along uBlurAngle
+        float jitter = (ign(gl_FragCoord.xy) - 0.5) / 8.0;
+        for (int i = 0; i < 16; i++) {
+          float t = ((float(i) + 0.5) / 16.0 - 0.5) * 2.0 + jitter;
+          float w = exp(-2.2 * t * t);
+          vec4 s = sampleLayerAt(localPos + blurDir * (t * effectiveBlur));
+          acc += vec4(s.rgb * s.a, s.a) * w;
+          totalW += w;
+        }
+      } else {
+        // Uniform / Progressive / Radial 16-tap IGN-rotated Vogel disk
+        for (int i = 0; i < 16; i++) {
+          float fi = float(i);
+          float rad = sqrt((fi + 0.5) / 16.0) * effectiveBlur;
+          float theta = fi * 2.39996323 + angleOffset;
+          float w = exp(-1.6 * (fi / 16.0));
+          vec4 s = sampleLayerAt(localPos + vec2(cos(theta), sin(theta)) * rad);
+          acc += vec4(s.rgb * s.a, s.a) * w;
+          totalW += w;
+        }
+      }
+      float outA = acc.a / max(0.0001, totalW);
+      col = vec4(outA > 0.0005 ? (acc.rgb / max(0.0001, acc.a)) : vec3(0.0), outA);
+    }
+  }
+
+  // GPU Analytical SDF Feathered Layer Mask (zero 256x256 Canvas2D pixelation)
+  if (uMaskEnabled > 0.5) {
+    vec2 halfM = max(vec2(2.0), uContentSize * 0.5 + vec2(uMaskGrow));
+    float md = uMaskEllipse > 0.5
+      ? (length(localPos / halfM) - 1.0) * min(halfM.x, halfM.y)
+      : sdRoundedBox(localPos, halfM, min(uCornerRadius, min(halfM.x, halfM.y)));
+    float feather = max(0.75, uMaskFeather);
+    float mAlpha = 1.0 - smoothstep(-feather, feather, md);
+    if (uMaskInvert > 0.5) mAlpha = 1.0 - mAlpha;
+    col.a *= mix(1.0 - uMaskOpacity, 1.0, mAlpha);
   }
 
   if (col.a < 0.002) discard;
 
-  // Exposure + Brightness + Contrast + Saturation + Hue rotate
+  // Exposure + Brightness + Contrast + Temp/Tint + Saturation + Hue rotate
   vec3 rgb = col.rgb * pow(2.0, uExposure) * uBrightness;
   rgb = (rgb - 0.5) * uContrast + 0.5;
+  rgb.r += uTemp * 0.18;
+  rgb.b -= uTemp * 0.18;
+  rgb.g += uTint * 0.12;
   float lum = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
   rgb = mix(vec3(lum), rgb, uSaturate);
   if (abs(uHueRad) > 0.001) {
@@ -334,7 +392,8 @@ export function applyPerLayerEffects(
   },
 ): void {
   const visibleFx = layer.layerEffects.filter((fx) => fx.visible);
-  if (visibleFx.length === 0) return;
+  const hasGpuMask = Boolean(layer.mask.enabled && layer.mask.visible);
+  if (visibleFx.length === 0 && !hasGpuMask) return;
 
   const { width: w, height: h, texture = null, fillHex = layer.fill.color, isEllipse = false, timeSec = 0 } = opts;
   const layerOpacity = layer.opacity / 100;
@@ -423,14 +482,21 @@ export function applyPerLayerEffects(
   // 3. Surface Shader Effects (Layer blur, Filters, Color grade, Screen, Spectrum)
   const blurFx = visibleFx.find((fx) => fx.effectId === 'Layer blur');
   const filtersFx = visibleFx.find((fx) => fx.effectId === 'Filters' || fx.effectId === 'Backdrop filters');
-  const gradeFx = visibleFx.find((fx) => fx.effectId === 'Color grade');
+  const gradeFx = useVideoGradeStore.getState().bypassGrade
+    ? undefined
+    : visibleFx.find((fx) => fx.effectId === 'Color grade');
   const screenFx = visibleFx.find((fx) => fx.effectId === 'Screen');
   const spectrumFx = visibleFx.find((fx) => fx.effectId === 'Spectrum');
   const backdropBlurFx = visibleFx.find((fx) => fx.effectId === 'Backdrop blur');
 
-  if (blurFx || filtersFx || gradeFx || screenFx || spectrumFx) {
+  if (blurFx || filtersFx || gradeFx || screenFx || spectrumFx || hasGpuMask) {
     const blurPx = blurFx ? Number(blurFx.params.radius ?? 16) : 0;
-    const pad = blurPx > 0.25 ? blurPx * 2.5 + 8 : 0;
+    const blurModeStr = blurFx ? String(blurFx.params.mode ?? 'Uniform') : 'Uniform';
+    const blurMode =
+      blurModeStr === 'Progressive' ? 1 : blurModeStr === 'Directional' ? 2 : blurModeStr === 'Radial' ? 3 : 0;
+    const blurAngleRad = blurFx ? THREE.MathUtils.degToRad(Number(blurFx.params.angle ?? 0)) : 0;
+    const maskPad = hasGpuMask ? Math.max(0, layer.mask.grow) + Math.max(0, layer.mask.feather) : 0;
+    const pad = blurPx > 0.25 ? blurPx * 2.5 + 8 + maskPad : maskPad;
     const quadW = w + pad * 2;
     const quadH = h + pad * 2;
 
@@ -440,12 +506,15 @@ export function applyPerLayerEffects(
     const brightness = filtersFx ? Number(filtersFx.params.brightness ?? 100) / 100 : 1;
     const contrast =
       (filtersFx ? Number(filtersFx.params.contrast ?? 100) / 100 : 1) *
+      (gradeFx ? Number(gradeFx.params.contrast ?? 100) / 100 : 1) *
       ((lookPreset?.contrast ?? 100) / 100);
     const saturate =
       (filtersFx ? Number(filtersFx.params.saturate ?? 100) / 100 : 1) *
       (gradeFx ? Number(gradeFx.params.saturation ?? 100) / 100 : 1) *
       ((lookPreset?.saturation ?? 100) / 100);
     const hueRad = filtersFx ? THREE.MathUtils.degToRad(Number(filtersFx.params.hueRotate ?? 0)) : 0;
+    const temp = ((gradeFx ? Number(gradeFx.params.temp ?? 0) : 0) + (lookPreset?.temp ?? 0)) / 100;
+    const tint = ((gradeFx ? Number(gradeFx.params.tint ?? 0) : 0) + (lookPreset?.tint ?? 0)) / 100;
 
     const specKey = spectrumFx ? String(spectrumFx.params.preset ?? 'Retro Pop') : 'Retro Pop';
     const [sc0, sc1, sc2] = SPECTRUM_PALETTES[specKey] ?? SPECTRUM_PALETTES['Retro Pop'];
@@ -467,11 +536,21 @@ export function applyPerLayerEffects(
         uCornerRadius: { value: layer.cornerRadius },
         uIsEllipse: { value: isEllipse ? 1 : 0 },
         uBlurPx: { value: blurPx },
+        uBlurMode: { value: blurMode },
+        uBlurAngle: { value: blurAngleRad },
+        uMaskEnabled: { value: hasGpuMask ? 1 : 0 },
+        uMaskEllipse: { value: layer.mask.shape === 'ellipse' ? 1 : 0 },
+        uMaskGrow: { value: layer.mask.grow },
+        uMaskFeather: { value: layer.mask.feather },
+        uMaskInvert: { value: layer.mask.invert ? 1 : 0 },
+        uMaskOpacity: { value: Math.min(1, Math.max(0, layer.mask.opacity / 100)) },
         uBrightness: { value: brightness },
         uContrast: { value: contrast },
         uSaturate: { value: saturate },
         uHueRad: { value: hueRad },
         uExposure: { value: exposure },
+        uTemp: { value: temp },
+        uTint: { value: tint },
         uScreenEnabled: { value: screenFx ? 1 : 0 },
         uPixelSize: { value: screenFx ? Number(screenFx.params.pixelSize ?? 4) : 4 },
         uScanlines: { value: screenFx ? Number(screenFx.params.scanlines ?? 40) / 100 : 0 },

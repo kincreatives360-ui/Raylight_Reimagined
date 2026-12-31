@@ -14,10 +14,12 @@ import { StackInputNode } from '@/components/effect-graph/nodes/StackInputNode';
 import { StackOutputNode } from '@/components/effect-graph/nodes/StackOutputNode';
 import { Button } from '@/components/ui/Button';
 import { sortPostEffectsCanonical } from '@/engine/postfx/canonical-order';
+import { findActiveShot } from '@/engine/webgl/SceneGraphBuilder';
 import { createEffectNode, createLayer } from '@/model/factories';
 import type { CompNode, PostEffectId } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
+import { usePlaybackStore } from '@/stores/playback-store';
 
 const NODE_TYPES = {
   stackInput: StackInputNode,
@@ -29,9 +31,15 @@ function EffectGraphInner({ comp }: { comp: CompNode }) {
   const { fitView } = useReactFlow();
   const mutate = useDocumentStore((s) => s.mutate);
   const activeShotId = useEditorUIStore((s) => s.activeShotId);
+  const selectedShotId = useEditorUIStore((s) => s.selectedShotId);
   const selectLayer = useEditorUIStore((s) => s.selectLayer);
+  const currentTime = usePlaybackStore((s) => s.currentTime);
 
-  const shot = comp.shots.find((s) => s.id === activeShotId) ?? comp.shots[0];
+  const pinnedId = activeShotId ?? selectedShotId;
+  const shot =
+    (pinnedId ? comp.shots.find((s) => s.id === pinnedId) : null) ??
+    findActiveShot(comp, currentTime) ??
+    comp.shots[0];
   const effectsLayer = shot?.layers.find((l) => l.type === 'effects');
   const layerNames = (shot?.layers ?? [])
     .filter((l) => l.type !== 'effects')

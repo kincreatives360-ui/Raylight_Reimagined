@@ -9,7 +9,7 @@ import {
   zoomAtPoint,
   type CanvasCamera,
 } from '@/lib/canvas-camera';
-import { createDefaultComp } from '@/model/factories';
+import { createEmptyComp } from '@/model/factories';
 import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
 import { useWebGLStore } from '@/stores/webgl-store';
@@ -233,7 +233,7 @@ export function InfiniteCanvas({
       const kind = activeTool === 'screen' ? 'screen' : activeTool === 'frame' ? 'frame' : 'comp';
       const labelPrefix = kind === 'screen' ? 'Screen' : kind === 'frame' ? 'Frame' : 'Comp';
       const nextIndex = document.canvas.comps.length + 1;
-      const newComp = createDefaultComp(`${labelPrefix} ${nextIndex}`);
+      const newComp = createEmptyComp(`${labelPrefix} ${nextIndex}`);
       newComp.kind = kind;
       newComp.canvasPosition = { x, y };
       newComp.width = w > 340 ? w : 1920;

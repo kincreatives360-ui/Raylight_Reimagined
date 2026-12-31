@@ -15,6 +15,8 @@ import { useDocumentStore } from '@/stores/document-store';
 
 export interface CameraMoveInspectorProps {
   compId: string;
+  compWidth: number;
+  compHeight: number;
   shot: ShotNode;
   move: CameraMoveBlock;
 }
@@ -25,25 +27,29 @@ const CAMERA_EASINGS: readonly EasingPresetName[] = [
   'Gentle', 'Quick', 'Bouncy', 'Slow', 'Custom spring',
 ];
 
-const ALIGN_PRESETS: ReadonlyArray<{
+const ALIGN_ACTIONS: ReadonlyArray<{
   icon: 'align-left' | 'align-center-h' | 'align-right' | 'align-top' | 'align-center-v' | 'align-bottom';
   label: string;
-  patch: Partial<CameraEndpoint>;
+  resolvePatch: (compW: number, compH: number) => Partial<CameraEndpoint>;
 }> = [
-  { icon: 'align-left', label: 'Align left', patch: { anchorX: -480 } },
-  { icon: 'align-center-h', label: 'Align centers', patch: { anchorX: 0 } },
-  { icon: 'align-right', label: 'Align right', patch: { anchorX: 480 } },
-  { icon: 'align-top', label: 'Align top', patch: { anchorY: -270 } },
-  { icon: 'align-center-v', label: 'Align middles', patch: { anchorY: 0 } },
-  { icon: 'align-bottom', label: 'Align bottom', patch: { anchorY: 270 } },
+  { icon: 'align-left', label: 'Align left', resolvePatch: (w) => ({ anchorX: -Math.round(w / 4) }) },
+  { icon: 'align-center-h', label: 'Align centers', resolvePatch: () => ({ anchorX: 0 }) },
+  { icon: 'align-right', label: 'Align right', resolvePatch: (w) => ({ anchorX: Math.round(w / 4) }) },
+  { icon: 'align-top', label: 'Align top', resolvePatch: (_w, h) => ({ anchorY: -Math.round(h / 4) }) },
+  { icon: 'align-center-v', label: 'Align middles', resolvePatch: () => ({ anchorY: 0 }) },
+  { icon: 'align-bottom', label: 'Align bottom', resolvePatch: (_w, h) => ({ anchorY: Math.round(h / 4) }) },
 ];
 
 function EndpointSection({
   title,
+  compWidth,
+  compHeight,
   endpoint,
   onPatch,
 }: {
   title: 'Start' | 'End';
+  compWidth: number;
+  compHeight: number;
   endpoint: CameraEndpoint;
   onPatch: (patch: Partial<CameraEndpoint>) => void;
 }) {
@@ -54,14 +60,14 @@ function EndpointSection({
       <div className="flex items-center justify-between gap-1">
         <span className="text-[11px] text-muted-foreground">Alignment</span>
         <div className="flex items-center gap-0.5">
-          {ALIGN_PRESETS.map((a) => (
+          {ALIGN_ACTIONS.map((a) => (
             <Button
               key={a.label}
               size="icon-sm"
               variant="ghost"
               aria-label={a.label}
               title={a.label}
-              onClick={() => onPatch(a.patch)}
+              onClick={() => onPatch(a.resolvePatch(compWidth, compHeight))}
               className="size-6"
             >
               <Icon name={a.icon} size={13} />
@@ -103,7 +109,7 @@ function EndpointSection({
  * 1-to-1 Raylight Camera Move Right Inspector (`Start`, `End`, `Move: Dolly|Zoom|Warp`,
  * `Shake: Amount From/To`, `Timing: Start & length ms` + 17-option `Easing`).
  */
-export function CameraMoveInspector({ compId, shot, move }: CameraMoveInspectorProps) {
+export function CameraMoveInspector({ compId, compWidth, compHeight, shot, move }: CameraMoveInspectorProps) {
   const mutate = useDocumentStore((s) => s.mutate);
 
   const updateMove = (label: string, fn: (m: CameraMoveBlock) => void) => {
@@ -129,12 +135,16 @@ export function CameraMoveInspector({ compId, shot, move }: CameraMoveInspectorP
 
       <EndpointSection
         title="Start"
+        compWidth={compWidth}
+        compHeight={compHeight}
         endpoint={move.start}
         onPatch={(patch) => updateMove('Camera start', (m) => Object.assign(m.start, patch))}
       />
 
       <EndpointSection
         title="End"
+        compWidth={compWidth}
+        compHeight={compHeight}
         endpoint={move.end}
         onPatch={(patch) => updateMove('Camera end', (m) => Object.assign(m.end, patch))}
       />
