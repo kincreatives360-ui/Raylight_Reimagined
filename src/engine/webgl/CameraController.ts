@@ -15,7 +15,7 @@ export function lensMmToVerticalFov(lensMm: number): number {
   return THREE.MathUtils.radToDeg(fovRad);
 }
 
-export function previewResolutionToScale(res: PreviewResolution): number {
+export function previewResolutionToScale(res: Exclude<PreviewResolution, 'auto'>): number {
   if (res === 'half') return 0.5;
   if (res === 'quarter') return 0.25;
   return 1.0;

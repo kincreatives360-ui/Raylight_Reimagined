@@ -4,12 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { NumberField } from '@/components/ui/NumberField';
 import { Select } from '@/components/ui/Select';
-import {
-  dawAudioEngine,
-  dbToLinear,
-  secondsToBarBeatTick,
-  type SnapDivision,
-} from '@/engine/audio/DawAudioEngine';
+import { secondsToBarBeatTick, type SnapDivision } from '@/engine/audio/DawAudioEngine';
 import type { CompNode, WorkspaceId } from '@/model/project-document';
 import { useDawStore, type DawTool } from '@/stores/daw-store';
 import { usePlaybackStore } from '@/stores/playback-store';
@@ -75,71 +70,6 @@ export function AudioWorkspace({
     updateClock(usePlaybackStore.getState().currentTime);
     return usePlaybackStore.getState().subscribeTime(updateClock);
   }, [bpm]);
-
-  // Beat-synced metronome + multi-track clip trigger scheduler during DAW playback
-  const lastBeatRef = useRef(-1);
-  const lastTimeRef = useRef<number | null>(null);
-  useEffect(() => {
-    if (!isPlaying) {
-      dawAudioEngine.stopAllClips();
-      lastBeatRef.current = -1;
-      lastTimeRef.current = null;
-      return;
-    }
-    const triggerClip = (clip: { url?: string; name: string; durationSec: number; offsetSec?: number }, trackGain: number) => {
-      if (clip.url) {
-        const offsetSec = clip.offsetSec ?? 0;
-        const played = dawAudioEngine.playBuffer(clip.url, trackGain, offsetSec, clip.durationSec);
-        if (!played) {
-          void dawAudioEngine.decodeAudioUrl(clip.url).then((buf) => {
-            if (buf) dawAudioEngine.playBuffer(clip.url!, trackGain, offsetSec, clip.durationSec);
-            else dawAudioEngine.auditionSfx(clip.name, trackGain);
-          });
-        }
-      } else {
-        dawAudioEngine.auditionSfx(clip.name, trackGain);
-      }
-    };
-    const initialTime = usePlaybackStore.getState().currentTime;
-    lastTimeRef.current = initialTime;
-    const initialState = useDawStore.getState();
-    const hasSoloAtStart = initialState.tracks.some((track) => track.solo);
-    for (const track of initialState.tracks) {
-      if (track.muted || (hasSoloAtStart && !track.solo)) continue;
-      const trackGain = dbToLinear(track.volumeDb);
-      if (trackGain <= 0) continue;
-      for (const clip of track.clips) {
-        if (!clip.muted && Math.abs(clip.startSec - initialTime) < 0.001) triggerClip(clip, trackGain);
-      }
-    }
-    return usePlaybackStore.getState().subscribeTime((t) => {
-      if (metronomeEnabled) {
-        const beatIndex = Math.floor((t * bpm) / 60);
-        if (beatIndex !== lastBeatRef.current) {
-          lastBeatRef.current = beatIndex;
-          dawAudioEngine.playMetronomeTick(beatIndex % 4 === 0);
-        }
-      }
-
-      const prevT = lastTimeRef.current;
-      lastTimeRef.current = t;
-      const playback = usePlaybackStore.getState();
-      const wrapped = prevT !== null && playback.loop && prevT > playback.duration - 0.1 && t < Math.min(0.1, playback.duration * 0.1);
-      if (prevT === null) return;
-
-      const { tracks } = useDawStore.getState();
-      const anySolo = tracks.some((tr) => tr.solo);
-      for (const tr of tracks) {
-        if (tr.muted || (anySolo && !tr.solo)) continue;
-        const trackGain = dbToLinear(tr.volumeDb);
-        if (trackGain <= 0) continue;
-        for (const clip of tr.clips) {
-          if (clip.muted) continue;
-          if ((wrapped && clip.startSec <= t) || (!wrapped && clip.startSec > prevT && clip.startSec <= t)) triggerClip(clip, trackGain);
-        }
-      }
-    });
-  }, [metronomeEnabled, isPlaying, bpm]);
 
   // DAW keyboard shortcuts (Space play/pause, Esc back to select tool)
   useEffect(() => {

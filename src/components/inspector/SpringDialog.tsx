@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Button } from '@/components/ui/Button';
 import { NumberField } from '@/components/ui/NumberField';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover';
@@ -18,12 +19,16 @@ export interface SpringDialogProps {
 }
 
 export function SpringDialog({ easing, onChange }: SpringDialogProps) {
+  const simpleMemoryRef = useRef<Pick<typeof DEFAULT_SIMPLE_SPRING, 'travel' | 'where'>>(DEFAULT_SIMPLE_SPRING);
   const simple =
     easing.kind === 'spring-simple'
       ? easing
       : easing.kind === 'spring-physics'
         ? { kind: 'spring-simple' as const, ...physicsToSimpleSpring(easing) }
         : { kind: 'spring-simple' as const, ...DEFAULT_SIMPLE_SPRING };
+  if (easing.kind === 'spring-simple') {
+    simpleMemoryRef.current = { travel: simple.travel, where: simple.where };
+  }
 
   const physics =
     easing.kind === 'spring-physics'
@@ -45,7 +50,10 @@ export function SpringDialog({ easing, onChange }: SpringDialogProps) {
           <Button
             size="xs"
             variant="ghost"
-            onClick={() => onChange({ kind: 'spring-simple', ...DEFAULT_SIMPLE_SPRING })}
+            onClick={() => {
+              simpleMemoryRef.current = { travel: DEFAULT_SIMPLE_SPRING.travel, where: DEFAULT_SIMPLE_SPRING.where };
+              onChange({ kind: 'spring-simple', ...DEFAULT_SIMPLE_SPRING });
+            }}
           >
             Reset
           </Button>
@@ -74,8 +82,12 @@ export function SpringDialog({ easing, onChange }: SpringDialogProps) {
         <Tabs
           value={easing.kind === 'spring-physics' ? 'physics' : 'simple'}
           onValueChange={(tab) => {
-            if (tab === 'physics') onChange({ kind: 'spring-physics', ...simpleSpringToPhysics(simple) });
-            else onChange({ kind: 'spring-simple', ...physicsToSimpleSpring(physics) });
+            if (tab === 'physics') {
+              simpleMemoryRef.current = { travel: simple.travel, where: simple.where };
+              onChange({ kind: 'spring-physics', ...simpleSpringToPhysics(simple) });
+            } else {
+              onChange({ kind: 'spring-simple', ...physicsToSimpleSpring(physics, simpleMemoryRef.current) });
+            }
           }}
         >
           <TabsList className="w-full">

@@ -43,15 +43,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/Tooltip
 import { WebGLCanvas } from '@/engine/webgl/WebGLCanvas';
 import { dawAudioEngine } from '@/engine/audio/DawAudioEngine';
 import { disposeMediaTexturePool } from '@/engine/media/VideoTexturePool';
-import { resolveTargetShot as resolveCompTargetShot } from '@/engine/webgl/SceneGraphBuilder';
-import { useEditorCommands } from '@/hooks/useEditorCommands';
-import { useEditorHotkeys } from '@/hooks/useEditorHotkeys';
-import {
-  findLayerById,
-  removeLayerById,
-} from '@/lib/layer-tree-ops';
-import { createDefaultComp, createDefaultLight, createEmptyComp, createId, createLayer, createProjectDocument } from '@/model/factories';
-import type { CompNode, LayerType, ShotNode } from '@/model/project-document';
+import { useDawPlaybackScheduler } from '@/hooks/useDawPlaybackScheduler';
+import { findLayerById } from '@/lib/layer-tree-ops';
+import { createDefaultComp, createEmptyComp } from '@/model/factories';
+import { useEditorRouteActions } from '@/hooks/useEditorRouteActions';
 import { useTheme } from '@/providers/ThemeProvider';
 import { useRouter, type WorkspaceId } from '@/router';
 import { startAutosaveService } from '@/services/autosave';
@@ -59,7 +54,6 @@ import {
   loadProjectFromIDB,
   loadSnapshotsFromIDB,
   revokeHydratedAssetUrls,
-  saveProjectToIDB,
 } from '@/services/storage-idb';
 import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
@@ -85,6 +79,7 @@ export function EditorRoute({
   projectId: string;
   initialView?: WorkspaceId;
 }) {
+  useDawPlaybackScheduler();
   const { navigate } = useRouter();
   const { setTheme } = useTheme();
   const [showLayerSearch, setShowLayerSearch] = useState(false);
@@ -128,69 +123,6 @@ export function EditorRoute({
 
   const setDuration = usePlaybackStore((s) => s.setDuration);
   const setFps = usePlaybackStore((s) => s.setFps);
-  const setActiveTool = useEditorUIStore((s) => s.setActiveTool);
-  const activeTool = useEditorUIStore((s) => s.activeTool);
-  const selectedLayerIds = useEditorUIStore((s) => s.selectedLayerIds);
-  const selectLayer = useEditorUIStore((s) => s.selectLayer);
-  const clearSelection = useEditorUIStore((s) => s.clearSelection);
-
-  const resolveTargetShot = (comp: CompNode | undefined | null): ShotNode | null => {
-    const ui = useEditorUIStore.getState();
-    return resolveCompTargetShot(comp, ui.activeShotId, ui.selectedShotId, usePlaybackStore.getState().currentTime);
-  };
-
-  const copySelectedLayers = (cut = false) => {
-    if (!activeComp) return;
-    const selectedIds = useEditorUIStore.getState().selectedLayerIds;
-    if (selectedIds.length === 0) return;
-    const shot = resolveTargetShot(activeComp);
-    if (!shot) return;
-    const collected: typeof shot.layers = [];
-    const findInList = (list: typeof shot.layers) => {
-      for (const l of list) {
-        if (selectedIds.includes(l.id)) collected.push(structuredClone(l));
-        else if (l.children) findInList(l.children);
-      }
-    };
-    findInList(shot.layers);
-    if (collected.length === 0) return;
-    useEditorUIStore.getState().setClipboardLayers(collected);
-    if (cut) {
-      mutate('Cut selection', (draft) => {
-        const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-        const s = resolveTargetShot(comp);
-        if (!s) return;
-        for (const id of selectedIds) removeLayerById(s.layers, id);
-      });
-      clearSelection();
-      toast.success(`Cut ${collected.length} layer(s)`);
-    } else {
-      toast.success(`Copied ${collected.length} layer(s)`);
-    }
-  };
-
-  const pasteClipboardLayers = () => {
-    if (!activeComp) return;
-    const clip = useEditorUIStore.getState().clipboardLayers;
-    if (clip.length === 0) return;
-    const reId = (node: (typeof clip)[number]): (typeof clip)[number] => ({
-      ...structuredClone(node),
-      id: createId('layer'),
-      name: `${node.name} Copy`,
-      transform: { ...node.transform, x: node.transform.x + 24, y: node.transform.y + 24 },
-      children: node.children?.map(reId),
-    });
-    const clones = clip.map(reId);
-    mutate('Paste layers', (draft) => {
-      const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-      const s = resolveTargetShot(comp);
-      if (!s) return;
-      for (const c of clones) s.layers.unshift(c);
-    });
-    if (clones[0]) selectLayer(clones[0].id);
-    toast.success(`Pasted ${clones.length} layer(s)`);
-  };
-
   // Selected comp while on Infinite Canvas overview
   const [overviewSelectedCompId, setOverviewSelectedCompId] = useState<string | null>(
     () => document.canvas.comps[0]?.id ?? null,
@@ -249,6 +181,31 @@ export function EditorRoute({
     ? resolvedOpenComp
     : document.canvas.comps.find((c) => c.id === overviewSelectedCompId) ?? document.canvas.comps[0] ?? null;
 
+  const {
+    switchWorkspace,
+    handleNewProject,
+    handleDuplicateProject,
+    handleAddLayer,
+    handleViewportClick,
+    handleAddEffectsLayer,
+    handleAddLight,
+    handleExecuteCommand,
+    resolveTargetShot,
+    activeTool,
+    selectedLayerIds,
+  } = useEditorRouteActions({
+    projectId,
+    activeComp,
+    firstCompId: document.canvas.comps[0]?.id ?? null,
+    inComp,
+    navigate,
+    setTheme,
+    setCommandOpen,
+    setExportOpen,
+    setShortcutsOpen,
+    setSettingsOpen,
+  });
+
   // Keep playback clock duration & FPS synchronized with the active comp's shots
   useEffect(() => {
     if (!activeComp) return;
@@ -256,133 +213,6 @@ export function EditorRoute({
     const totalDuration = activeComp.shots.reduce((sum, s) => sum + s.duration, 0);
     setDuration(Math.max(0.5, totalDuration));
   }, [activeComp, setDuration, setFps]);
-
-  const switchWorkspace = (next: WorkspaceId) => {
-    setActiveWorkspace(next);
-    const query = next === 'canvas' ? '' : `?view=${next}`;
-    navigate(`/editor/${projectId}${query}`, { replace: true });
-  };
-
-  useEditorHotkeys({
-    activeComp,
-    inComp,
-    onToggleCommandPalette: () => setCommandOpen((v) => !v),
-    onCopySelectedLayers: copySelectedLayers,
-    onPasteClipboardLayers: pasteClipboardLayers,
-    onAddEffectsLayer: () => handleAddEffectsLayer(),
-    onSwitchWorkspace: switchWorkspace,
-  });
-
-  const handleNewProject = () => {
-    const next = createProjectDocument();
-    loadDocument(next);
-    navigate(`/editor/${next.id}`);
-  };
-
-  const handleDuplicateProject = () => {
-    const clone = structuredClone(useDocumentStore.getState().document);
-    clone.id = createId('proj');
-    clone.name = `${clone.name} (Copy)`;
-    clone.updatedAt = new Date().toISOString();
-    saveProjectToIDB(clone).catch(() => {});
-    loadDocument(clone);
-    navigate(`/editor/${clone.id}`);
-    toast.success(`Duplicated as "${clone.name}"`);
-  };
-
-  const handleAddLayer = (type: LayerType) => {
-    if (!activeComp || activeComp.shots.length === 0) return;
-    const label = type.charAt(0).toUpperCase() + type.slice(1);
-    const created = createLayer(type, label);
-    mutate(`Add ${label}`, (draft) => {
-      const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-      const shot = resolveTargetShot(comp);
-      if (shot) {
-        created.clipDuration = shot.duration;
-        shot.layers.unshift(created);
-      }
-    });
-    selectLayer(created.id);
-    setActiveTool('select');
-    toast.success(`Added ${label} layer`);
-  };
-
-  const handleViewportClick = () => {
-    if (!inComp || !activeComp) return;
-    if (activeTool === 'comment') {
-      const now = new Date().toISOString();
-      mutate('Add comment pin', (draft) => {
-        draft.comments.push({
-          id: `cmt_${Date.now().toString(36)}`,
-          compId: activeComp.id,
-          layerId: null,
-          filmTime: usePlaybackStore.getState().currentTime,
-          authorName: 'You',
-          text: 'New comment',
-          resolved: false,
-          unread: false,
-          createdAt: now,
-          updatedAt: now,
-        });
-      });
-      useEditorUIStore.getState().setRightPanelMode('comments');
-      setActiveTool('select');
-      toast.success('Dropped comment pin');
-      return;
-    }
-    if (activeTool === 'text') {
-      handleAddLayer('text');
-    }
-  };
-
-  const handleAddEffectsLayer = () => {
-    if (!activeComp || activeComp.shots.length === 0) return;
-    mutate('Add effects layer', (draft) => {
-      const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-      resolveTargetShot(comp)?.layers.unshift(createLayer('effects', 'Effects'));
-    });
-    toast.success('Added Effects adjustment layer');
-  };
-
-  const handleAddLight = (type: 'Room' | 'Spot' | 'Point' | 'Area' | 'Sun') => {
-    if (!activeComp || activeComp.shots.length === 0) return;
-    let targetName = 'Shot';
-    let createdLightId: string | null = null;
-    mutate(`Add ${type} light`, (draft) => {
-      const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-      const shot = resolveTargetShot(comp);
-      if (shot) {
-        targetName = shot.name;
-        if (type === 'Room') {
-          shot.room.enabled = true;
-        } else {
-          const next = createDefaultLight(type);
-          createdLightId = next.id;
-          shot.lights.push(next);
-        }
-      }
-    });
-    if (type === 'Room') {
-      useEditorUIStore.getState().selectRoom();
-    } else if (createdLightId) {
-      useEditorUIStore.getState().selectLight(createdLightId);
-    }
-    toast.success(`Added ${type} light to ${targetName}`);
-  };
-
-  const handleExecuteCommand = useEditorCommands({
-    projectId,
-    activeComp,
-    firstCompId: document.canvas.comps[0]?.id ?? null,
-    navigate,
-    setTheme,
-    onCopySelectedLayers: copySelectedLayers,
-    onPasteClipboardLayers: pasteClipboardLayers,
-    onAddEffectsLayer: () => handleAddEffectsLayer(),
-    onOpenExport: () => setExportOpen(true),
-    onOpenShortcuts: () => setShortcutsOpen(true),
-    onOpenSettings: () => setSettingsOpen(true),
-  });
 
   const leftSidebar = (
     <div className="flex h-full flex-col">
@@ -586,7 +416,7 @@ export function EditorRoute({
                     : undefined,
               }}
             >
-              <WebGLCanvas comp={activeComp} fullBleedMatte className="h-full w-full" />
+              <WebGLCanvas comp={activeComp} fullBleedMatte diagnostics className="h-full w-full" />
               <VectorDrawingOverlay comp={activeComp} shotId={resolveTargetShot(activeComp)?.id ?? null} />
               <CameraHandlesOverlay comp={activeComp} />
               <LightHandlesOverlay comp={activeComp} />

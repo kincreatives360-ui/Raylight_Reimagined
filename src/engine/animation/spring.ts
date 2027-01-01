@@ -45,14 +45,17 @@ export function simpleSpringToPhysics(simple: SimpleSpringParams): PhysicsSpring
 /**
  * Inverse conversion from `Physics` spring parameters back to `Simple` mode.
  */
-export function physicsToSimpleSpring(phys: PhysicsSpringParams): SimpleSpringParams {
+export function physicsToSimpleSpring(
+  phys: PhysicsSpringParams,
+  previous: Pick<SimpleSpringParams, 'travel' | 'where'> = DEFAULT_SIMPLE_SPRING,
+): SimpleSpringParams {
   const mass = Math.max(0.1, phys.mass);
   const stiffness = Math.max(10, phys.stiffness);
   const zeta = phys.damping / (2 * Math.sqrt(stiffness * mass));
   const bounce = Math.round(Math.min(100, Math.max(0, ((1.0 - zeta) / 0.78) * 100)));
   const bounces = Math.max(1, Math.min(8, Math.round((stiffness - 90 - (bounce / 100) * 120) / 95)));
   const takeoff = Math.round(Math.min(100, Math.max(0, (phys.velocity / 12) * 100)));
-  return { bounce, bounces, travel: 100, takeoff, where: 'end' };
+  return { bounce, bounces, travel: previous.travel, takeoff, where: previous.where };
 }
 
 /**

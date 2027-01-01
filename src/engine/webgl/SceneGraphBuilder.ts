@@ -10,6 +10,7 @@ import { createThreeLight } from '@/engine/lighting/LightActor';
 import { applyRoomEnvironment } from '@/engine/lighting/RoomEnvironment';
 import { getCachedVideoTexture } from '@/engine/media/VideoTexturePool';
 import { applyLayerTransform } from '@/engine/webgl/TransformEngine';
+import { getMaterialSource } from '@/engine/webgl/native-material-source';
 import type { CompNode, LayerNode, MediaAsset, ShotNode } from '@/model/project-document';
 import { useVideoGradeStore } from '@/stores/video-grade-store';
 
@@ -57,7 +58,7 @@ function computeLayerStructuralKey(layer: LayerNode, localTimeSec: number): stri
   const t = layer.transform;
   const text = layer.typography?.text ?? '';
   const deformTick = hasTimeVaryingDeform(layer) ? `|t:${Math.round(localTimeSec * 60)}` : '';
-  return `${t.width.toFixed(1)}|${t.height.toFixed(1)}|${t.depth.toFixed(1)}|${layer.cornerRadius.toFixed(1)}|${text}${deformTick}`;
+  return `${t.width.toFixed(1)}|${t.height.toFixed(1)}|${t.depth.toFixed(1)}|${layer.cornerRadius.toFixed(1)}|${text}|shimmer:${layer.textShimmer ? 1 : 0}${deformTick}`;
 }
 
 function snapshotInitialOpacity(root: THREE.Object3D, layerOpacityPct: number): void {
@@ -66,7 +67,8 @@ function snapshotInitialOpacity(root: THREE.Object3D, layerOpacityPct: number): 
     const mesh = child as THREE.Mesh;
     if (!mesh.material) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    for (const mat of mats) {
+    for (const material of mats) {
+      const mat = getMaterialSource(material);
       if (mat instanceof THREE.ShaderMaterial && mat.uniforms?.uOpacity) {
         if (mat.userData.baseOpacityAt100 === undefined) {
           mat.userData.baseOpacityAt100 = Number(mat.uniforms.uOpacity.value ?? 1) / scale;
@@ -103,7 +105,12 @@ function updateLayerVisualsInPlace(
     if (!mesh.material) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
 
-    for (const mat of mats) {
+    for (const material of mats) {
+      const mat = getMaterialSource(material);
+      if (mat instanceof THREE.ShaderMaterial && mat.uniforms.uPhase && evaluated.textShimmer) {
+        mat.uniforms.uPhase.value = evaluated.textShimmer.phase;
+        mat.uniforms.uIntensity.value = evaluated.textShimmer.intensity;
+      }
       if (opacityChanged) {
         if (mat instanceof THREE.ShaderMaterial && mat.uniforms?.uOpacity) {
           const base = Number(mat.userData.baseOpacityAt100 ?? 1);
@@ -383,7 +390,12 @@ export function disposeObjectTree(root: THREE.Object3D): void {
     }
     if (mesh.material) {
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      for (const m of mats) {
+      for (const material of mats) {
+        const m = getMaterialSource(material);
+        if (material !== m && !disposedMats.has(material)) {
+          disposedMats.add(material);
+          material.dispose();
+        }
         if (disposedMats.has(m)) continue;
         disposedMats.add(m);
         for (const val of Object.values(m)) {

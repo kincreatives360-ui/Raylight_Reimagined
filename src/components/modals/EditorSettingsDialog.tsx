@@ -49,13 +49,14 @@ export function EditorSettingsDialog({ open, onOpenChange }: EditorSettingsDialo
             <div className="flex items-center justify-between">
               <span>Preview resolution</span>
               <div className="flex gap-1">
-                {(['full', 'half', 'quarter'] as const).map((r) => (
+                {(['auto', 'full', 'half', 'quarter'] as const).map((r) => (
                   <Button key={r} size="xs" variant={previewResolution === r ? 'primary' : 'secondary'} onClick={() => setPreviewResolution(r)} className="capitalize">
                     {r}
                   </Button>
                 ))}
               </div>
             </div>
+            <p className="text-[10px] text-muted-foreground">Auto adjusts preview resolution to the GPU tier. The tier also caps device pixel ratio for both renderers.</p>
             <div className="flex items-center justify-between">
               <div className="flex flex-col">
                 <span>Renderer</span>
@@ -67,9 +68,14 @@ export function EditorSettingsDialog({ open, onOpenChange }: EditorSettingsDialo
               </div>
               <div className="flex gap-1">
                 <Button size="xs" variant={rendererEngine === 'current' ? 'primary' : 'secondary'} onClick={() => setRendererEngine('current')}>Current</Button>
-                <Button size="xs" variant={rendererEngine === 'new-engine' ? 'primary' : 'secondary'} onClick={() => setRendererEngine('new-engine')}>New engine</Button>
+                  <Button size="xs" variant={rendererEngine === 'new-engine' ? 'primary' : 'secondary'} onClick={() => setRendererEngine('new-engine')}>WebGPU / TSL · Experimental</Button>
               </div>
             </div>
+            {rendererEngine === 'new-engine' ? (
+              <p className="text-[10px] text-muted-foreground">
+                  Experimental TSL rendering includes the adjustment and grading stack. Visual parity is still being validated. WebGL is used if native rendering fails.
+              </p>
+            ) : null}
             <div className="flex items-center justify-between">
               <span>Toolbar position</span>
               <div className="flex gap-1">

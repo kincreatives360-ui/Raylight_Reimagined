@@ -1,4 +1,4 @@
-import { useRef, type PointerEvent } from 'react';
+import { useRef, type KeyboardEvent, type PointerEvent } from 'react';
 import { NumberField } from '@/components/ui/NumberField';
 import type { ColorWheelValue } from '@/stores/video-grade-store';
 
@@ -20,6 +20,7 @@ function SingleWheel({
   onChange: (next: ColorWheelValue) => void;
 }) {
   const wheelRef = useRef<HTMLDivElement>(null);
+  const draggingRef = useRef(false);
 
   const updateFromPointer = (e: PointerEvent<HTMLDivElement>) => {
     const rect = wheelRef.current?.getBoundingClientRect();
@@ -41,18 +42,45 @@ function SingleWheel({
     });
   };
 
+  const stopDragging = (e: PointerEvent<HTMLDivElement>) => {
+    draggingRef.current = false;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = e.shiftKey ? 0.1 : 0.02;
+    let { x, y } = value;
+    if (e.key === 'ArrowLeft') x -= step;
+    else if (e.key === 'ArrowRight') x += step;
+    else if (e.key === 'ArrowUp') y -= step;
+    else if (e.key === 'ArrowDown') y += step;
+    else if (e.key === 'Home') { x = 0; y = 0; }
+    else return;
+    e.preventDefault();
+    const magnitude = Math.hypot(x, y);
+    if (magnitude > 1) { x /= magnitude; y /= magnitude; }
+    onChange({ ...value, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 });
+  };
+
   return (
     <div className="flex flex-col items-center gap-1.5">
       <span className="text-[10px] font-medium text-muted-foreground">{label}</span>
       <div
         ref={wheelRef}
+        role="application"
+        aria-label={`${label} color wheel`}
+        tabIndex={0}
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
+          draggingRef.current = true;
           updateFromPointer(e);
         }}
         onPointerMove={(e) => {
-          if (e.buttons === 1) updateFromPointer(e);
+          if (draggingRef.current) updateFromPointer(e);
         }}
+        onPointerUp={stopDragging}
+        onPointerCancel={stopDragging}
+        onKeyDown={onKeyDown}
         onDoubleClick={() => onChange({ x: 0, y: 0, luma: 0 })}
         className="relative size-16 cursor-crosshair rounded-full border border-border shadow-inner"
         style={{

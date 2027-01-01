@@ -54,19 +54,21 @@ export function ToneCurvesControl({
     const svg = svgRef.current;
     if (!svg) return;
     const rect = svg.getBoundingClientRect();
-    const normY = 1 - Math.min(1, Math.max(0, (e.clientY - rect.top - 10) / Math.max(1, rect.height - 20)));
 
     if (channel === 'colors') {
       const idx = activeHueIdxRef.current;
       if (idx === null) return;
+      const svgY = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 110;
+      const normY = (98 - svgY) / 86;
       const nextPts = [...hueCurvePoints];
-      nextPts[idx] = Math.round(normY * 100) / 100;
+      nextPts[idx] = Math.round(Math.min(1, Math.max(0, normY)) * 100) / 100;
       onChangeHueCurve(hueCurveMode, nextPts);
       return;
     }
 
     const key = activePtRef.current;
     if (!key) return;
+    const normY = 1 - Math.min(1, Math.max(0, (e.clientY - rect.top - 10) / Math.max(1, rect.height - 20)));
     const pts = curves[channel];
     onChange(channel, { ...pts, [key]: Math.round(normY * 100) / 100 });
   };
@@ -171,8 +173,12 @@ export function ToneCurvesControl({
                 );
               })}
             </svg>
-            <span className="pointer-events-none absolute top-1 left-2 text-[9px] text-muted-foreground">2x</span>
-            <span className="pointer-events-none absolute bottom-1 left-2 text-[9px] text-muted-foreground">Grey</span>
+            <span className="pointer-events-none absolute top-1 left-2 text-[9px] text-muted-foreground">
+              {hueCurveMode === 'Shift one color' ? '+180°' : hueCurveMode === 'Brighten one color' ? 'Light' : '2x'}
+            </span>
+            <span className="pointer-events-none absolute bottom-1 left-2 text-[9px] text-muted-foreground">
+              {hueCurveMode === 'Shift one color' ? '-180°' : hueCurveMode === 'Brighten one color' ? 'Dark' : 'Grey'}
+            </span>
           </div>
         </div>
       ) : (
@@ -185,10 +191,10 @@ export function ToneCurvesControl({
           className="h-28 w-full rounded-md border border-border bg-background select-none"
         >
           <line x1="10" y1="110" x2="110" y2="10" stroke="currentColor" className="text-border" strokeDasharray="2 2" />
-          <path
-            d={`M 10 110 Q 35 ${sy(curves[channel].shadows)}, 60 ${sy(curves[channel].midtones)} T 110 10`}
-            fill="none"
+          <polyline
+            points={`10,110 35,${sy(curves[channel].shadows)} 60,${sy(curves[channel].midtones)} 85,${sy(curves[channel].highlights)} 110,10`}
             stroke={CHANNEL_COLOR[channel]}
+            fill="none"
             strokeWidth="2"
           />
           {(

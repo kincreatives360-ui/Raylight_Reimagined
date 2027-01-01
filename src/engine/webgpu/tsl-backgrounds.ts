@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import type { Node } from 'three/webgpu';
 import {
   Fn,
   abs,
@@ -14,10 +15,11 @@ import {
   max,
   mix,
   pow,
+  screenUV,
   sin,
   smoothstep,
+  texture,
   uniform,
-  uv,
   vec2,
   vec3,
   vec4,
@@ -81,7 +83,7 @@ const tslNoise2 = (p: Vec2Node) => {
 
 function buildTslBackgroundNode(shaderId: BackgroundShaderId, u: TslBgUniforms) {
   return Fn(() => {
-    const vUv = uv();
+    const vUv = vec2(screenUV.x, screenUV.y.oneMinus());
     const t = u.uTime;
     const p0 = u.uP0.mul(0.01);
     const p1 = u.uP1.mul(0.01);
@@ -326,112 +328,61 @@ function buildTslBackgroundNode(shaderId: BackgroundShaderId, u: TslBgUniforms) 
  * WebGPU/TSL Fullscreen Background Host supporting Solid Color, Image, and all 18 TSL shaders.
  */
 export class TslBackgroundHost {
-  private readonly bgScene = new THREE.Scene();
-  private readonly imageScene = new THREE.Scene();
-  private readonly bgCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  private readonly geometry = new THREE.PlaneGeometry(2, 2);
-  private readonly clearColor = new THREE.Color(0x000102);
-  private mesh: THREE.Mesh | null = null;
   private material: THREE.MeshBasicNodeMaterial | null = null;
-  private imageMesh: THREE.Mesh | null = null;
-  private imageMaterial: THREE.MeshBasicMaterial | null = null;
+  private imageKey = '';
+  private imageNode: Node<'vec4'> | null = null;
   private activeShaderId: BackgroundShaderId | null = null;
   private uniforms: TslBgUniforms | null = null;
 
-  applyToScene(
-    scene: THREE.Scene,
-    background: CompBackground,
-    timeSec: number,
-    width: number,
-    height: number,
-    assets: Record<string, MediaAsset> = {},
-  ): void {
-    const sceneWithNode = scene as THREE.Scene & { backgroundNode?: unknown };
-    sceneWithNode.backgroundNode = null;
+  applyToScene(scene: THREE.Scene, background: CompBackground, timeSec: number, width: number, height: number, assets: Record<string, MediaAsset> = {}): void {
+    const nodeScene = scene as THREE.Scene & { backgroundNode?: unknown };
+    nodeScene.backgroundNode = null;
+    scene.background = null;
     if (background.type === 'color') {
       scene.background = new THREE.Color(normalizeBgHex(background.hex));
-      return;
-    }
-    if (background.type === 'image') {
+    } else if (background.type === 'shader') {
+      this.updateShader(background, timeSec, width, height);
+      nodeScene.backgroundNode = this.material?.colorNode ?? null;
+    } else {
       const url = resolveImageBackgroundUrl(background, assets);
       const tex = url ? getCachedImageTexture(url) : null;
-      const img = tex?.image as { width?: number } | undefined;
-      if (tex && (img?.width ?? 0) > 0) {
-        scene.background = tex as unknown as THREE.Texture;
-      } else {
-        scene.background = new THREE.Color(normalizeBgHex(background.backdropHex, '000102'));
+      const image = tex?.image as { width?: number; height?: number; naturalWidth?: number; naturalHeight?: number } | undefined;
+      const tw = image?.naturalWidth ?? image?.width ?? 0;
+      const th = image?.naturalHeight ?? image?.height ?? 0;
+      const key = JSON.stringify([url, tw, th, width, height, background]);
+      if (key === this.imageKey && this.imageNode) { nodeScene.backgroundNode = this.imageNode; return; }
+      const backdrop = uniform(new THREE.Color(normalizeBgHex(background.backdropHex, '000102')));
+      if (!tex || !tw || !th) { scene.background = backdrop.value; return; }
+      const view = width / Math.max(1, height), aspect = tw / th;
+      const scale = background.fit === 'contain'
+        ? (view > aspect ? vec2(view / aspect, 1) : vec2(1, aspect / view))
+        : (view > aspect ? vec2(1, view / aspect) : vec2(aspect / view, 1));
+      const coord = vec2(screenUV.x, screenUV.y.oneMinus()).sub(0.5).mul(scale).add(0.5);
+      const blur = Math.min(1, Math.max(0, (background.blur ?? 0) / 100));
+      let sample = texture(tex, clamp(coord, 0.001, 0.999));
+      let rgba: Node<'vec4'> = vec4(sample);
+      if (blur >= 0.005) {
+        let total: Node<'vec4'> = vec4(0), weight = 0;
+        for (let i = 0; i < 16; i++) {
+          const r = Math.sqrt((i + 0.5) / 16) * blur * 0.045;
+          const w = Math.exp(-1.6 * i / 16);
+          const offset = vec2(Math.cos(i * 2.39996323) * r, Math.sin(i * 2.39996323) * r);
+          total = total.add(texture(tex, clamp(coord.add(offset), 0.001, 0.999)).mul(w));
+          weight += w;
+        }
+        rgba = total.div(weight);
       }
-      return;
-    }
-    scene.background = null;
-
-    this.updateShader(background, timeSec, width, height);
-    sceneWithNode.backgroundNode = this.material?.colorNode ?? null;
-  }
-
-  render(
-    renderer: THREE.WebGPURenderer,
-    background: CompBackground,
-    timeSec: number,
-    width: number,
-    height: number,
-    assets: Record<string, MediaAsset> = {},
-  ): void {
-    if (background.type === 'color') {
-      this.clearColor.set(normalizeBgHex(background.hex));
-      renderer.setClearColor(this.clearColor, 1);
-      renderer.clear(true, true, true);
-      return;
-    }
-
-    if (background.type === 'image') {
-      this.clearColor.set(normalizeBgHex(background.backdropHex, '000102'));
-      renderer.setClearColor(this.clearColor, 1);
-      renderer.clear(true, true, true);
-
-      const url = resolveImageBackgroundUrl(background, assets);
-      const tex = url ? getCachedImageTexture(url) : null;
-      const img = tex?.image as { width?: number; height?: number; naturalWidth?: number; naturalHeight?: number } | undefined;
-      const texW = img?.naturalWidth ?? img?.width ?? 0;
-      const texH = img?.naturalHeight ?? img?.height ?? 0;
-      if (tex && texW > 0 && texH > 0) {
-        if (!this.imageMaterial) {
-          this.imageMaterial = new THREE.MeshBasicMaterial({ depthTest: false, depthWrite: false });
-        }
-        const dimScale = 1 - Math.min(1, Math.max(0, (background.dim ?? 0) / 100));
-        this.imageMaterial.map = tex as unknown as THREE.Texture;
-        this.imageMaterial.color.setRGB(dimScale, dimScale, dimScale);
-        this.imageMaterial.needsUpdate = true;
-
-        const viewAspect = width / Math.max(1, height);
-        const texAspect = texW / Math.max(1, texH);
-        let sx = 1;
-        let sy = 1;
-        if (background.fit === 'contain') {
-          if (viewAspect > texAspect) sx = texAspect / viewAspect;
-          else sy = viewAspect / texAspect;
-        } else {
-          if (viewAspect > texAspect) sy = texAspect / viewAspect;
-          else sx = viewAspect / texAspect;
-        }
-        if (!this.imageMesh) {
-          this.imageMesh = new THREE.Mesh(this.geometry, this.imageMaterial);
-          this.imageScene.add(this.imageMesh);
-        }
-        this.imageMesh.scale.set(sx, sy, 1);
-        renderer.autoClear = false;
-        renderer.render(this.imageScene, this.bgCamera);
-        renderer.clearDepth();
+      const dim = 1 - Math.min(1, Math.max(0, (background.dim ?? 0) / 100));
+      const backdropRgb = vec3(backdrop.r, backdrop.g, backdrop.b);
+      let rgb: Node<'vec3'> = mix(backdropRgb, rgba.rgb.mul(dim), rgba.a);
+      if (background.fit === 'contain') {
+        const inside = coord.x.greaterThanEqual(0).and(coord.x.lessThanEqual(1)).and(coord.y.greaterThanEqual(0)).and(coord.y.lessThanEqual(1));
+        rgb = inside.select(rgb, backdropRgb);
       }
-      return;
+      this.imageKey = key;
+      this.imageNode = vec4(rgb, 1);
+      nodeScene.backgroundNode = this.imageNode;
     }
-
-    this.updateShader(background, timeSec, width, height);
-
-    renderer.autoClear = false;
-    renderer.clear(true, true, true);
-    renderer.render(this.bgScene, this.bgCamera);
-    renderer.clearDepth();
   }
 
   private updateShader(background: Extract<CompBackground, { type: 'shader' }>, timeSec: number, width: number, height: number): void {
@@ -445,9 +396,6 @@ export class TslBackgroundHost {
       mat.depthWrite = false;
       mat.colorNode = buildTslBackgroundNode(def.id, u);
 
-      if (this.mesh) this.bgScene.remove(this.mesh);
-      this.mesh = new THREE.Mesh(this.geometry, mat);
-      this.bgScene.add(this.mesh);
       this.material = mat;
       this.uniforms = u;
       this.activeShaderId = def.id;
@@ -474,12 +422,9 @@ export class TslBackgroundHost {
 
   dispose(): void {
     this.material?.dispose();
-    this.imageMaterial?.dispose();
-    this.geometry.dispose();
     this.material = null;
-    this.imageMaterial = null;
-    this.mesh = null;
-    this.imageMesh = null;
+    this.imageNode = null;
+    this.imageKey = '';
     this.uniforms = null;
     this.activeShaderId = null;
   }

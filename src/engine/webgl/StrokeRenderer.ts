@@ -135,6 +135,7 @@ export function createStrokeMesh(
   });
 
   const mesh = new THREE.Mesh(geom, mat);
+  mat.userData.nativeShaderKind = 'stroke';
   mesh.position.z = 0.5;
   return mesh;
 }

@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { GpuDeviceClass, GpuTierName } from '@/engine/webgl/gpu-tier';
 import type { WebGLHardwareClass } from '@/engine/webgl/webgl-probe';
 
-export type PreviewResolution = 'full' | 'half' | 'quarter';
+export type PreviewResolution = 'auto' | 'full' | 'half' | 'quarter';
 export type RendererEngine = 'current' | 'new-engine';
 export type ActiveGraphicsBackend = 'webgl2' | 'webgpu';
 export type ToolbarPosition = 'bottom' | 'left';
@@ -23,7 +23,7 @@ interface PersistedWebGLPrefs {
 
 const DEFAULT_PREFS: PersistedWebGLPrefs = {
   rendererEngine: 'current',
-  previewResolution: 'full',
+  previewResolution: 'auto',
   toolbarPosition: 'bottom',
   showRulers: false,
   showPixelGrid: true,

@@ -103,13 +103,13 @@ export function evaluateEasing(
 ): number {
   const t = Math.min(1, Math.max(0, rawProgress));
   if (t <= 0) return 0;
+  if (config.kind === 'spring-simple') {
+    return evaluateSimpleSpring(t, config, durationSec);
+  }
   if (t >= 1) return 1;
 
   if (config.kind === 'bezier') {
     return evaluateCubicBezier(t, config.x1, config.y1, config.x2, config.y2, config.cut);
-  }
-  if (config.kind === 'spring-simple') {
-    return evaluateSimpleSpring(t, config, durationSec);
   }
   if (config.kind === 'spring-physics') {
     return evaluatePhysicsSpring(t, config, durationSec);

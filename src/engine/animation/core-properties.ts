@@ -39,8 +39,15 @@ export function applyCorePropertyBlock(
       return;
     }
     case 'tilt': {
-      target.transform.tiltX += num('tiltX', 0) * factor;
-      target.transform.tiltY += num('tiltY', 0) * factor;
+      const tx = num('tiltX', 0);
+      const ty = num('tiltY', 0);
+      if (block.mode === 'pinned') {
+        target.transform.tiltX = tx * factor + target.transform.tiltX * (1 - factor);
+        target.transform.tiltY = ty * factor + target.transform.tiltY * (1 - factor);
+      } else {
+        target.transform.tiltX += tx * factor;
+        target.transform.tiltY += ty * factor;
+      }
       return;
     }
     case 'scale': {
@@ -63,9 +70,18 @@ export function applyCorePropertyBlock(
       return;
     }
     case 'size': {
-      target.transform.width = Math.max(4, target.transform.width + num('width', 0) * factor);
-      target.transform.height = Math.max(4, target.transform.height + num('height', 0) * factor);
-      target.transform.depth = Math.max(0, target.transform.depth + num('depth', 0) * factor);
+      const width = num('width', 0);
+      const height = num('height', 0);
+      const depth = num('depth', 0);
+      if (block.mode === 'pinned') {
+        target.transform.width = Math.max(4, width * factor + target.transform.width * (1 - factor));
+        target.transform.height = Math.max(4, height * factor + target.transform.height * (1 - factor));
+        target.transform.depth = Math.max(0, depth * factor + target.transform.depth * (1 - factor));
+      } else {
+        target.transform.width = Math.max(4, target.transform.width + width * factor);
+        target.transform.height = Math.max(4, target.transform.height + height * factor);
+        target.transform.depth = Math.max(0, target.transform.depth + depth * factor);
+      }
       return;
     }
     case 'appearance': {

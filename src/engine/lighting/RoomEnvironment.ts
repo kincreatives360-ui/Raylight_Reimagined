@@ -18,7 +18,7 @@ interface RoomLightRig {
   baseIntensity: number;
 }
 
-const ROOM_RIGS: Record<RoomEnvironmentId, RoomLightRig> = {
+export const ROOM_RIGS: Record<RoomEnvironmentId, RoomLightRig> = {
   Studio: { skyHex: 0xdbe6ff, groundHex: 0x101218, keyHex: 0xffffff, rimHex: 0x6b9cff, baseIntensity: 0.9 },
   Softbox: { skyHex: 0xffffff, groundHex: 0x18181b, keyHex: 0xfff8f0, rimHex: 0xcbd5e1, baseIntensity: 1.15 },
   'Strip light': { skyHex: 0x94a3b8, groundHex: 0x09090b, keyHex: 0xe2e8f0, rimHex: 0x38bdf8, baseIntensity: 0.95 },
@@ -28,6 +28,27 @@ const ROOM_RIGS: Record<RoomEnvironmentId, RoomLightRig> = {
 };
 
 const pmremCache = new WeakMap<THREE.WebGLRenderer, Map<RoomEnvironmentId, THREE.WebGLRenderTarget>>();
+
+/** Shared light-tent geometry for both renderer-specific PMREM generators. */
+export function createRoomProbe(envId: RoomEnvironmentId): { scene: THREE.Scene; dispose: () => void } {
+  const rig = ROOM_RIGS[envId] ?? ROOM_RIGS.Studio;
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(rig.groundHex);
+  const geometry = new THREE.BoxGeometry(1, 1, 1);
+  const materials = [rig.skyHex, rig.keyHex, rig.rimHex].map((color) => new THREE.MeshBasicMaterial({ color }));
+  const panels = [
+    { position: [0, 8, 0], scale: [14, 0.2, 10] },
+    { position: [9, 3, 5], scale: [0.2, 7, 8] },
+    { position: [-9, 2, -4], scale: [0.2, 8, 6] },
+  ];
+  panels.forEach((panel, index) => {
+    const mesh = new THREE.Mesh(geometry, materials[index]);
+    mesh.position.fromArray(panel.position);
+    mesh.scale.fromArray(panel.scale);
+    scene.add(mesh);
+  });
+  return { scene, dispose: () => { geometry.dispose(); materials.forEach((material) => material.dispose()); } };
+}
 
 /**
  * Generates and caches a lightweight procedural studio light-tent PMREM IBL texture per
@@ -46,44 +67,16 @@ function getRoomPmremTexture(
   const cached = byEnv.get(envId);
   if (cached) return cached.texture;
 
-  const rig = ROOM_RIGS[envId] ?? ROOM_RIGS.Studio;
-  const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(rig.groundHex);
-
-  const boxGeom = new THREE.BoxGeometry(1, 1, 1);
-  const skyMat = new THREE.MeshBasicMaterial({ color: rig.skyHex });
-  const keyMat = new THREE.MeshBasicMaterial({ color: rig.keyHex });
-  const rimMat = new THREE.MeshBasicMaterial({ color: rig.rimHex });
-
-  // Overhead softbox ceiling panel
-  const overhead = new THREE.Mesh(boxGeom, skyMat);
-  overhead.position.set(0, 8, 0);
-  overhead.scale.set(14, 0.2, 10);
-  envScene.add(overhead);
-
-  // Key studio softbox panel
-  const keyPanel = new THREE.Mesh(boxGeom, keyMat);
-  keyPanel.position.set(9, 3, 5);
-  keyPanel.scale.set(0.2, 7, 8);
-  envScene.add(keyPanel);
-
-  // Cool/accent rim strip light
-  const rimPanel = new THREE.Mesh(boxGeom, rimMat);
-  rimPanel.position.set(-9, 2, -4);
-  rimPanel.scale.set(0.2, 8, 6);
-  envScene.add(rimPanel);
-
+  const probe = createRoomProbe(envId);
   const pmrem = new THREE.PMREMGenerator(renderer);
-  pmrem.compileEquirectangularShader();
-  const rt = pmrem.fromScene(envScene, 0.04);
-  pmrem.dispose();
-  boxGeom.dispose();
-  skyMat.dispose();
-  keyMat.dispose();
-  rimMat.dispose();
-
-  byEnv.set(envId, rt);
-  return rt.texture;
+  try {
+    const rt = pmrem.fromScene(probe.scene, 0.04);
+    byEnv.set(envId, rt);
+    return rt.texture;
+  } finally {
+    pmrem.dispose();
+    probe.dispose();
+  }
 }
 
 /**

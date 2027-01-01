@@ -8,6 +8,8 @@ export function applyTextAnimationBlock(
   target: LayerNode,
   block: AnimationBlock,
   eased: number,
+  factor: number,
+  sourceText = target.typography?.text ?? '',
 ): void {
   if (!target.typography) return;
   const v = block.values;
@@ -21,28 +23,35 @@ export function applyTextAnimationBlock(
   }
 
   if (block.property === 'changeText') {
-    const nextText = typeof v.text === 'string' ? v.text : target.typography.text;
-    if (eased >= 0.5) target.typography.text = nextText;
+    const nextText = typeof v.text === 'string' ? v.text : sourceText;
+    const progress = block.direction === 'settle-into-rest' ? factor : eased;
+    if (progress >= 0.5) target.typography.text = nextText;
+    else target.typography.text = sourceText;
     return;
   }
 
   if (block.property === 'emphasis') {
     const pulse = Math.sin(Math.min(1, Math.max(0, eased)) * Math.PI);
-    target.transform.scale = target.transform.scale * (1 + 0.14 * pulse);
+    const strength = Math.max(0, Number(v.strength ?? 100)) / 100;
+    const style = String(v.style ?? 'Shake');
+    if (style === 'Shake') target.transform.x += Math.sin(eased * Math.PI * 8) * 8 * strength * pulse;
+    else if (style === 'Pulse') target.transform.scale *= 1 + 0.14 * strength * pulse;
+    else if (style === 'Bounce') target.transform.y -= Math.abs(Math.sin(eased * Math.PI * 2)) * 24 * strength * pulse;
+    else if (style === 'Flash') target.opacity = Math.min(100, target.opacity + 35 * strength * pulse);
     return;
   }
 
   if (block.property === 'shimmer') {
-    // Shimmer highlight band modulates specular/opacity brightness cleanly
-    const pulse = Math.sin(Math.min(1, Math.max(0, eased)) * Math.PI);
-    target.opacity = Math.min(100, target.opacity + pulse * 15);
+    const intensity = Math.max(0, Number(v.intensity ?? 100)) / 100;
+    const phase = Math.min(1, Math.max(0, block.direction === 'settle-into-rest' ? factor : eased));
+    target.textShimmer = { phase, intensity };
     return;
   }
 
   if (block.property === 'text') {
     // Progressive character reveal (Typewriter / staggered text animation)
-    const full = target.typography.text;
-    const clamped = Math.min(1, Math.max(0, eased));
+    const full = sourceText;
+    const clamped = Math.min(1, Math.max(0, block.direction === 'settle-into-rest' ? factor : eased));
     const count = Math.round(full.length * clamped);
     target.typography.text = full.slice(0, count);
   }

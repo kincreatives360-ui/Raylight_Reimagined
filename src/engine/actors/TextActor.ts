@@ -31,6 +31,24 @@ void main() {
 }
 `;
 
+const SHIMMER_FRAG = /* glsl */ `
+precision highp float;
+varying vec2 vUv;
+uniform sampler2D tMap;
+uniform float uPhase;
+uniform float uIntensity;
+void main() {
+  float glyphAlpha = texture2D(tMap, vUv).a;
+  float sweepX = mix(-0.18, 1.18, uPhase);
+  float diagonalX = vUv.x + (vUv.y - 0.5) * 0.38;
+  float spread = mix(0.16, 0.32, clamp((uIntensity - 1.0) * 0.5, 0.0, 1.0));
+  float band = 1.0 - smoothstep(0.035, spread, abs(diagonalX - sweepX));
+  float alpha = glyphAlpha * band * min(1.0, uIntensity * 0.9);
+  if (alpha < 0.004) discard;
+  gl_FragColor = vec4(vec3(1.0), alpha);
+}
+`;
+
 export function createTextActor(layer: LayerNode, useLitMaterial = true, timeSec = 0): THREE.Group {
   const group = new THREE.Group();
   group.name = layer.id;
@@ -87,10 +105,34 @@ export function createTextActor(layer: LayerNode, useLitMaterial = true, timeSec
           });
 
   applyBlendMode(mat, layer.blendMode);
+  if (mat instanceof THREE.ShaderMaterial) mat.userData.nativeShaderKind = 'text';
 
   const mesh = new THREE.Mesh(geom, mat);
   mesh.userData.layerId = layer.id;
   group.add(mesh);
+
+  if (texture && layer.textShimmer) {
+    const shimmerMaterial = new THREE.ShaderMaterial({
+      vertexShader: CRISP_TEXT_VERT,
+      fragmentShader: SHIMMER_FRAG,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      uniforms: {
+        tMap: { value: texture },
+        uPhase: { value: layer.textShimmer.phase },
+        uIntensity: { value: layer.textShimmer.intensity },
+      },
+    });
+    const shimmer = new THREE.Mesh(new THREE.PlaneGeometry(w, h), shimmerMaterial);
+    shimmerMaterial.userData.nativeShaderKind = 'text-shimmer';
+    shimmer.name = `${layer.id}-text-shimmer`;
+    shimmer.position.z = depth > 0.5 ? depth / 2 + 0.02 : 0.02;
+    shimmer.renderOrder = mesh.renderOrder + 1;
+    shimmer.userData.layerId = layer.id;
+    shimmer.userData.isTextShimmer = true;
+    group.add(shimmer);
+  }
 
   applyPerLayerEffects(group, mesh, layer, {
     width: w,

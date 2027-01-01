@@ -1,10 +1,13 @@
 /**
  * Lightweight 4-tier GPU hardware classifier (`desktop | mobile | weak | fallback`)
- * modeled on the MIT `GPUTierDetector` architecture (zero Three.js dependency).
+ * modeled on the MIT `GPUTierDetector` architecture.
  * Runs before or alongside renderer boot to cap DPR and detect WebGPU capability.
  */
 
+import { probeWebGLHardware } from '@/engine/webgl/webgl-probe';
+
 export type GpuTierName = 'Low' | 'Medium' | 'High';
+export const GPU_TIER_DPR_CAP: Record<GpuTierName, number> = { Low: 1, Medium: 1.5, High: 2 };
 export type GpuDeviceClass = 'fallback' | 'weak' | 'mobile' | 'desktop';
 
 export interface GpuTierResult {
@@ -85,8 +88,10 @@ async function runDetection(): Promise<GpuTierResult> {
 
   let deviceClass: GpuDeviceClass = 'desktop';
   if (!webgpuAvailable) {
-    deviceClass = mobile ? 'mobile' : 'fallback';
+    const webgl = probeWebGLHardware();
+    deviceClass = webgl.hardwareClass === 'hardware' ? 'mobile' : webgl.hardwareClass === 'slow' ? 'weak' : 'fallback';
     reasons.push('WebGPU adapter unavailable (using WebGL2)');
+    reasons.push(`WebGL2 hardware: ${webgl.hardwareClass}`);
   } else if (isFallback || SOFTWARE_ARCHS.includes(arch) || vendor === 'microsoft') {
     deviceClass = 'fallback';
     reasons.push(`software/fallback adapter (${vendor || 'unknown'} ${arch})`);
@@ -120,7 +125,7 @@ async function runDetection(): Promise<GpuTierResult> {
 
   const level: 0 | 1 | 2 = deviceClass === 'desktop' ? 2 : deviceClass === 'mobile' ? 1 : 0;
   const tier: GpuTierName = level === 2 ? 'High' : level === 1 ? 'Medium' : 'Low';
-  const recommendedDprCap = level === 2 ? 2 : level === 1 ? 1.5 : 1;
+  const recommendedDprCap = GPU_TIER_DPR_CAP[tier];
 
   return {
     tier,

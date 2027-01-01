@@ -9,6 +9,11 @@ import {
 import { computeGizmoDragDelta, raycastOntoTiltedPlane } from '@/engine/webgl/GizmoController';
 import { applyLayerTransform, getLayerPlaneNormal, projectPointOntoPlane } from '@/engine/webgl/TransformEngine';
 import { createLayer } from '@/model/factories';
+import { createRoomProbe } from '@/engine/lighting/RoomEnvironment';
+import { previewDpr } from '@/engine/webgl/preview-quality';
+import { NativePostFX } from '@/engine/webgpu/native-postfx';
+import { NativeRoomEnvironments } from '@/engine/webgpu/native-room';
+import { RenderPipeline, type WebGPURenderer } from 'three/webgpu';
 
 export function runStageS03Verification() {
   // 1. Camera Lens F 39mm FOV & Preview Resolution Scale (F-022)
@@ -17,6 +22,62 @@ export function runStageS03Verification() {
   assert.equal(previewResolutionToScale('full'), 1.0);
   assert.equal(previewResolutionToScale('half'), 0.5);
   assert.equal(previewResolutionToScale('quarter'), 0.25);
+  assert.equal(previewDpr('auto', 'Low', 2), 0.5);
+  assert.equal(previewDpr('auto', 'Medium', 2), 1.125);
+  assert.equal(previewDpr('auto', 'High', 3), 2);
+  assert.equal(previewDpr('full', 'Low', 2), 1);
+  assert.equal(previewDpr('quarter', 'High', 1), 0.25);
+  assert.equal(previewDpr('full', null, Number.NaN), 1);
+
+  // Both backends use the same light-tent geometry and release its resources.
+  const probe = createRoomProbe('Studio');
+  assert.equal(probe.scene.children.length, 3);
+  const panel = probe.scene.children[0] as THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>;
+  let geometryDisposals = 0;
+  let materialDisposals = 0;
+  panel.geometry.addEventListener('dispose', () => geometryDisposals++);
+  panel.material.addEventListener('dispose', () => materialDisposals++);
+  probe.dispose();
+  assert.equal(geometryDisposals, 1);
+  assert.equal(materialDisposals, 1);
+
+  const generated: string[] = [];
+  let targetDisposals = 0;
+  const rooms = new NativeRoomEnvironments({} as WebGPURenderer, (_renderer, environment) => {
+    generated.push(environment);
+    return { texture: new THREE.Texture(), dispose: () => { targetDisposals++; } };
+  });
+  const roomScene = new THREE.Scene();
+  const room = { enabled: true, ambience: 50, environment: 'Studio' as const };
+  rooms.apply(roomScene, room);
+  const studioTexture = roomScene.environment;
+  assert.ok(studioTexture);
+  assert.equal(roomScene.environmentIntensity, 0.45);
+  rooms.apply(roomScene, room);
+  assert.equal(roomScene.environment, studioTexture);
+  rooms.apply(roomScene, { ...room, enabled: false });
+  assert.equal(roomScene.environment, null);
+  rooms.apply(roomScene, { ...room, environment: 'Daylight' });
+  rooms.apply(roomScene, room);
+  assert.equal(roomScene.environment, studioTexture);
+  assert.deepEqual(generated, ['Studio', 'Daylight']);
+  rooms.dispose();
+  rooms.dispose();
+  assert.equal(targetDisposals, 2);
+
+  // A replaced or unmounted native pipeline releases its internal resources once.
+  const postFX = new NativePostFX({} as WebGPURenderer);
+  const pipeline = new RenderPipeline({} as WebGPURenderer);
+  const quad = Reflect.get(pipeline, '_quadMesh') as THREE.Mesh;
+  let pipelineDisposals = 0;
+  (quad.material as THREE.Material).addEventListener('dispose', () => pipelineDisposals++);
+  let passDisposals = 0;
+  Reflect.set(postFX, 'pipeline', pipeline);
+  Reflect.set(postFX, 'scenePass', { dispose: () => passDisposals++ });
+  postFX.reset();
+  postFX.dispose();
+  assert.equal(pipelineDisposals, 1);
+  assert.equal(passDisposals, 1);
 
   const cam = new THREE.PerspectiveCamera();
   configureCompCamera(cam, 1920, 1080, 39);

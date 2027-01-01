@@ -13,10 +13,15 @@ import type { LayerNode } from '@/model/project-document';
  *   `Move away from rest (rest -> offset)` and `Relative` vs `Pinned`.
  */
 export function evaluateLayerAtTime(layer: LayerNode, localTimeSec: number): LayerNode {
+  const outsideClip = localTimeSec < layer.clipStart || localTimeSec > layer.clipStart + layer.clipDuration;
+  if (!layer.entrance && !layer.exit && layer.animations.length === 0 && !layer.children?.length) {
+    return outsideClip ? { ...layer, visible: false } : layer;
+  }
   const evaluated: LayerNode = structuredClone(layer);
+  const sourceText = layer.typography?.text ?? '';
 
   // Clip active window check
-  if (localTimeSec < layer.clipStart || localTimeSec > layer.clipStart + layer.clipDuration) {
+  if (outsideClip) {
     evaluated.visible = false;
     return evaluated;
   }
@@ -55,7 +60,7 @@ export function evaluateLayerAtTime(layer: LayerNode, localTimeSec: number): Lay
       block.property === 'changeText' ||
       block.property === 'text'
     ) {
-      applyTextAnimationBlock(evaluated, block, eased);
+      applyTextAnimationBlock(evaluated, block, eased, factor, sourceText);
     } else {
       applyCorePropertyBlock(evaluated, block, factor, eased);
     }

@@ -11,7 +11,16 @@ import { PER_LAYER_EFFECTS } from '@/engine/shaders/layer-effects/registry';
 import { formatTypographyText } from '@/engine/text/TextLayoutEngine';
 import { ALL_BLEND_MODES, applyBlendMode } from '@/engine/webgl/BlendModes';
 import { buildShotScene } from '@/engine/webgl/SceneGraphBuilder';
-import { createDefaultComp, createDefaultLight, createLayer } from '@/model/factories';
+import { nativeEffect } from '@/engine/webgpu/native-effects';
+import { createNativeBlur } from '@/engine/webgpu/native-blur';
+import { nativeGrade } from '@/engine/webgpu/native-grade';
+import { POST_EFFECT_SCHEMAS } from '@/engine/postfx/effect-schemas';
+import { createDefaultComp, createDefaultLight, createEffectNode, createLayer } from '@/model/factories';
+import type { PostEffectId } from '@/model/project-document';
+import { createDefaultGrade, type HueCurveMode } from '@/stores/video-grade-store';
+import { parseCubeLut } from '@/engine/postfx/lut-parser';
+import type { rtt } from 'three/tsl';
+import { float, uniform, vec2, vec4 } from 'three/tsl';
 
 export function runStageS04Verification() {
   // 1. Extruded 3D Shape Geometry (F-029)
@@ -63,6 +72,55 @@ export function runStageS04Verification() {
   const comp = createDefaultComp('Comp 1');
   const scene = buildShotScene(comp, 0, {});
   assert.ok(scene.children.length >= 4, 'Scene contains Room lights, Spot light, and Shot 1 layers');
+
+  // Every authored effect must be able to construct its native node graph.
+  const input = vec4(0.4, 0.5, 0.6, 1);
+  for (const id of Object.keys(POST_EFFECT_SCHEMAS) as PostEffectId[]) {
+    const textures: THREE.Texture[] = [];
+    const result = nativeEffect(createEffectNode(id), {
+      input, sample: () => input, texel: vec2(1 / 1920, 1 / 1080), time: uniform(0),
+      source: () => input, blur: createNativeBlur(() => () => input, vec2(1 / 1920, 1 / 1080)),
+      textures, depth: float(100), sampleDepth: () => float(100),
+      near: 10, far: 12000, focus: float(100), lens: 39, sceneSize: 423.04, height: 1080, pixelRatio: 1,
+    });
+    assert.ok(result, `Native node graph for ${id}`);
+    textures.forEach((texture) => texture.dispose());
+  }
+
+  // Exercise every selector option and the full grading path, including owned GPU resources.
+  for (const id of Object.keys(POST_EFFECT_SCHEMAS) as PostEffectId[]) {
+    for (const control of POST_EFFECT_SCHEMAS[id].params) {
+      if (control.kind !== 'select') continue;
+      for (const option of control.options) {
+        const fx = createEffectNode(id);
+        fx.params[control.key] = option;
+        const textures: THREE.Texture[] = [];
+        const texel = vec2(1 / 1920, 1 / 1080);
+        assert.ok(nativeEffect(fx, {
+          input, sample: () => input, source: () => input,
+          blur: createNativeBlur(() => () => input, texel), texel, time: uniform(0),
+          textures, depth: float(100), sampleDepth: () => float(100),
+          near: 10, far: 12000, focus: float(100), lens: 39, sceneSize: 423.04, height: 1080, pixelRatio: 2,
+        }), `${id}: ${option}`);
+        textures.forEach((texture) => texture.dispose());
+      }
+    }
+  }
+  const lut = parseCubeLut('LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1');
+  const modes: HueCurveMode[] = ['Shift one color', 'Saturate one color', 'Brighten one color', 'Saturation by brightness', 'Saturation by saturation'];
+  for (const hueCurveMode of modes) {
+    const grade = {
+      ...createDefaultGrade(), wheelsEnabled: true, curvesEnabled: true, hueCurveMode,
+      hueCurvePoints: [0.4, 0.6, 0.5, 0.7, 0.3, 0.5], denoiseLuma: 30, denoiseColor: 20,
+      lutEnabled: true, parsedLut: lut, filmEnabled: true, maskEnabled: true,
+      maskColorEnabled: true, maskLumaEnabled: true, finishEffects: ['Vignette', 'Film Grain', 'Halation'],
+    };
+    const textures: THREE.Texture[] = [];
+    const targets: ReturnType<typeof rtt>[] = [];
+    assert.ok(nativeGrade(input, grade, vec2(1 / 1920, 1 / 1080), uniform(1), textures, targets));
+    textures.forEach((texture) => texture.dispose());
+    targets.forEach((target) => target.dispose());
+  }
 
   return 'ALL STAGE S04 ASSERTIONS PASSED';
 }

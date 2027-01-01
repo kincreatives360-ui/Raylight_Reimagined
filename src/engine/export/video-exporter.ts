@@ -172,6 +172,51 @@ async function encodeAudioBufferToMuxer(
   }
 }
 
+async function encodeVideoFrames(
+  host: OffscreenRenderHost,
+  opts: VideoExportOptions,
+  width: number,
+  height: number,
+  totalFrames: number,
+  codec: string,
+  addChunk: (chunk: EncodedVideoChunk, meta?: EncodedVideoChunkMetadata) => void,
+  progressScale: number,
+): Promise<void> {
+  let encoderError: Error | null = null;
+  const encoder = new VideoEncoder({
+    output: (chunk, meta) => {
+      try { addChunk(chunk, meta); } catch (error) {
+        encoderError = error instanceof Error ? error : new Error(String(error));
+      }
+    },
+    error: (error) => { encoderError = error; },
+  });
+  try {
+    encoder.configure({ codec, width, height, bitrate: BITRATE_MAP[opts.compression], framerate: opts.fps });
+    const frameDurUs = Math.round((1 / opts.fps) * 1_000_000);
+    const keyInterval = Math.max(1, opts.fps * 2);
+    for (let i = 0; i < totalFrames; i++) {
+      if (encoderError) throw encoderError;
+      const t = i / opts.fps;
+      const frame = new VideoFrame(host.renderFrame(opts.comp, t, width, height), {
+        timestamp: Math.round(t * 1_000_000), duration: frameDurUs,
+      });
+      try { encoder.encode(frame, { keyFrame: i % keyInterval === 0 }); } finally { frame.close(); }
+      while (encoder.encodeQueueSize > 8) {
+        if (encoderError) throw encoderError;
+        await new Promise((resolve) => setTimeout(resolve, 4));
+      }
+      if (encoderError) throw encoderError;
+      opts.onProgress?.(Math.round(((i + 1) / totalFrames) * progressScale));
+      if (i % 4 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    await encoder.flush();
+    if (encoderError) throw encoderError;
+  } finally {
+    if (encoder.state !== 'closed') encoder.close();
+  }
+}
+
 /**
  * Deterministic WebCodecs `VideoEncoder` + `mp4-muxer` / `webm-muxer` exporter with
  * optional offline DAW stereo audio muxing (0 KB initial bundle — dynamically imported).
@@ -245,58 +290,8 @@ async function exportWithWebCodecs(
         : {}),
     });
 
-    let encoderError: Error | null = null;
-    const videoEncoder = new VideoEncoder({
-      output: (chunk, meta) => {
-        try {
-          muxer.addVideoChunk(chunk, meta);
-        } catch (error) {
-          encoderError = error instanceof Error ? error : new Error(String(error));
-        }
-      },
-      error: (error) => {
-        encoderError = error;
-      },
-    });
-    try {
-      videoEncoder.configure({
-        codec: selectedVideoCodec,
-        width,
-        height,
-        bitrate: BITRATE_MAP[opts.compression],
-        framerate: opts.fps,
-      });
-
-      const frameDurUs = Math.round((1 / opts.fps) * 1_000_000);
-      const keyInterval = Math.max(1, opts.fps * 2);
-
-      for (let i = 0; i < totalFrames; i++) {
-        if (encoderError) throw encoderError;
-        const t = i / opts.fps;
-        const canvas = host.renderFrame(opts.comp, t, width, height);
-        const frame = new VideoFrame(canvas, {
-          timestamp: Math.round(t * 1_000_000),
-          duration: frameDurUs,
-        });
-        try {
-          videoEncoder.encode(frame, { keyFrame: i % keyInterval === 0 });
-        } finally {
-          frame.close();
-        }
-
-        while (videoEncoder.encodeQueueSize > 8) {
-          if (encoderError) throw encoderError;
-          await new Promise((r) => setTimeout(r, 4));
-        }
-        opts.onProgress?.(Math.round(((i + 1) / totalFrames) * (canMuxAudio ? 92 : 100)));
-        if (i % 4 === 0) await new Promise((r) => setTimeout(r, 0));
-      }
-
-      await videoEncoder.flush();
-      if (encoderError) throw encoderError;
-    } finally {
-      if (videoEncoder.state !== 'closed') videoEncoder.close();
-    }
+    await encodeVideoFrames(host, opts, width, height, totalFrames, selectedVideoCodec,
+      (chunk, meta) => muxer.addVideoChunk(chunk, meta), canMuxAudio ? 92 : 100);
 
     if (canMuxAudio && mixedAudio) {
       await encodeAudioBufferToMuxer(mixedAudio, audioConfig!.codec, (chunk, meta) =>
@@ -331,58 +326,8 @@ async function exportWithWebCodecs(
     fastStart: 'in-memory',
   });
 
-  let encoderError: Error | null = null;
-  const videoEncoder = new VideoEncoder({
-    output: (chunk, meta) => {
-      try {
-        muxer.addVideoChunk(chunk, meta);
-      } catch (error) {
-        encoderError = error instanceof Error ? error : new Error(String(error));
-      }
-    },
-    error: (error) => {
-      encoderError = error;
-    },
-  });
-  try {
-    videoEncoder.configure({
-      codec: selectedVideoCodec,
-      width,
-      height,
-      bitrate: BITRATE_MAP[opts.compression],
-      framerate: opts.fps,
-    });
-
-    const frameDurUs = Math.round((1 / opts.fps) * 1_000_000);
-    const keyInterval = Math.max(1, opts.fps * 2);
-
-    for (let i = 0; i < totalFrames; i++) {
-      if (encoderError) throw encoderError;
-      const t = i / opts.fps;
-      const canvas = host.renderFrame(opts.comp, t, width, height);
-      const frame = new VideoFrame(canvas, {
-        timestamp: Math.round(t * 1_000_000),
-        duration: frameDurUs,
-      });
-      try {
-        videoEncoder.encode(frame, { keyFrame: i % keyInterval === 0 });
-      } finally {
-        frame.close();
-      }
-
-      while (videoEncoder.encodeQueueSize > 8) {
-        if (encoderError) throw encoderError;
-        await new Promise((r) => setTimeout(r, 4));
-      }
-      opts.onProgress?.(Math.round(((i + 1) / totalFrames) * (canMuxAudio ? 92 : 100)));
-      if (i % 4 === 0) await new Promise((r) => setTimeout(r, 0));
-    }
-
-    await videoEncoder.flush();
-    if (encoderError) throw encoderError;
-  } finally {
-    if (videoEncoder.state !== 'closed') videoEncoder.close();
-  }
+  await encodeVideoFrames(host, opts, width, height, totalFrames, selectedVideoCodec,
+    (chunk, meta) => muxer.addVideoChunk(chunk, meta), canMuxAudio ? 92 : 100);
 
   if (canMuxAudio && mixedAudio) {
     await encodeAudioBufferToMuxer(mixedAudio, audioConfig!.codec, (chunk, meta) =>
@@ -411,6 +356,7 @@ async function exportWithMediaRecorderFallback(
     | (MediaStreamTrack & { requestFrame?: () => void })
     | undefined;
   const supportsManualFrame = typeof videoTrack?.requestFrame === 'function';
+  if (!supportsManualFrame) stream.getTracks().forEach((track) => track.stop());
   const captureStream = supportsManualFrame ? stream : canvas.captureStream(opts.fps);
 
   const preferredMime =
@@ -430,25 +376,29 @@ async function exportWithMediaRecorderFallback(
     if (e.data.size > 0) chunks.push(e.data);
   };
 
-  const donePromise = new Promise<Blob>((resolve) => {
+  const donePromise = new Promise<Blob>((resolve, reject) => {
     recorder.onstop = () => resolve(new Blob(chunks, { type: recorder.mimeType }));
+    recorder.onerror = (event) => reject(event instanceof ErrorEvent ? event.error : new Error('MediaRecorder failed'));
   });
 
-  recorder.start();
-  const frameIntervalMs = Math.max(4, Math.round(1000 / opts.fps));
-
-  for (let i = 0; i < totalFrames; i++) {
-    const t = i / opts.fps;
-    host.renderFrame(opts.comp, t, width, height);
-    if (supportsManualFrame) videoTrack?.requestFrame?.();
-    opts.onProgress?.(Math.round(((i + 1) / totalFrames) * 100));
-    await new Promise((r) => setTimeout(r, frameIntervalMs));
+  try {
+    recorder.start();
+    const frameIntervalMs = Math.max(4, Math.round(1000 / opts.fps));
+    for (let i = 0; i < totalFrames; i++) {
+      const t = i / opts.fps;
+      host.renderFrame(opts.comp, t, width, height);
+      if (supportsManualFrame) videoTrack?.requestFrame?.();
+      opts.onProgress?.(Math.round(((i + 1) / totalFrames) * 100));
+      await new Promise((r) => setTimeout(r, frameIntervalMs));
+    }
+    recorder.stop();
+    const blob = await donePromise;
+    const ext = recorder.mimeType.includes('mp4') ? 'mp4' : 'webm';
+    return { blob, ext };
+  } finally {
+    if (recorder.state !== 'inactive') recorder.stop();
+    captureStream.getTracks().forEach((track) => track.stop());
   }
-
-  recorder.stop();
-  const blob = await donePromise;
-  const ext = recorder.mimeType.includes('mp4') ? 'mp4' : 'webm';
-  return { blob, ext };
 }
 
 /**

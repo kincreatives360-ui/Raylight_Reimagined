@@ -327,6 +327,8 @@ export interface LayerNode {
   deviceFrame?: DeviceFrameConfig;
   staging?: StagingPreset | null;
   typography?: TypographyConfig;
+  /** Runtime-only text highlight sweep populated by the animation evaluator. */
+  textShimmer?: { phase: number; intensity: number };
   layerEffects: PerLayerEffectInstance[];
   adjustmentStrength?: number;
   adjustmentEffects?: PostEffectNode[];
