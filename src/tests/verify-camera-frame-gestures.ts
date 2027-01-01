@@ -25,8 +25,11 @@ export function verifyCameraFrameGestures() {
     'diagonal corner drag matches measured zoom');
   assert.equal(selectedFrameZoomFromDrag(1, center, start, { x: 1000, y: 172 }), 0.91,
     'outward corner drag reduces zoom');
-  assert.equal(selectedFrameZoomFromWheel(1, -120), 2.42, 'one upward wheel step matches the observed zoom');
-  assert.equal(selectedFrameZoomFromWheel(2.42, 120), 1, 'downward wheel step reverses the zoom');
+  assert.equal(selectedFrameZoomFromWheel(1, -1, 2, 600), 2.42,
+    'an upward page scroll matches the observed zoom without assuming a notch delta');
+  assert.equal(selectedFrameZoomFromWheel(2.42, 1, 2, 600), 1, 'downward page scroll reverses the zoom');
+  assert.equal(selectedFrameZoomFromWheel(1, -600, 0, 600), 2.42,
+    'pixel-mode page scroll normalizes against the viewport height');
 
   assert.ok(Math.abs(selectedFrameRollFromDrag(0, { x: 531, y: 172 }, { x: 769, y: 26 }, { x: 749, y: 16 }) - 4) <= 0.2,
     'outside-corner roll matches the measured 4 degree gesture');

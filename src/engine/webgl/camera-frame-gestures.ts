@@ -1,7 +1,6 @@
 const SELECTED_FRAME_ORBIT_DEGREES_PER_PIXEL = 0.35;
 const FRAME_ZOOM_RADIAL_EXPONENT = 0.191;
-const WHEEL_DELTA_PER_STEP = 120;
-const WHEEL_ZOOM_PER_STEP = 2.42;
+const WHEEL_ZOOM_PER_PAGE = 2.42;
 
 export interface ScreenPoint {
   x: number;
@@ -43,7 +42,7 @@ function distance(a: ScreenPoint, b: ScreenPoint): number {
 }
 
 /**
- * Zoom follows the corner's radial distance from frame center. The 0.18 exponent fits
+ * Zoom follows the corner's radial distance from frame center. The 0.191 exponent fits
  * the measured 40px/80px inward drags without making zoom linear in screen pixels.
  */
 export function selectedFrameZoomFromDrag(
@@ -56,9 +55,16 @@ export function selectedFrameZoomFromDrag(
   return Math.round(Math.min(8, Math.max(0.2, zoom)) * 100) / 100;
 }
 
-/** Wheel zoom is multiplicative, symmetric, and uses the reference's observed 2.42×/120 units. */
-export function selectedFrameZoomFromWheel(initialZoom: number, deltaY: number): number {
-  const zoom = initialZoom * WHEEL_ZOOM_PER_STEP ** (-deltaY / WHEEL_DELTA_PER_STEP);
+/** Wheel zoom is multiplicative and symmetric; a viewport-page scroll matches the observed 2.42×. */
+export function selectedFrameZoomFromWheel(
+  initialZoom: number, deltaY: number, deltaMode: number, viewportHeight: number,
+): number {
+  const pageDelta = deltaMode === 2
+    ? deltaY
+    : deltaMode === 1
+      ? deltaY * 16 / Math.max(1, viewportHeight)
+      : deltaY / Math.max(1, viewportHeight);
+  const zoom = initialZoom * WHEEL_ZOOM_PER_PAGE ** -pageDelta;
   return Math.round(Math.min(8, Math.max(0.2, zoom)) * 100) / 100;
 }
 

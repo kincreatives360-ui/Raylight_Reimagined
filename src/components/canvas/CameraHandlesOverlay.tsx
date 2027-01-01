@@ -232,6 +232,7 @@ export function CameraHandlesOverlay({ comp, orbit, viewportWidth, viewportHeigh
       wheelTransactionRef.current = true;
     }
     if (wheelTimeoutRef.current) clearTimeout(wheelTimeoutRef.current);
+    const viewportHeight = svgRef.current?.getBoundingClientRect().height ?? 1;
     mutate(`Adjust camera ${end} zoom`, (draft) => {
       const target = draft.canvas.comps
         .find((c) => c.id === comp.id)
@@ -239,7 +240,7 @@ export function CameraHandlesOverlay({ comp, orbit, viewportWidth, viewportHeigh
         ?.camera.moves?.find((m) => m.id === move.id);
       if (!target) return;
       const endpoint = end === 'start' ? target.start : target.end;
-      endpoint.zoom = selectedFrameZoomFromWheel(endpoint.zoom, e.deltaY);
+      endpoint.zoom = selectedFrameZoomFromWheel(endpoint.zoom, e.deltaY, e.deltaMode, viewportHeight);
     });
     wheelTimeoutRef.current = setTimeout(() => finishWheelTransaction(true), 180);
   };
