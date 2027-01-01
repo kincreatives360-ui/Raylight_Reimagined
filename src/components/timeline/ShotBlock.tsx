@@ -141,7 +141,7 @@ export function ShotBlock({ compId, shot, pixelsPerSecond }: ShotBlockProps) {
             '--layer-color': `var(${shot.colorToken})`,
           } as React.CSSProperties}
           className={cn(
-            'group absolute inset-y-0 flex h-[30px] cursor-grab active:cursor-grabbing items-center overflow-hidden rounded-md border-2 bg-gradient-to-b from-(--layer-color)/20 to-transparent px-2.5 text-[11px] text-foreground/85 transition-colors duration-200 select-none',
+            'group absolute inset-y-0 flex h-[30px] cursor-grab active:cursor-grabbing items-center overflow-hidden rounded-md border-2 bg-gradient-to-b from-(--layer-color)/20 to-transparent px-2.5 text-[11px] text-foreground/85 transition-colors duration-200 hover:from-(--layer-color)/60 hover:to-(--layer-color)/10 select-none',
             isSelected
               ? 'border-(--layer-color) ring-1 ring-(--layer-color)/50 text-foreground'
               : 'border-(--layer-color)/60 hover:border-(--layer-color)',

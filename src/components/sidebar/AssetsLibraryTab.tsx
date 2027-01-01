@@ -156,10 +156,16 @@ export function AssetsLibraryTab({ compId }: AssetsLibraryTabProps) {
 
       {filtered.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center text-muted-foreground">
-          <p>No assets yet.</p>
-          <Button size="xs" variant="secondary" onClick={() => fileInputRef.current?.click()}>
-            Upload files…
-          </Button>
+          {searchQuery.trim() ? (
+            <p>Nothing matches &ldquo;{searchQuery.trim()}&rdquo;.</p>
+          ) : (
+            <>
+              <p>No assets yet.</p>
+              <Button size="xs" variant="secondary" onClick={() => fileInputRef.current?.click()}>
+                Upload files…
+              </Button>
+            </>
+          )}
         </div>
       ) : (
         <div

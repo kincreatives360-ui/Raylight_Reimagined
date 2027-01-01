@@ -23,7 +23,7 @@ export function ShotTrack({ comp, pixelsPerSecond, onAddTrack }: ShotTrackProps)
       >
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1 rounded-md border border-dashed border-primary/40 bg-primary/5 text-[10px] tracking-wider text-muted-foreground opacity-0 transition-opacity duration-200 group-hover:opacity-100"
+          className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1 rounded-md border border-dashed border-shot/40 bg-shot/5 text-[10px] tracking-wider text-muted-foreground opacity-0 transition-opacity duration-200 group-hover:opacity-100"
         >
           <Icon name="plus" size={12} />
           <span>Add track</span>

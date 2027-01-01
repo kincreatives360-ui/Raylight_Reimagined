@@ -233,10 +233,12 @@ export function TransportBar({ comp, onAddShot, onAddMarker }: TransportBarProps
                 variant="ghost"
                 size="icon-sm"
                 aria-label="Node view"
-                aria-pressed={bottomPanel === 'node-view'}
-                onClick={() => setBottomPanel('node-view')}
+                aria-pressed={bottomPanel === 'node-view' && comp.shots.length > 0}
+                onClick={() => {
+                  if (comp.shots.length > 0) setBottomPanel('node-view');
+                }}
                 className={
-                  bottomPanel === 'node-view'
+                  bottomPanel === 'node-view' && comp.shots.length > 0
                     ? 'size-6 rounded-sm bg-popover text-foreground shadow-sm'
                     : 'size-6 rounded-sm text-muted-foreground hover:bg-background/60'
                 }
@@ -253,6 +255,7 @@ export function TransportBar({ comp, onAddShot, onAddMarker }: TransportBarProps
         <Slider
           data-ui="transport.zoom"
           aria-label="Timeline zoom"
+          disabled={bottomPanel === 'node-view' && comp.shots.length > 0}
           value={[timelineZoom]}
           onValueChange={([v]) => setTimelineZoom(v)}
           min={0}

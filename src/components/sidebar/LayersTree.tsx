@@ -130,6 +130,12 @@ export function LayersTree({ comp, showSearch }: LayersTreeProps) {
         </div>
       ) : null}
 
+      {comp.shots.length === 0 ? (
+        <p data-ui="layers.empty" className="px-3 py-4 text-[11px] text-muted-foreground">
+          No layers.
+        </p>
+      ) : null}
+
       {comp.shots.map((shot) => {
         const hasLayers = shot.layers.length > 0;
         const shotExpanded = !collapsedIds.has(shot.id);

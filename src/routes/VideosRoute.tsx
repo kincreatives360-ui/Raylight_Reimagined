@@ -28,9 +28,9 @@ export function VideosRoute() {
 
         {exportedVideos.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card/40 p-10 text-center text-xs text-muted-foreground">
-            <div className="font-medium text-foreground">No exported videos yet</div>
+            <div className="font-medium text-foreground">No videos yet</div>
             <p className="mt-1 max-w-xs">
-              Export a composition from the editor to see your rendered MP4 and WebM videos here.
+              Export an MP4 from the editor and its link will show up here.
             </p>
           </div>
         ) : (

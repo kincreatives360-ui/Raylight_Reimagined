@@ -10,7 +10,6 @@ import { ShotTimelineView } from '@/components/timeline/ShotTimelineView';
 import { ShotTrack } from '@/components/timeline/ShotTrack';
 import { TimelineRuler } from '@/components/timeline/TimelineRuler';
 import { TransportBar } from '@/components/timeline/TransportBar';
-import { Button } from '@/components/ui/Button';
 import { addCompMarker, rippleShotStartTimes } from '@/engine/timeline/timeline-ops';
 import { createEmptyShot } from '@/model/factories';
 import type { CompNode } from '@/model/project-document';
@@ -86,7 +85,7 @@ export function TimelineDock({ comp }: TimelineDockProps) {
     <div className="flex h-full flex-col">
       <TransportBar comp={comp} onAddShot={handleAddShot} onAddMarker={handleAddMarker} />
 
-      {bottomPanel === 'node-view' ? (
+      {bottomPanel === 'node-view' && comp.shots.length > 0 ? (
         <Suspense
           fallback={
             <div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">
@@ -96,18 +95,6 @@ export function TimelineDock({ comp }: TimelineDockProps) {
         >
           <EffectGraphCanvas comp={comp} onAddShot={handleAddShot} />
         </Suspense>
-      ) : comp.shots.length === 0 ? (
-        <div data-ui="timeline.empty.no-shots" className="flex flex-1 items-center justify-center bg-background text-center">
-          <div className="max-w-xs px-5">
-            <h2 className="text-sm font-medium text-foreground">No shots yet</h2>
-            <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-              Add a shot to start building the timeline for this comp.
-            </p>
-            <Button data-ui="timeline.empty.add-shot" size="sm" className="mt-4" onClick={handleAddShot}>
-              Add shot
-            </Button>
-          </div>
-        </div>
       ) : activeShot ? (
         <ShotTimelineView comp={comp} shot={activeShot} pixelsPerSecond={pixelsPerSecond} />
       ) : (
@@ -132,7 +119,7 @@ export function TimelineDock({ comp }: TimelineDockProps) {
             className="relative min-h-full"
           >
             <TimelineRuler
-              durationSec={totalDuration}
+              durationSec={comp.shots.length === 0 ? 0 : totalDuration}
               pixelsPerSecond={pixelsPerSecond}
               fps={comp.fps}
               markers={comp.markers}
@@ -142,8 +129,35 @@ export function TimelineDock({ comp }: TimelineDockProps) {
               }}
             />
             <HoverScrubGuide hoverX={compHoverX} pixelsPerSecond={pixelsPerSecond} fps={comp.fps} />
-            <Playhead pixelsPerSecond={pixelsPerSecond} maxDurationSec={totalDuration} fps={comp.fps} />
-            <ShotTrack comp={comp} pixelsPerSecond={pixelsPerSecond} onAddTrack={handleAddShot} />
+            <Playhead pixelsPerSecond={pixelsPerSecond} maxDurationSec={comp.shots.length === 0 ? 0 : totalDuration} fps={comp.fps} />
+            {comp.shots.length === 0 ? (
+              <div
+                role="button"
+                tabIndex={0}
+                data-ui="timeline.empty.click-to-add-shot"
+                onClick={handleAddShot}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleAddShot();
+                  }
+                }}
+                className="group relative mt-1 flex h-[30px] w-full cursor-pointer items-center justify-center overflow-hidden rounded-md border border-shot/8 bg-shot/5 text-[10px] tracking-wider text-muted-foreground select-none"
+              >
+                <span className="transition-opacity duration-150 group-hover:opacity-30">
+                  Click to add shot
+                </span>
+                {compHoverX !== null ? (
+                  <div
+                    aria-hidden="true"
+                    style={{ left: Math.max(0, compHoverX - 74), width: 148 }}
+                    className="pointer-events-none absolute inset-y-0 rounded-md border-2 border-dashed border-shot/60 bg-gradient-to-b from-shot/20 to-transparent"
+                  />
+                ) : null}
+              </div>
+            ) : (
+              <ShotTrack comp={comp} pixelsPerSecond={pixelsPerSecond} onAddTrack={handleAddShot} />
+            )}
           </div>
         </div>
       )}

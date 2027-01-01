@@ -32,121 +32,135 @@ function EffectGraphInner({ comp, onAddShot }: { comp: CompNode; onAddShot: () =
   const mutate = useDocumentStore((s) => s.mutate);
   const activeShotId = useEditorUIStore((s) => s.activeShotId);
   const selectedShotId = useEditorUIStore((s) => s.selectedShotId);
+  const selectedLayerIds = useEditorUIStore((s) => s.selectedLayerIds);
   const selectLayer = useEditorUIStore((s) => s.selectLayer);
   const shotId = usePlaybackStore((s) => resolveTargetShot(comp, activeShotId, selectedShotId, s.currentTime)?.id ?? null);
   const shot = comp.shots.find((item) => item.id === shotId) ?? null;
-  const effectsLayer = shot?.layers.find((l) => l.type === 'effects');
+  const effectsLayers = (shot?.layers ?? []).filter((l) => l.type === 'effects');
+  const contentLayerCount = (shot?.layers ?? []).filter((l) => l.type !== 'effects').length;
   const layerNames = (shot?.layers ?? [])
     .filter((l) => l.type !== 'effects')
     .map((l) => l.name);
 
-  const updateEffectsLayer = (label: string, fn: (fxLayer: NonNullable<typeof effectsLayer>) => void) => {
-    if (!shot || !effectsLayer) return;
+  const updateEffectsLayerById = (
+    effectsLayerId: string,
+    label: string,
+    fn: (fxLayer: NonNullable<typeof effectsLayers[number]>) => void,
+  ) => {
+    if (!shot) return;
     mutate(label, (draft) => {
       const targetShot = draft.canvas.comps
         .find((c) => c.id === comp.id)
         ?.shots.find((s) => s.id === shot.id);
-      const targetFx = targetShot?.layers.find((l) => l.id === effectsLayer.id);
+      const targetFx = targetShot?.layers.find((l) => l.id === effectsLayerId);
       if (targetFx) fn(targetFx);
     });
   };
 
   const { nodes, edges } = useMemo(() => {
-    const sorted = sortPostEffectsCanonical(effectsLayer?.adjustmentEffects ?? []);
     const builtNodes: Node[] = [];
     const builtEdges: Edge[] = [];
 
-    builtNodes.push({
-      id: 'stack-in',
-      type: 'stackInput',
-      position: { x: 24, y: 56 },
-      data: { layerCount: Math.max(0, (shot?.layers.length ?? 1) - 1) },
-    });
+    effectsLayers.forEach((fxLayer, rowIdx) => {
+      const yOffset = rowIdx * 130;
+      const sorted = sortPostEffectsCanonical(fxLayer.adjustmentEffects ?? []);
+      const inId = `stack-in-${fxLayer.id}`;
 
-    let prevId = 'stack-in';
-    sorted.forEach((fx, idx) => {
-      const nodeId = `fx-${fx.id}`;
       builtNodes.push({
-        id: nodeId,
-        type: 'effectNode',
-        position: { x: 220 + idx * 210, y: 44 },
-        data: {
-          effect: fx,
-          layerNames,
-          onSelect: () => {
-            if (effectsLayer) selectLayer(effectsLayer.id);
+        id: inId,
+        type: 'stackInput',
+        position: { x: 24, y: 56 + yOffset },
+        data: { layerCount: contentLayerCount },
+      });
+
+      let prevId = inId;
+      sorted.forEach((fx, idx) => {
+        const nodeId = `fx-${fxLayer.id}-${fx.id}`;
+        builtNodes.push({
+          id: nodeId,
+          type: 'effectNode',
+          position: { x: 220 + idx * 210, y: 44 + yOffset },
+          data: {
+            effect: fx,
+            layerNames,
+            onSelect: () => selectLayer(fxLayer.id),
+            onToggleVisibility: () =>
+              updateEffectsLayerById(fxLayer.id, `Toggle ${fx.effectId}`, (l) => {
+                const target = l.adjustmentEffects?.find((e) => e.id === fx.id);
+                if (target) target.visible = !target.visible;
+              }),
+            onRemove: () =>
+              updateEffectsLayerById(fxLayer.id, `Remove ${fx.effectId}`, (l) => {
+                if (l.adjustmentEffects) {
+                  l.adjustmentEffects = l.adjustmentEffects.filter((e) => e.id !== fx.id);
+                }
+              }),
+            onChangeMask: (mask: string) =>
+              updateEffectsLayerById(fxLayer.id, `Mask ${fx.effectId}`, (l) => {
+                const target = l.adjustmentEffects?.find((e) => e.id === fx.id);
+                if (target) target.maskSource = mask;
+              }),
+            onPatchParams: (patch: Record<string, number | string | boolean>) =>
+              updateEffectsLayerById(fxLayer.id, `Edit ${fx.effectId}`, (l) => {
+                const target = l.adjustmentEffects?.find((e) => e.id === fx.id);
+                if (target) Object.assign(target.params, patch);
+              }),
+            onChangeMix: (mix: number) =>
+              updateEffectsLayerById(fxLayer.id, `Mix ${fx.effectId}`, (l) => {
+                const target = l.adjustmentEffects?.find((e) => e.id === fx.id);
+                if (target) target.mix = mix;
+              }),
           },
-          onToggleVisibility: () =>
-            updateEffectsLayer(`Toggle ${fx.effectId}`, (l) => {
-              const target = l.adjustmentEffects?.find((e) => e.id === fx.id);
-              if (target) target.visible = !target.visible;
-            }),
-          onRemove: () =>
-            updateEffectsLayer(`Remove ${fx.effectId}`, (l) => {
-              if (l.adjustmentEffects) {
-                l.adjustmentEffects = l.adjustmentEffects.filter((e) => e.id !== fx.id);
-              }
-            }),
-          onChangeMask: (mask: string) =>
-            updateEffectsLayer(`Mask ${fx.effectId}`, (l) => {
-              const target = l.adjustmentEffects?.find((e) => e.id === fx.id);
-              if (target) target.maskSource = mask;
-            }),
-          onPatchParams: (patch: Record<string, number | string | boolean>) =>
-            updateEffectsLayer(`Edit ${fx.effectId}`, (l) => {
-              const target = l.adjustmentEffects?.find((e) => e.id === fx.id);
-              if (target) Object.assign(target.params, patch);
-            }),
-          onChangeMix: (mix: number) =>
-            updateEffectsLayer(`Mix ${fx.effectId}`, (l) => {
-              const target = l.adjustmentEffects?.find((e) => e.id === fx.id);
-              if (target) target.mix = mix;
+        });
+        builtEdges.push({
+          id: `e-${prevId}-${nodeId}`,
+          source: prevId,
+          target: nodeId,
+          animated: fx.visible,
+          style: { stroke: '#5a5a5a', strokeWidth: 1.5 },
+        });
+        prevId = nodeId;
+      });
+
+      const outId = `stack-out-${fxLayer.id}`;
+      builtNodes.push({
+        id: outId,
+        type: 'stackOutput',
+        position: { x: 220 + sorted.length * 210, y: 52 + yOffset },
+        data: {
+          layerName: fxLayer.name,
+          strength: fxLayer.adjustmentStrength ?? 100,
+          selected: selectedLayerIds.includes(fxLayer.id),
+          onSelect: () => selectLayer(fxLayer.id),
+          onAddEffect: (effectId: PostEffectId) =>
+            updateEffectsLayerById(fxLayer.id, `Add ${effectId}`, (l) => {
+              if (!l.adjustmentEffects) l.adjustmentEffects = [];
+              l.adjustmentEffects.push(createEffectNode(effectId));
+              l.adjustmentEffects = sortPostEffectsCanonical(l.adjustmentEffects);
             }),
         },
       });
       builtEdges.push({
-        id: `e-${prevId}-${nodeId}`,
+        id: `e-${prevId}-${outId}`,
         source: prevId,
-        target: nodeId,
-        animated: fx.visible,
+        target: outId,
         style: { stroke: '#5a5a5a', strokeWidth: 1.5 },
       });
-      prevId = nodeId;
-    });
-
-    const outId = 'stack-out';
-    builtNodes.push({
-      id: outId,
-      type: 'stackOutput',
-      position: { x: 220 + sorted.length * 210, y: 52 },
-      data: {
-        strength: effectsLayer?.adjustmentStrength ?? 100,
-        onAddEffect: (effectId: PostEffectId) =>
-          updateEffectsLayer(`Add ${effectId}`, (l) => {
-            if (!l.adjustmentEffects) l.adjustmentEffects = [];
-            l.adjustmentEffects.push(createEffectNode(effectId));
-            l.adjustmentEffects = sortPostEffectsCanonical(l.adjustmentEffects);
-          }),
-      },
-    });
-    builtEdges.push({
-      id: `e-${prevId}-${outId}`,
-      source: prevId,
-      target: outId,
-      style: { stroke: '#5a5a5a', strokeWidth: 1.5 },
     });
 
     return { nodes: builtNodes, edges: builtEdges };
-  }, [effectsLayer, shot?.layers.length]);
+  }, [effectsLayers, contentLayerCount, selectedLayerIds]);
 
   const handleAddEffectsLayer = () => {
     if (!shot) return;
+    const fx = createLayer('effects', 'Effects');
     mutate('Add effects layer', (draft) => {
       const targetShot = draft.canvas.comps
         .find((c) => c.id === comp.id)
         ?.shots.find((s) => s.id === shot.id);
-      targetShot?.layers.unshift(createLayer('effects', 'Effects'));
+      targetShot?.layers.unshift(fx);
     });
+    selectLayer(fx.id);
   };
 
   if (!shot) {
@@ -175,52 +189,55 @@ function EffectGraphInner({ comp, onAddShot }: { comp: CompNode; onAddShot: () =
       data-ui-mode="motion-design"
       className="effect-graph-canvas relative flex-1 bg-[#141414]"
     >
-      {effectsLayer ? (
-        <ReactFlow
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={NODE_TYPES}
-          fitView
-          colorMode="dark"
-          proOptions={{ hideAttribution: true }}
+      <ReactFlow
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={NODE_TYPES}
+        fitView
+        colorMode="dark"
+        proOptions={{ hideAttribution: true }}
+      >
+        <Background variant={BackgroundVariant.Dots} gap={18} size={1} color="#555" />
+      </ReactFlow>
+
+      {effectsLayers.length === 0 ? (
+        <div
+          data-ui="node-view.empty.no-effects-layer"
+          className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center"
         >
-          <Background variant={BackgroundVariant.Dots} gap={18} size={1} color="#555" />
-        </ReactFlow>
-      ) : (
-        <div data-ui="node-view.empty.no-effects-layer" className="absolute inset-0 flex items-center justify-center">
-          <div className="max-w-xs text-center">
-            <h2 className="text-sm font-medium text-foreground">No effects layer</h2>
-            <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-              Add an effects layer to create a node chain for {shot.name}.
-            </p>
-            <Button data-ui="node-view.empty.add-effects-layer" size="sm" className="mt-4" onClick={handleAddEffectsLayer}>
-              Add effects layer
-            </Button>
-          </div>
+          <Button
+            data-ui="effect-graph.add-effects-layer"
+            size="sm"
+            variant="secondary"
+            className="pointer-events-auto"
+            onClick={handleAddEffectsLayer}
+          >
+            Add effects layer
+          </Button>
         </div>
-      )}
+      ) : null}
 
       {/* Top-Right Graph Controls */}
-      {effectsLayer ? (
-        <div className="absolute right-2 top-2 z-20 flex items-center gap-1.5">
+      <div className="absolute right-2 top-2 z-20 flex items-center gap-1.5">
+        {effectsLayers.length > 0 ? (
           <Button
             data-ui="effect-graph.add-effects-layer"
             size="xs"
             variant="secondary"
             onClick={handleAddEffectsLayer}
           >
-            + Effects layer
+            Add effects layer
           </Button>
-          <Button
-            data-ui="effect-graph.fit"
-            size="xs"
-            variant="secondary"
-            onClick={() => fitView({ padding: 0.2, duration: 250 })}
-          >
-            Fit
-          </Button>
-        </div>
-      ) : null}
+        ) : null}
+        <Button
+          data-ui="effect-graph.fit"
+          size="xs"
+          variant="secondary"
+          onClick={() => fitView({ padding: 0.2, duration: 250 })}
+        >
+          Fit
+        </Button>
+      </div>
     </div>
   );
 }

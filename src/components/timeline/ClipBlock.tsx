@@ -113,7 +113,7 @@ export function ClipBlock({ compId, shotId, layer, pixelsPerSecond }: ClipBlockP
           '--layer-color': colorVar,
         } as React.CSSProperties}
         className={cn(
-          'group absolute inset-y-0 flex cursor-grab active:cursor-grabbing items-center overflow-hidden rounded-md border-2 border-(--layer-color)/60 bg-gradient-to-b from-(--layer-color)/20 to-transparent px-2 text-[10px] text-foreground/85 transition-colors duration-200 hover:border-(--layer-color) select-none',
+          'group absolute inset-y-0 flex cursor-grab active:cursor-grabbing items-center overflow-hidden rounded-md border-2 border-(--layer-color)/60 bg-gradient-to-b from-(--layer-color)/20 to-transparent px-2 text-[10px] text-foreground/85 transition-colors duration-200 hover:border-(--layer-color) hover:from-(--layer-color)/60 hover:to-(--layer-color)/10 select-none',
           isSelected && 'border-(--layer-color)',
         )}
       >
