@@ -31,6 +31,7 @@ export function verifyOrbitGestures() {
   assert.equal(startsOrbit('select', { ...none, altKey: true, ctrlKey: true }), false);
   assert.equal(startsOrbit('select', { ...none, altKey: true, metaKey: true }), false);
   assert.equal(startsOrbit('orbit', { ...none, ctrlKey: true }), true);
+  assert.equal(startsOrbit('orbit', none, true), false, 'camera-handle drags suspend viewport orbit gestures');
   assert.equal(isDragPointer(4, 4), true);
   assert.equal(isDragPointer(4, 5), false, 'another pointer cannot end or cancel the drag');
   const saved = { ...initial, preset: 'Profile right' };

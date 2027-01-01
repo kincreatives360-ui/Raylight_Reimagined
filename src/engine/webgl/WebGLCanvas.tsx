@@ -78,7 +78,6 @@ export function WebGLCanvas({
   const freeOrbit = useEditorUIStore((s) => s.freeOrbit);
   const pinnedCamera = useEditorUIStore((s) => s.pinnedCamera);
   const cameraViewMode = useEditorUIStore((s) => s.cameraViewMode);
-  const selectedCameraMoveId = useEditorUIStore((s) => s.selectedCameraMoveId);
   const returnToAuthoredCamera = useEditorUIStore((s) => s.returnToAuthoredCamera);
   const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
   const pan = useEditorUIStore((s) => s.viewportPan);
@@ -208,7 +207,7 @@ export function WebGLCanvas({
           fullBleedMatte={fullBleedMatte}
         />
       ) : null}
-      {interactive && showCameraHandles && (cameraViewMode === 'free-inspection' || Boolean(selectedCameraMoveId)) ? (
+      {interactive && showCameraHandles && cameraViewMode === 'free-inspection' ? (
         <CameraFrustumOverlay comp={comp}
           orbit={orbit}
           width={viewportSize.width} height={viewportSize.height} fullBleed={fullBleedMatte} />

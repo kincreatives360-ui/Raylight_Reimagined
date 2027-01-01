@@ -64,8 +64,8 @@ export function projectTransformBounds(
 /** Project a camera's image plane into another camera's viewport. */
 export function projectCameraImagePlane(
   endpoint: THREE.PerspectiveCamera, view: THREE.PerspectiveCamera,
-  distance: number, width: number, height: number,
-): { center: [number, number]; corners: [number, number][]; outline: [number, number][]; cornerVisible: boolean[]; apex: [number, number]; apexVisible: boolean } | null {
+  distance: number, width: number, height: number, targetPoint?: THREE.Vector3,
+): { center: [number, number]; corners: [number, number][]; outline: [number, number][]; cornerVisible: boolean[]; apex: [number, number]; apexVisible: boolean; target: [number, number] | null; targetVisible: boolean } | null {
   const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(endpoint.quaternion);
   const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(
     forward, endpoint.position.clone().addScaledVector(forward, distance),
@@ -104,21 +104,53 @@ export function projectCameraImagePlane(
   ];
   const projected = vertices.map((p) => projectWorldToViewport(p, view, width, height));
   const apex = projectWorldToViewport(endpoint.position, view, width, height);
+  const target = targetPoint ? projectWorldToViewport(targetPoint, view, width, height) : projected[4];
   return {
     corners: projected.slice(0, 4).map((p) => p ?? centerFallback),
     cornerVisible: projected.slice(0, 4).map(Boolean),
     outline, center: projected[4] ?? centerFallback,
     apex: apex ?? centerFallback, apexVisible: apex !== null,
+    target: target ?? centerFallback, targetVisible: target !== null,
   };
 }
 
 export interface CameraProjection {
   position: [number, number, number];
+  target: [number, number, number];
   quaternion: [number, number, number, number];
   fov: number;
   aspect: number;
   near: number;
   far: number;
+}
+
+export interface CameraRigParameterDelta {
+  position: [number, number, number];
+  target: [number, number, number];
+}
+
+/** Invert the existing camera evaluator's position basis for a world-space two-node drag. */
+export function cameraRigParameterDelta(
+  worldDelta: THREE.Vector3, camera: EvaluatedCamera, handle: 'origin' | 'target',
+): CameraRigParameterDelta | null {
+  const yaw = THREE.MathUtils.degToRad(camera.yawDeg);
+  const pitch = THREE.MathUtils.degToRad(camera.pitchDeg);
+  const cosPitch = Math.cos(pitch);
+  const dolly = Math.max(0.2, camera.dollyScale);
+  const radial = new THREE.Vector3(Math.sin(yaw) * cosPitch, Math.sin(pitch), Math.cos(yaw) * cosPitch);
+  const zGain = radial.z / dolly;
+  if (Math.abs(zGain) < 1e-4) return null;
+  const positionZ = handle === 'origin' ? worldDelta.z / zGain : -worldDelta.z / zGain;
+  const positionX = handle === 'origin'
+    ? worldDelta.x - radial.x / dolly * positionZ
+    : -radial.x / dolly * positionZ;
+  const positionY = handle === 'origin'
+    ? worldDelta.y - radial.y / dolly * positionZ
+    : -radial.y / dolly * positionZ;
+  return {
+    position: [positionX, positionY, positionZ],
+    target: handle === 'target' ? [worldDelta.x, worldDelta.y, worldDelta.z] : [0, 0, 0],
+  };
 }
 
 export interface ViewportFrameSpec {
@@ -237,5 +269,8 @@ export function evaluateCameraProjection(
     if (Math.abs(evaluated.rollDeg) > 1e-4) camera.rotateZ(THREE.MathUtils.degToRad(evaluated.rollDeg));
   }
 
-  return { position: camera.position.toArray(), quaternion: camera.quaternion.toArray(), fov: camera.fov, aspect: camera.aspect, near: camera.near, far: camera.far };
+  return {
+    position: camera.position.toArray(), target: [tx, ty, tz], quaternion: camera.quaternion.toArray(),
+    fov: camera.fov, aspect: camera.aspect, near: camera.near, far: camera.far,
+  };
 }

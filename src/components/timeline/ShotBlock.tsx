@@ -8,7 +8,7 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/ContextMenu';
 import { cn } from '@/lib/cn';
-import { duplicateShot, rippleShotStartTimes, splitShotAtTime } from '@/engine/timeline/timeline-ops';
+import { deleteShot, duplicateShot, rippleShotStartTimes, splitShotAtTime } from '@/engine/timeline/timeline-ops';
 import type { ShotNode } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
 import { useEditorSettingsStore } from '@/stores/editor-settings-store';
@@ -255,32 +255,16 @@ export function ShotBlock({ compId, shot, pixelsPerSecond }: ShotBlockProps) {
           data-ui="timeline.shot.menu.delete"
           className="text-destructive"
           onSelect={() => {
-            let clearedOnly = false;
             let nextDuration: number | null = null;
             mutate('Delete shot', (draft) => {
               const comp = draft.canvas.comps.find((c) => c.id === compId);
-              if (!comp) return;
-              if (comp.shots.length > 1) {
-                comp.shots = comp.shots.filter((s) => s.id !== shot.id);
-                nextDuration = rippleShotStartTimes(comp);
-              } else {
-                const onlyShot = comp.shots.find((s) => s.id === shot.id);
-                if (onlyShot) {
-                  onlyShot.layers = [];
-                  onlyShot.lights = [];
-                  onlyShot.room.enabled = false;
-                  onlyShot.room.ambience = 0;
-                  clearedOnly = true;
-                }
+              if (comp && deleteShot(comp, shot.id)) {
+                nextDuration = comp.shots.reduce((sum, item) => sum + item.duration, 0);
               }
             });
             if (nextDuration !== null) usePlaybackStore.getState().setDuration(Math.max(1, nextDuration));
-            if (clearedOnly) {
-              toast.success(`Cleared ${shot.name}`);
-            } else {
-              if (useEditorUIStore.getState().activeShotId === shot.id) setActiveShot(null);
-              clearSelection();
-            }
+            if (useEditorUIStore.getState().activeShotId === shot.id) setActiveShot(null);
+            clearSelection();
           }}
         >
           <span>Delete</span>

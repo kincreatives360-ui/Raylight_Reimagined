@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { toast } from 'sonner';
-import { rippleShotStartTimes } from '@/engine/timeline/timeline-ops';
+import { deleteShot } from '@/engine/timeline/timeline-ops';
 import { resolveTargetShot } from '@/engine/webgl/SceneGraphBuilder';
 import {
   duplicateLayerInShot,
@@ -153,28 +153,16 @@ export function useEditorHotkeys(opts: UseEditorHotkeysOptions): void {
         if (uiStore.selectedShotId) {
           e.preventDefault();
           const targetShotId = uiStore.selectedShotId;
-          let clearedOnly = false;
+          let nextDuration: number | null = null;
           docStore.mutate('Delete shot', (draft) => {
             const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
-            if (!comp) return;
-            if (comp.shots.length > 1) {
-              comp.shots = comp.shots.filter((s) => s.id !== targetShotId);
-              rippleShotStartTimes(comp);
-            } else {
-              const onlyShot = comp.shots.find((s) => s.id === targetShotId);
-              if (onlyShot) {
-                onlyShot.layers = [];
-                onlyShot.lights = [];
-                onlyShot.room.enabled = false;
-                onlyShot.room.ambience = 0;
-                clearedOnly = true;
-              }
+            if (comp && deleteShot(comp, targetShotId)) {
+              nextDuration = comp.shots.reduce((sum, shot) => sum + shot.duration, 0);
             }
           });
-          if (!clearedOnly) {
-            if (uiStore.activeShotId === targetShotId) uiStore.setActiveShot(null);
-            uiStore.clearSelection();
-          }
+          if (nextDuration !== null) usePlaybackStore.getState().setDuration(Math.max(1, nextDuration));
+          if (uiStore.activeShotId === targetShotId) uiStore.setActiveShot(null);
+          uiStore.clearSelection();
           return;
         }
       }

@@ -11,6 +11,12 @@ export function verifyCameraViewMode(): void {
   assert.equal(ui().cameraViewMode, 'authored');
   ui().setActiveTool('orbit');
   assert.equal(ui().cameraViewMode, 'free-inspection');
+  ui().setCameraHandleDragging(true);
+  ui().returnToAuthoredCamera();
+  assert.equal(ui().cameraViewMode, 'authored', 'the view toggle returns to the active camera');
+  assert.equal(ui().cameraHandleDragging, false, 'view changes clear camera-handle drag ownership');
+  ui().setActiveTool('orbit');
+  assert.equal(ui().cameraViewMode, 'free-inspection', 'the Orbit tool enters editor/orbit view');
   ui().setFreeOrbit({ yawDeg: 0, pitchDeg: 0, preset: 'Front' });
   assert.equal(ui().cameraViewMode, 'free-inspection', 'zero angles retain inspection');
   ui().setFreeOrbit({ yawDeg: 32, pitchDeg: -12 });

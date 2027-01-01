@@ -47,10 +47,9 @@ function coerceComp(raw: unknown, index: number): CompNode {
   const obj = raw as Partial<CompNode>;
 
   const fps = VALID_FPS.includes(obj.fps as FrameRate) ? (obj.fps as FrameRate) : 30;
-  const shots =
-    Array.isArray(obj.shots) && obj.shots.length > 0
-      ? obj.shots.map((s, i) => coerceShot(s, i))
-      : fallback.shots;
+  const shots = Array.isArray(obj.shots)
+    ? obj.shots.map((s, i) => coerceShot(s, i))
+    : fallback.shots;
   return {
     ...fallback,
     ...obj,

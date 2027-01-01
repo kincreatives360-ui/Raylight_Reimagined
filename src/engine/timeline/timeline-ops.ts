@@ -41,6 +41,15 @@ export function rippleShotStartTimes(comp: CompNode): number {
   return Math.round(cursor * 1000) / 1000;
 }
 
+/** Removes a shot and closes the resulting gap in the comp timeline. */
+export function deleteShot(comp: CompNode, shotId: string): boolean {
+  const idx = comp.shots.findIndex((shot) => shot.id === shotId);
+  if (idx < 0) return false;
+  comp.shots.splice(idx, 1);
+  rippleShotStartTimes(comp);
+  return true;
+}
+
 /**
  * Splits a shot at playhead time (`⌘B` / `⌘⇧B`) into two sequential shots.
  */

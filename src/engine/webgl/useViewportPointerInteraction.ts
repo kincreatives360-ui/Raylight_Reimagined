@@ -130,8 +130,12 @@ export function useViewportPointerInteraction({
     };
   }, [cancelDrag]);
 
+  useEffect(() => useEditorUIStore.subscribe((state, previous) => {
+    if (state.cameraHandleDragging && !previous.cameraHandleDragging) cancelDrag();
+  }), [cancelDrag]);
+
   const handlePointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
-    if (e.button !== 0 || dragRef.current) return;
+    if (e.button !== 0 || dragRef.current || useEditorUIStore.getState().cameraHandleDragging) return;
 
     // Hand pan mode
     if (activeTool === 'hand' && !startsOrbit(activeTool, e)) {

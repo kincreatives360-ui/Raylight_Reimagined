@@ -54,6 +54,7 @@ export interface EditorUIState {
   freeOrbit: { yawDeg: number; pitchDeg: number; preset: string | null; absoluteAngles?: boolean; relativeToYawDeg?: number; relativeToPitchDeg?: number };
   pinnedCamera: EvaluatedCamera | null;
   viewportPan: { panX: number; panY: number };
+  cameraHandleDragging: boolean;
   selectedCameraMoveShotId: string | null;
   vectorEditLayerId: string | null;
   editingDofEffectId: string | null;
@@ -86,6 +87,7 @@ export interface EditorUIState {
   selectRoom: () => void;
   selectCameraMove: (moveId: string | null, shotId?: string) => void;
   setViewportPan: (pan: { panX: number; panY: number }) => void;
+  setCameraHandleDragging: (dragging: boolean) => void;
   setCameraFrameScope: (scope: 'both' | 'start' | 'end') => void;
   cycleCameraFrameScope: () => 'start' | 'end';
   setFreeOrbit: (orbit: { yawDeg: number; pitchDeg: number; preset?: string | null; absoluteAngles?: boolean; relativeToYawDeg?: number; relativeToPitchDeg?: number }) => void;
@@ -123,6 +125,7 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
   freeOrbit: REST_ORBIT,
   pinnedCamera: null,
   viewportPan: REST_PAN,
+  cameraHandleDragging: false,
 
   vectorEditLayerId: null,
   editingDofEffectId: null,
@@ -161,6 +164,7 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
       freeOrbit: REST_ORBIT,
       pinnedCamera: null,
       viewportPan: REST_PAN,
+      cameraHandleDragging: false,
 
     }),
 
@@ -178,6 +182,7 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
       freeOrbit: REST_ORBIT,
       pinnedCamera: null,
       viewportPan: REST_PAN,
+      cameraHandleDragging: false,
 
       cameraFrameScope: 'both',
     })),
@@ -287,6 +292,7 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
 
   setCameraFrameScope: (cameraFrameScope) => set({ cameraFrameScope }),
   setViewportPan: (viewportPan) => set({ viewportPan }),
+  setCameraHandleDragging: (cameraHandleDragging) => set({ cameraHandleDragging }),
 
   cycleCameraFrameScope: () => {
     const cur = get().cameraFrameScope;
@@ -315,6 +321,7 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
       pinnedCamera: null,
       cameraFrameScope: 'both', activeTool: 'select',
       viewportPan: REST_PAN,
+      cameraHandleDragging: false,
     }),
 
   setVectorEditLayerId: (vectorEditLayerId) => set({ vectorEditLayerId }),
@@ -331,7 +338,7 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
     set((state) => {
       if (state.activeTool !== 'select') {
         return state.cameraViewMode === 'free-inspection'
-          ? { activeTool: 'select', cameraViewMode: 'authored', freeOrbit: REST_ORBIT, pinnedCamera: null, viewportPan: REST_PAN }
+          ? { activeTool: 'select', cameraViewMode: 'authored', freeOrbit: REST_ORBIT, pinnedCamera: null, viewportPan: REST_PAN, cameraHandleDragging: false }
           : { activeTool: 'select' };
       }
       if (state.vectorEditLayerId) return { vectorEditLayerId: null };
@@ -345,7 +352,7 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
       }
       if (state.selectedShotId) return { selectedShotId: null };
       if (state.cameraViewMode === 'free-inspection') {
-        return { cameraViewMode: 'authored', freeOrbit: REST_ORBIT, pinnedCamera: null, viewportPan: REST_PAN };
+        return { cameraViewMode: 'authored', freeOrbit: REST_ORBIT, pinnedCamera: null, viewportPan: REST_PAN, cameraHandleDragging: false };
       }
       if (state.focusedGroupId) return { focusedGroupId: null };
       if (state.activeShotId) return { activeShotId: null };
@@ -369,6 +376,7 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
       freeOrbit: canvasMode === 'design' ? REST_ORBIT : state.freeOrbit,
       pinnedCamera: canvasMode === 'design' ? null : state.pinnedCamera,
       viewportPan: canvasMode === 'design' ? REST_PAN : state.viewportPan,
+      cameraHandleDragging: canvasMode === 'design' ? false : state.cameraHandleDragging,
       selectedCameraMoveShotId: canvasMode === 'design' ? null : state.selectedCameraMoveShotId,
       cameraFrameScope: canvasMode === 'design' ? 'both' : state.cameraFrameScope,
       focusedGroupId: canvasMode === 'design' ? null : state.focusedGroupId,

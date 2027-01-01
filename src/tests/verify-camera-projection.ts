@@ -4,7 +4,7 @@ import { configureCompCamera } from '@/engine/webgl/CameraController';
 import { documentToWorld, viewportToNdc } from '@/engine/webgl/camera-coordinates';
 import { resolveCameraFrame } from '@/engine/webgl/camera-frame';
 import { findCameraMoveAtTime } from '@/engine/webgl/camera-evaluation';
-import { evaluateCameraProjection, projectCameraImagePlane, projectTransformBounds, projectWorldToViewport } from '@/engine/webgl/camera-projection';
+import { cameraRigParameterDelta, evaluateCameraProjection, projectCameraImagePlane, projectTransformBounds, projectWorldToViewport } from '@/engine/webgl/camera-projection';
 import { layerDragPlane, resolveProjectedLayer, worldDeltaToParent } from '@/engine/webgl/layer-projection';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
 import { createCameraMoveBlock, createEffectNode, createEmptyComp, createLayer } from '@/model/factories';
@@ -29,6 +29,21 @@ export function verifyCameraProjection() {
   const ownPlane = projectCameraImagePlane(camera, camera, 1000, 800, 600);
   assert.ok(ownPlane);
   assert.equal(ownPlane.apexVisible, false, 'camera apex is behind its own near plane');
+  const framingCamera = new THREE.PerspectiveCamera(60, 16 / 9, 1, 5000);
+  framingCamera.position.set(0, 0, 1000);
+  framingCamera.lookAt(0, 0, 0);
+  framingCamera.updateMatrixWorld(true);
+  const editorCamera = new THREE.PerspectiveCamera(55, 4 / 3, 1, 5000);
+  editorCamera.position.set(900, 300, 1000);
+  editorCamera.lookAt(0, 0, 0);
+  editorCamera.updateMatrixWorld(true);
+  const rigProjection = projectCameraImagePlane(
+    framingCamera, editorCamera, framingCamera.position.distanceTo(new THREE.Vector3(0, 0, 0)),
+    800, 600, new THREE.Vector3(0, 0, 0),
+  );
+  assert.ok(rigProjection?.targetVisible && rigProjection.apexVisible);
+  close(rigProjection.center[0], rigProjection.target?.[0] ?? -100);
+  close(rigProjection.center[1], rigProjection.target?.[1] ?? -100);
   const axisCamera = new THREE.PerspectiveCamera(60, 1, 1, 1000);
   axisCamera.position.set(0, 0, 0);
   axisCamera.lookAt(0, 0, -1);
@@ -53,7 +68,36 @@ export function verifyCameraProjection() {
   assert.ok(clipped && clipped.outline.length >= 3, 'partially clipped image plane remains visible');
   assert.ok(clipped.cornerVisible.some((visible) => !visible), 'clipped corners are not editable');
   const projection = evaluateCameraProjection(1920, 1080, 39);
+  assert.deepEqual(projection.target, [0, 0, 0], 'projection exposes its evaluated point of interest');
   assert.deepEqual(projection, evaluateCameraProjection(1920, 1080, 39), 'pure projection is deterministic');
+  const rigState = {
+    offsetX: 35, offsetY: -22, offsetZ: 80, targetX: 12, targetY: -8, targetZ: 15,
+    yawDeg: 37, pitchDeg: -12, panDeg: 0, tiltDeg: 0, rollDeg: 0, dollyScale: 1.4, zoomScale: 1,
+  };
+  const rigBefore = evaluateCameraProjection(1920, 1080, 39, undefined, rigState);
+  const requestedDelta = new THREE.Vector3(24, -18, 31);
+  for (const handle of ['origin', 'target'] as const) {
+    const parameterDelta = cameraRigParameterDelta(requestedDelta, rigState, handle);
+    assert.ok(parameterDelta);
+    const adjusted = {
+      ...rigState,
+      offsetX: rigState.offsetX + parameterDelta.position[0],
+      offsetY: rigState.offsetY + parameterDelta.position[1],
+      offsetZ: rigState.offsetZ + parameterDelta.position[2],
+      targetX: rigState.targetX + parameterDelta.target[0],
+      targetY: rigState.targetY + parameterDelta.target[1],
+      targetZ: rigState.targetZ + parameterDelta.target[2],
+    };
+    const rigAfter = evaluateCameraProjection(1920, 1080, 39, undefined, adjusted);
+    const positionDelta = new THREE.Vector3(...rigAfter.position).sub(new THREE.Vector3(...rigBefore.position));
+    const targetDelta = new THREE.Vector3(...rigAfter.target).sub(new THREE.Vector3(...rigBefore.target));
+    close(positionDelta.x, handle === 'origin' ? requestedDelta.x : 0);
+    close(positionDelta.y, handle === 'origin' ? requestedDelta.y : 0);
+    close(positionDelta.z, handle === 'origin' ? requestedDelta.z : 0);
+    close(targetDelta.x, handle === 'target' ? requestedDelta.x : 0);
+    close(targetDelta.y, handle === 'target' ? requestedDelta.y : 0);
+    close(targetDelta.z, handle === 'target' ? requestedDelta.z : 0);
+  }
 
   const comp = createEmptyComp();
   const shot = comp.shots[0];

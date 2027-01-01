@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/ContextMenu';
 import { Icon } from '@/components/ui/Icon';
 import { Input } from '@/components/ui/Input';
-import { duplicateShot, rippleShotStartTimes } from '@/engine/timeline/timeline-ops';
+import { deleteShot, duplicateShot } from '@/engine/timeline/timeline-ops';
 import { cn } from '@/lib/cn';
 import { flattenOrderedLayerIds } from '@/lib/layer-tree-ops';
 import type { CompNode, LayerNode, ShotNode } from '@/model/project-document';
@@ -256,32 +256,16 @@ export function LayersTree({ comp, showSearch }: LayersTreeProps) {
                 <ContextMenuItem
                   className="text-destructive"
                   onSelect={() => {
-                    let clearedOnly = false;
                     let nextDuration: number | null = null;
                     mutate('Delete shot', (draft) => {
                       const targetComp = draft.canvas.comps.find((c) => c.id === comp.id);
-                      if (!targetComp) return;
-                      if (targetComp.shots.length > 1) {
-                        targetComp.shots = targetComp.shots.filter((s) => s.id !== shot.id);
-                        nextDuration = rippleShotStartTimes(targetComp);
-                      } else {
-                        const onlyShot = targetComp.shots.find((s) => s.id === shot.id);
-                        if (onlyShot) {
-                          onlyShot.layers = [];
-                          onlyShot.lights = [];
-                          onlyShot.room.enabled = false;
-                          onlyShot.room.ambience = 0;
-                          clearedOnly = true;
-                        }
+                      if (targetComp && deleteShot(targetComp, shot.id)) {
+                        nextDuration = targetComp.shots.reduce((sum, item) => sum + item.duration, 0);
                       }
                     });
                     if (nextDuration !== null) usePlaybackStore.getState().setDuration(Math.max(1, nextDuration));
-                    if (clearedOnly) {
-                      toast.success(`Cleared ${shot.name}`);
-                    } else {
-                      if (useEditorUIStore.getState().activeShotId === shot.id) setActiveShot(null);
-                      clearSelection();
-                    }
+                    if (useEditorUIStore.getState().activeShotId === shot.id) setActiveShot(null);
+                    clearSelection();
                   }}
                 >
                   <span>Delete shot</span>

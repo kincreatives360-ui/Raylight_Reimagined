@@ -85,6 +85,7 @@ export function CameraHandlesOverlay({ comp, orbit, viewportWidth, viewportHeigh
   const selectedCameraMoveId = useEditorUIStore((s) => s.selectedCameraMoveId);
   const cameraFrameScope = useEditorUIStore((s) => s.cameraFrameScope);
   const setCameraFrameScope = useEditorUIStore((s) => s.setCameraFrameScope);
+  const setCameraHandleDragging = useEditorUIStore((s) => s.setCameraHandleDragging);
   const activeTool = useEditorUIStore((s) => s.activeTool);
   const shot = usePlaybackStore((s) => comp.shots.find((item) => item.id === moveShotId) ?? resolveTargetShot(comp, activeShotId, selectedShotId, s.currentTime));
   const seek = usePlaybackStore((s) => s.seek);
@@ -116,10 +117,13 @@ export function CameraHandlesOverlay({ comp, orbit, viewportWidth, viewportHeigh
       if (!dragRef.current) return;
       dragRef.current = null;
       abortTransaction();
+      setCameraHandleDragging(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || (!dragRef.current && !wheelTransactionRef.current)) return;
+      event.preventDefault();
       event.stopPropagation();
+      event.stopImmediatePropagation();
       cancelDrag();
       finishWheelTransaction(false);
     };
@@ -129,7 +133,7 @@ export function CameraHandlesOverlay({ comp, orbit, viewportWidth, viewportHeigh
       cancelDrag();
       finishWheelTransaction(false);
     };
-  }, [abortTransaction, selectedCameraMoveId, comp.id]);
+  }, [abortTransaction, selectedCameraMoveId, comp.id, setCameraHandleDragging]);
 
   const move = shot?.camera.moves?.find((m) => m.id === selectedCameraMoveId);
 
@@ -222,6 +226,7 @@ export function CameraHandlesOverlay({ comp, orbit, viewportWidth, viewportHeigh
         init: { ...(end === 'start' ? move.start : move.end) },
       };
       beginTransaction(`Adjust camera ${end}`);
+      setCameraHandleDragging(true);
     };
 
   const onFrameWheel = (end: 'start' | 'end') => (e: WheelEvent<SVGGElement>) => {
@@ -292,6 +297,7 @@ export function CameraHandlesOverlay({ comp, orbit, viewportWidth, viewportHeigh
     }
     if (cancelled) abortTransaction();
     else commitTransaction();
+    setCameraHandleDragging(false);
   };
 
   const renderFrame = (
@@ -314,7 +320,7 @@ export function CameraHandlesOverlay({ comp, orbit, viewportWidth, viewportHeigh
                 y1={f.apex[1]}
                 x2={cx}
                 y2={cy}
-                stroke="var(--color-camera-zoom)"
+                stroke="#00E676"
                 strokeWidth="1"
                 strokeOpacity="0.45"
               />
@@ -323,9 +329,9 @@ export function CameraHandlesOverlay({ comp, orbit, viewportWidth, viewportHeigh
         <polygon
           data-camera-frame={end === 'start' ? 'Start' : 'End'}
           points={ptsStr}
-          fill="var(--color-camera-zoom)"
+          fill="#00E676"
           fillOpacity="0.08"
-          stroke="var(--color-camera-zoom)"
+          stroke="#00E676"
           strokeWidth="1.5"
           strokeDasharray={dashed ? '6 4' : undefined}
           className="pointer-events-auto cursor-move"
@@ -343,7 +349,7 @@ export function CameraHandlesOverlay({ comp, orbit, viewportWidth, viewportHeigh
             width={end === 'start' ? 76 : 60}
             height="18"
             rx="4"
-            fill="var(--color-camera-zoom)"
+            fill="#00E676"
             fillOpacity="0.92"
           />
           <text
@@ -358,7 +364,7 @@ export function CameraHandlesOverlay({ comp, orbit, viewportWidth, viewportHeigh
           </text>
         </g>
 
-        <circle data-frame-center="true" cx={f.center[0]} cy={f.center[1]} r="2.5" fill="var(--color-camera-zoom)" />
+        <circle data-frame-center="true" cx={f.center[0]} cy={f.center[1]} r="2.5" fill="#00E676" />
 
         {f.corners.map(([cx, cy], idx) => (
           <rect
@@ -372,7 +378,7 @@ export function CameraHandlesOverlay({ comp, orbit, viewportWidth, viewportHeigh
             height="8"
             rx="1.5"
             fill="#ffffff"
-            stroke="var(--color-camera-zoom)"
+            stroke="#00E676"
             strokeWidth="1.5"
             className="pointer-events-auto cursor-nwse-resize"
             onPointerDown={onFrameDown(end, 'zoom')}
@@ -422,7 +428,7 @@ export function CameraHandlesOverlay({ comp, orbit, viewportWidth, viewportHeigh
               className={cn(
                 'h-6 cursor-pointer rounded-md px-2.5 capitalize text-[11px] font-medium transition-colors',
                 cameraFrameScope === sc
-                  ? 'bg-[var(--color-camera-zoom)] text-black'
+                  ? 'bg-[#00E676] text-black'
                   : 'text-muted-foreground hover:text-foreground',
               )}
             >
@@ -472,7 +478,7 @@ export function CameraHandlesOverlay({ comp, orbit, viewportWidth, viewportHeigh
               y1={startFrame.center[1]}
               x2={endFrame.center[0]}
               y2={endFrame.center[1]}
-              stroke="var(--color-camera-zoom)"
+              stroke="#00E676"
               strokeWidth="1.5"
               strokeDasharray="4 4"
             />
@@ -483,7 +489,7 @@ export function CameraHandlesOverlay({ comp, orbit, viewportWidth, viewportHeigh
                 y1={sy}
                 x2={endFrame.corners[i][0]}
                 y2={endFrame.corners[i][1]}
-                stroke="var(--color-camera-zoom)"
+                stroke="#00E676"
                 strokeWidth="1"
                 strokeOpacity="0.35"
                 strokeDasharray="3 3"

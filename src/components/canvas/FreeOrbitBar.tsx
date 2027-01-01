@@ -19,8 +19,8 @@ export interface FreeOrbitBarProps {
 /** Floating controls for free inspection. The viewport renders the camera frustum. */
 export function FreeOrbitBar({ comp }: FreeOrbitBarProps) {
   const cameraViewMode = useEditorUIStore((s) => s.cameraViewMode);
-  const setFreeOrbit = useEditorUIStore((s) => s.setFreeOrbit);
   const returnToAuthoredCamera = useEditorUIStore((s) => s.returnToAuthoredCamera);
+  const setFreeOrbit = useEditorUIStore((s) => s.setFreeOrbit);
   const pinned = useEditorUIStore((s) => s.pinnedCamera !== null);
   const toggleOrbitPin = useEditorUIStore((s) => s.toggleOrbitPin);
 
@@ -85,9 +85,7 @@ export function FreeOrbitBar({ comp }: FreeOrbitBarProps) {
           size="xs"
           variant="ghost"
           title="Back to the shot's camera (⇧F)"
-          onClick={() => {
-            returnToAuthoredCamera();
-          }}
+          onClick={returnToAuthoredCamera}
           className="h-7 gap-1.5 px-2 text-xs"
         >
           <Icon name="camera" size={14} />

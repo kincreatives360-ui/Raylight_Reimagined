@@ -39,6 +39,16 @@ export function runStageS01Verification() {
   assert.ok(Array.isArray(coercedPartialShot.canvas.comps[0].shots[0].layers), 'partial shot gets layers[]');
   assert.ok(Array.isArray(coercedPartialShot.canvas.comps[0].shots[0].lights), 'partial shot gets lights[]');
   assert.ok(coercedPartialShot.canvas.comps[0].shots[0].duration >= 0.1, 'partial shot gets valid duration');
+  const coercedEmptyShots = coerceProjectDocument({
+    id: 'empty-shots',
+    canvas: { comps: [{ id: 'empty-comp', shots: [] }] },
+  });
+  assert.equal(coercedEmptyShots.canvas.comps[0].shots.length, 0, 'empty shot arrays persist through document coercion');
+  assert.equal(
+    migrateProjectDocument(coercedEmptyShots).canvas.comps[0].shots.length,
+    0,
+    'empty shot arrays persist through document migration',
+  );
 
   // 2. Immer Undo/Redo + 60-frame Transaction Collapse + Abort Rollback (F-010)
   const docStore = useDocumentStore.getState();

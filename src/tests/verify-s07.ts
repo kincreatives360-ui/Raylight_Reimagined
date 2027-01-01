@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   addCompMarker,
+  deleteShot,
   duplicateShot,
   findAdjacentMarkerTime,
   rippleShotStartTimes,
@@ -31,6 +32,17 @@ export function runStageS07Verification() {
   assert.ok(dup !== null);
   assert.equal(comp.shots.length, 3);
   assert.equal(comp.shots[2].startTime, 3.0);
+
+  const deletableComp = createDefaultComp('Delete to empty');
+  const deletableFirst = deletableComp.shots[0];
+  const secondShot = { ...structuredClone(deletableFirst), id: 'second-shot', name: 'Shot 2', startTime: deletableFirst.duration };
+  deletableComp.shots.push(secondShot);
+  assert.equal(deleteShot(deletableComp, deletableFirst.id), true, 'first shot can be deleted');
+  assert.equal(deletableComp.shots.length, 1, 'one shot remains after first deletion');
+  assert.equal(deletableComp.shots[0].startTime, 0, 'remaining shot ripples to the start');
+  assert.equal(deleteShot(deletableComp, secondShot.id), true, 'last shot can be deleted');
+  assert.equal(deletableComp.shots.length, 0, 'comp can contain zero shots');
+  assert.equal(deleteShot(deletableComp, secondShot.id), false, 'deleting a missing shot is a no-op');
 
   // 3. Clip Trim In (Q), Trim Out (W), Slide Frames (⌥./⌥,), Stagger (⌥ Drag)
   const l1 = createLayer('rectangle', 'R1');

@@ -10,6 +10,7 @@ import { ShotTimelineView } from '@/components/timeline/ShotTimelineView';
 import { ShotTrack } from '@/components/timeline/ShotTrack';
 import { TimelineRuler } from '@/components/timeline/TimelineRuler';
 import { TransportBar } from '@/components/timeline/TransportBar';
+import { Button } from '@/components/ui/Button';
 import { addCompMarker, rippleShotStartTimes } from '@/engine/timeline/timeline-ops';
 import { createEmptyShot } from '@/model/factories';
 import type { CompNode } from '@/model/project-document';
@@ -93,8 +94,20 @@ export function TimelineDock({ comp }: TimelineDockProps) {
             </div>
           }
         >
-          <EffectGraphCanvas comp={comp} />
+          <EffectGraphCanvas comp={comp} onAddShot={handleAddShot} />
         </Suspense>
+      ) : comp.shots.length === 0 ? (
+        <div data-ui="timeline.empty.no-shots" className="flex flex-1 items-center justify-center bg-background text-center">
+          <div className="max-w-xs px-5">
+            <h2 className="text-sm font-medium text-foreground">No shots yet</h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+              Add a shot to start building the timeline for this comp.
+            </p>
+            <Button data-ui="timeline.empty.add-shot" size="sm" className="mt-4" onClick={handleAddShot}>
+              Add shot
+            </Button>
+          </div>
+        </div>
       ) : activeShot ? (
         <ShotTimelineView comp={comp} shot={activeShot} pixelsPerSecond={pixelsPerSecond} />
       ) : (

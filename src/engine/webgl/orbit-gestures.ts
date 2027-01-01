@@ -31,7 +31,10 @@ export function evaluateFreeOrbit(
   };
 }
 
-export function startsOrbit(tool: string, modifiers: { altKey: boolean; ctrlKey: boolean; metaKey: boolean }): boolean {
+export function startsOrbit(
+  tool: string, modifiers: { altKey: boolean; ctrlKey: boolean; metaKey: boolean }, cameraHandleDragging = false,
+): boolean {
+  if (cameraHandleDragging) return false;
   return tool === 'orbit' || (modifiers.altKey && !modifiers.ctrlKey && !modifiers.metaKey);
 }
 

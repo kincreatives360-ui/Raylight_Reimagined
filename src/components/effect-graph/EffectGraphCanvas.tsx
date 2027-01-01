@@ -27,7 +27,7 @@ const NODE_TYPES = {
   stackOutput: StackOutputNode,
 };
 
-function EffectGraphInner({ comp }: { comp: CompNode }) {
+function EffectGraphInner({ comp, onAddShot }: { comp: CompNode; onAddShot: () => void }) {
   const { fitView } = useReactFlow();
   const mutate = useDocumentStore((s) => s.mutate);
   const activeShotId = useEditorUIStore((s) => s.activeShotId);
@@ -149,50 +149,86 @@ function EffectGraphInner({ comp }: { comp: CompNode }) {
     });
   };
 
+  if (!shot) {
+    return (
+      <div
+        data-ui="node-view.empty.no-shot"
+        data-effect-graph=""
+        className="flex flex-1 items-center justify-center bg-[#141414] p-6 text-center"
+      >
+        <div className="max-w-xs">
+          <h2 className="text-sm font-medium text-foreground">No shots in this comp</h2>
+          <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+            Add a shot to build and edit its effect chain here.
+          </p>
+          <Button data-ui="node-view.empty.add-shot" size="sm" className="mt-4" onClick={onAddShot}>
+            Add shot
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       data-effect-graph=""
       data-ui-mode="motion-design"
       className="effect-graph-canvas relative flex-1 bg-[#141414]"
     >
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={NODE_TYPES}
-        fitView
-        colorMode="dark"
-        proOptions={{ hideAttribution: true }}
-      >
-        <Background variant={BackgroundVariant.Dots} gap={18} size={1} color="#555" />
-      </ReactFlow>
+      {effectsLayer ? (
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={NODE_TYPES}
+          fitView
+          colorMode="dark"
+          proOptions={{ hideAttribution: true }}
+        >
+          <Background variant={BackgroundVariant.Dots} gap={18} size={1} color="#555" />
+        </ReactFlow>
+      ) : (
+        <div data-ui="node-view.empty.no-effects-layer" className="absolute inset-0 flex items-center justify-center">
+          <div className="max-w-xs text-center">
+            <h2 className="text-sm font-medium text-foreground">No effects layer</h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+              Add an effects layer to create a node chain for {shot.name}.
+            </p>
+            <Button data-ui="node-view.empty.add-effects-layer" size="sm" className="mt-4" onClick={handleAddEffectsLayer}>
+              Add effects layer
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Top-Right Graph Controls */}
-      <div className="absolute right-2 top-2 z-20 flex items-center gap-1.5">
-        <Button
-          data-ui="effect-graph.add-effects-layer"
-          size="xs"
-          variant="secondary"
-          onClick={handleAddEffectsLayer}
-        >
-          + Effects layer
-        </Button>
-        <Button
-          data-ui="effect-graph.fit"
-          size="xs"
-          variant="secondary"
-          onClick={() => fitView({ padding: 0.2, duration: 250 })}
-        >
-          Fit
-        </Button>
-      </div>
+      {effectsLayer ? (
+        <div className="absolute right-2 top-2 z-20 flex items-center gap-1.5">
+          <Button
+            data-ui="effect-graph.add-effects-layer"
+            size="xs"
+            variant="secondary"
+            onClick={handleAddEffectsLayer}
+          >
+            + Effects layer
+          </Button>
+          <Button
+            data-ui="effect-graph.fit"
+            size="xs"
+            variant="secondary"
+            onClick={() => fitView({ padding: 0.2, duration: 250 })}
+          >
+            Fit
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }
 
-export function EffectGraphCanvas({ comp }: { comp: CompNode }) {
+export function EffectGraphCanvas({ comp, onAddShot }: { comp: CompNode; onAddShot: () => void }) {
   return (
     <ReactFlowProvider>
-      <EffectGraphInner comp={comp} />
+      <EffectGraphInner comp={comp} onAddShot={onAddShot} />
     </ReactFlowProvider>
   );
 }

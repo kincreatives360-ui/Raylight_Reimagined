@@ -14,7 +14,7 @@ export function previewResolutionToScale(res: Exclude<PreviewResolution, 'auto'>
 export function configureCompCamera(
   camera: THREE.PerspectiveCamera, compWidth: number, compHeight: number, lensMm: number,
   orbit: OrbitOffset = { yawDeg: 0, pitchDeg: 0 }, evaluated?: EvaluatedCamera, viewport?: ViewportFrameSpec,
-): void {
+): THREE.Vector3 {
   const projection = evaluateCameraProjection(compWidth, compHeight, lensMm, orbit, evaluated, viewport);
   camera.position.fromArray(projection.position);
   camera.quaternion.fromArray(projection.quaternion);
@@ -25,4 +25,5 @@ export function configureCompCamera(
   camera.far = projection.far;
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld(true);
+  return new THREE.Vector3(...projection.target);
 }

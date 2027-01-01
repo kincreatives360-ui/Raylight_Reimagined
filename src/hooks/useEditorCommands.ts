@@ -1,5 +1,5 @@
 import { toast } from 'sonner';
-import { rippleShotStartTimes, splitShotAtTime } from '@/engine/timeline/timeline-ops';
+import { deleteShot, rippleShotStartTimes, splitShotAtTime } from '@/engine/timeline/timeline-ops';
 import { resolveTargetShot } from '@/engine/webgl/SceneGraphBuilder';
 import { duplicateLayerInShot, removeLayerById } from '@/lib/layer-tree-ops';
 import { createEmptyShot, createLayer, createProjectDocument } from '@/model/factories';
@@ -153,28 +153,16 @@ export function useEditorCommands(opts: UseEditorCommandsOptions): (commandId: s
             uiStore.clearSelection();
           } else if (uiStore.selectedShotId) {
             const targetShotId = uiStore.selectedShotId;
-            let clearedOnly = false;
+            let nextDuration: number | null = null;
             docStore.mutate('Delete shot', (draft) => {
               const comp = draft.canvas.comps.find((c) => c.id === activeCompId);
-              if (!comp) return;
-              if (comp.shots.length > 1) {
-                comp.shots = comp.shots.filter((s) => s.id !== targetShotId);
-                rippleShotStartTimes(comp);
-              } else {
-                const onlyShot = comp.shots.find((s) => s.id === targetShotId);
-                if (onlyShot) {
-                  onlyShot.layers = [];
-                  onlyShot.lights = [];
-                  onlyShot.room.enabled = false;
-                  onlyShot.room.ambience = 0;
-                  clearedOnly = true;
-                }
+              if (comp && deleteShot(comp, targetShotId)) {
+                nextDuration = comp.shots.reduce((sum, shot) => sum + shot.duration, 0);
               }
             });
-            if (!clearedOnly) {
-              if (uiStore.activeShotId === targetShotId) uiStore.setActiveShot(null);
-              uiStore.clearSelection();
-            }
+            if (nextDuration !== null) pbStore.setDuration(Math.max(1, nextDuration));
+            if (uiStore.activeShotId === targetShotId) uiStore.setActiveShot(null);
+            uiStore.clearSelection();
           }
         }
         break;
