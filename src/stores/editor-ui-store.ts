@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { BottomPanelMode, CanvasMode, LayerNode, WorkspaceId } from '@/model/project-document';
+import type { EvaluatedCamera } from '@/engine/webgl/camera-evaluation';
 
 export type ActiveTool =
   | 'select'
@@ -27,6 +28,15 @@ export type ActiveTool =
 
 export type SidebarTab = 'file' | 'assets' | 'agent' | 'insert';
 export type RightPanelMode = 'inspector' | 'version-history' | 'comments';
+/** Transient viewport ownership. Camera moves themselves remain in the document. */
+export type CameraViewMode = 'authored' | 'free-inspection' | 'move-edit';
+
+const REST_ORBIT = { yawDeg: 0, pitchDeg: 0, preset: null };
+const REST_PAN = { panX: 0, panY: 0 };
+
+function withoutMoveEdit(mode: CameraViewMode): CameraViewMode {
+  return mode === 'move-edit' ? 'authored' : mode;
+}
 
 export interface EditorUIState {
   activeWorkspace: WorkspaceId;
@@ -40,7 +50,11 @@ export interface EditorUIState {
   selectedRoom: boolean;
   selectedCameraMoveId: string | null;
   cameraFrameScope: 'both' | 'start' | 'end';
-  freeOrbit: { yawDeg: number; pitchDeg: number; active: boolean; preset: string | null };
+  cameraViewMode: CameraViewMode;
+  freeOrbit: { yawDeg: number; pitchDeg: number; preset: string | null; absoluteAngles?: boolean; relativeToYawDeg?: number; relativeToPitchDeg?: number };
+  pinnedCamera: EvaluatedCamera | null;
+  viewportPan: { panX: number; panY: number };
+  selectedCameraMoveShotId: string | null;
   vectorEditLayerId: string | null;
   editingDofEffectId: string | null;
   hoveredLayerId: string | null;
@@ -70,11 +84,13 @@ export interface EditorUIState {
   selectBlock: (blockId: string, opts?: { additive?: boolean }) => void;
   selectLight: (lightId: string | null) => void;
   selectRoom: () => void;
-  selectCameraMove: (moveId: string | null) => void;
+  selectCameraMove: (moveId: string | null, shotId?: string) => void;
+  setViewportPan: (pan: { panX: number; panY: number }) => void;
   setCameraFrameScope: (scope: 'both' | 'start' | 'end') => void;
   cycleCameraFrameScope: () => 'start' | 'end';
-  setFreeOrbit: (orbit: { yawDeg: number; pitchDeg: number; active: boolean; preset?: string | null }) => void;
-  resetFreeOrbit: () => void;
+  setFreeOrbit: (orbit: { yawDeg: number; pitchDeg: number; preset?: string | null; absoluteAngles?: boolean; relativeToYawDeg?: number; relativeToPitchDeg?: number }) => void;
+  toggleOrbitPin: (camera: EvaluatedCamera) => void;
+  returnToAuthoredCamera: () => void;
   setVectorEditLayerId: (layerId: string | null) => void;
   setEditingDofEffectId: (effectId: string | null) => void;
   clearSelection: () => void;
@@ -101,9 +117,13 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
   selectedBlockIds: [],
   selectedLightId: null,
   selectedRoom: false,
-  selectedCameraMoveId: null,
+  selectedCameraMoveId: null, selectedCameraMoveShotId: null,
   cameraFrameScope: 'both',
-  freeOrbit: { yawDeg: 0, pitchDeg: 0, active: false, preset: null },
+  cameraViewMode: 'authored',
+  freeOrbit: REST_ORBIT,
+  pinnedCamera: null,
+  viewportPan: REST_PAN,
+
   vectorEditLayerId: null,
   editingDofEffectId: null,
   hoveredLayerId: null,
@@ -135,9 +155,13 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
       selectedBlockIds: [],
       selectedLightId: null,
       selectedRoom: false,
-      selectedCameraMoveId: null,
+      selectedCameraMoveId: null, selectedCameraMoveShotId: null,
       cameraFrameScope: 'both',
-      freeOrbit: { yawDeg: 0, pitchDeg: 0, active: false, preset: null },
+      cameraViewMode: 'authored',
+      freeOrbit: REST_ORBIT,
+      pinnedCamera: null,
+      viewportPan: REST_PAN,
+
     }),
 
   setActiveShot: (activeShotId) =>
@@ -149,18 +173,26 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
       selectedBlockIds: [],
       selectedLightId: null,
       selectedRoom: false,
-      selectedCameraMoveId: null,
+      selectedCameraMoveId: null, selectedCameraMoveShotId: null,
+      cameraViewMode: 'authored',
+      freeOrbit: REST_ORBIT,
+      pinnedCamera: null,
+      viewportPan: REST_PAN,
+
+      cameraFrameScope: 'both',
     })),
 
   selectShot: (selectedShotId) =>
-    set({
+    set((state) => ({
       selectedShotId,
       selectedLayerIds: [],
       selectedBlockIds: [],
       selectedLightId: null,
       selectedRoom: false,
-      selectedCameraMoveId: null,
-    }),
+      selectedCameraMoveId: null, selectedCameraMoveShotId: null,
+      cameraViewMode: withoutMoveEdit(state.cameraViewMode),
+      cameraFrameScope: 'both',
+    })),
 
   setFocusedGroupId: (focusedGroupId) => set({ focusedGroupId }),
 
@@ -176,7 +208,9 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
           selectedBlockIds: [],
           selectedLightId: null,
           selectedRoom: false,
-          selectedCameraMoveId: null,
+          selectedCameraMoveId: null, selectedCameraMoveShotId: null,
+          cameraViewMode: withoutMoveEdit(state.cameraViewMode),
+          cameraFrameScope: 'both',
         };
       }
       return {
@@ -185,7 +219,9 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
         selectedBlockIds: [],
         selectedLightId: null,
         selectedRoom: false,
-        selectedCameraMoveId: null,
+        selectedCameraMoveId: null, selectedCameraMoveShotId: null,
+        cameraViewMode: withoutMoveEdit(state.cameraViewMode),
+        cameraFrameScope: 'both',
       };
     }),
 
@@ -194,7 +230,11 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
       const anchor = state.selectedLayerIds[state.selectedLayerIds.length - 1];
       const a = orderedIds.indexOf(anchor);
       const b = orderedIds.indexOf(targetId);
-      if (a === -1 || b === -1) return { selectedLayerIds: [targetId] };
+      if (a === -1 || b === -1) return {
+        selectedLayerIds: [targetId], selectedShotId: null, selectedBlockIds: [],
+        selectedLightId: null, selectedRoom: false, selectedCameraMoveId: null, selectedCameraMoveShotId: null,
+        cameraViewMode: withoutMoveEdit(state.cameraViewMode), cameraFrameScope: 'both',
+      };
       const [start, end] = a < b ? [a, b] : [b, a];
       return {
         selectedShotId: null,
@@ -202,7 +242,9 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
         selectedBlockIds: [],
         selectedLightId: null,
         selectedRoom: false,
-        selectedCameraMoveId: null,
+        selectedCameraMoveId: null, selectedCameraMoveShotId: null,
+        cameraViewMode: withoutMoveEdit(state.cameraViewMode),
+        cameraFrameScope: 'both',
       };
     }),
 
@@ -213,28 +255,38 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
           ? state.selectedBlockIds.filter((id) => id !== blockId)
           : [...state.selectedBlockIds, blockId]
         : [blockId],
-      selectedCameraMoveId: null,
+      selectedCameraMoveId: null, selectedCameraMoveShotId: null,
+      cameraViewMode: withoutMoveEdit(state.cameraViewMode),
+      cameraFrameScope: 'both',
       inspectorTab: 'animate',
     })),
 
   selectLight: (selectedLightId) =>
-    set({ selectedShotId: null, selectedLightId, selectedRoom: false, selectedCameraMoveId: null, selectedLayerIds: [], selectedBlockIds: [] }),
+    set((state) => ({ selectedShotId: null, selectedLightId, selectedRoom: false, selectedCameraMoveId: null, selectedCameraMoveShotId: null, selectedLayerIds: [], selectedBlockIds: [], cameraViewMode: withoutMoveEdit(state.cameraViewMode), cameraFrameScope: 'both' })),
 
   selectRoom: () =>
-    set({ selectedShotId: null, selectedRoom: true, selectedLightId: null, selectedCameraMoveId: null, selectedLayerIds: [], selectedBlockIds: [] }),
+    set((state) => ({ selectedShotId: null, selectedRoom: true, selectedLightId: null, selectedCameraMoveId: null, selectedCameraMoveShotId: null, selectedLayerIds: [], selectedBlockIds: [], cameraViewMode: withoutMoveEdit(state.cameraViewMode), cameraFrameScope: 'both' })),
 
-  selectCameraMove: (selectedCameraMoveId) =>
-    set({
+  selectCameraMove: (selectedCameraMoveId, shotId) =>
+    set((state) => ({
       selectedShotId: null,
       selectedCameraMoveId,
+      selectedCameraMoveShotId: selectedCameraMoveId
+        ? shotId ?? (selectedCameraMoveId === state.selectedCameraMoveId ? state.selectedCameraMoveShotId : null)
+        : null,
+      cameraViewMode: selectedCameraMoveId ? 'move-edit' : withoutMoveEdit(state.cameraViewMode),
+      freeOrbit: selectedCameraMoveId ? REST_ORBIT : state.freeOrbit,
+      pinnedCamera: selectedCameraMoveId ? null : state.pinnedCamera,
+      viewportPan: selectedCameraMoveId ? REST_PAN : state.viewportPan,
       cameraFrameScope: 'both',
       selectedLightId: null,
       selectedRoom: false,
       selectedLayerIds: [],
       selectedBlockIds: [],
-    }),
+    })),
 
   setCameraFrameScope: (cameraFrameScope) => set({ cameraFrameScope }),
+  setViewportPan: (viewportPan) => set({ viewportPan }),
 
   cycleCameraFrameScope: () => {
     const cur = get().cameraFrameScope;
@@ -243,17 +295,33 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
     return next;
   },
 
-  setFreeOrbit: ({ yawDeg, pitchDeg, active, preset = null }) =>
-    set({ freeOrbit: { yawDeg, pitchDeg, active, preset } }),
+  setFreeOrbit: ({ yawDeg, pitchDeg, preset = null, absoluteAngles, relativeToYawDeg, relativeToPitchDeg }) =>
+    set((state) => ({
+      cameraViewMode: 'free-inspection',
+      selectedCameraMoveId: null, selectedCameraMoveShotId: null,
+      cameraFrameScope: 'both',
+      freeOrbit: { yawDeg, pitchDeg, preset,
+        ...(absoluteAngles ? { absoluteAngles: true, relativeToYawDeg: relativeToYawDeg ?? 0, relativeToPitchDeg: relativeToPitchDeg ?? 0 } : {}) },
+      pinnedCamera: state.cameraViewMode === 'free-inspection' ? state.pinnedCamera : null,
+    })),
 
-  resetFreeOrbit: () =>
-    set({ freeOrbit: { yawDeg: 0, pitchDeg: 0, active: false, preset: null } }),
+  toggleOrbitPin: (camera) => set((state) => state.cameraViewMode === 'free-inspection'
+    ? { pinnedCamera: state.pinnedCamera ? null : { ...camera } }
+    : state),
+
+  returnToAuthoredCamera: () =>
+    set({
+      cameraViewMode: 'authored', freeOrbit: REST_ORBIT, selectedCameraMoveId: null, selectedCameraMoveShotId: null,
+      pinnedCamera: null,
+      cameraFrameScope: 'both', activeTool: 'select',
+      viewportPan: REST_PAN,
+    }),
 
   setVectorEditLayerId: (vectorEditLayerId) => set({ vectorEditLayerId }),
   setEditingDofEffectId: (editingDofEffectId) => set({ editingDofEffectId }),
 
   clearSelection: () =>
-    set({ selectedShotId: null, selectedLayerIds: [], selectedBlockIds: [], selectedLightId: null, selectedRoom: false, selectedCameraMoveId: null, vectorEditLayerId: null }),
+    set((state) => ({ selectedShotId: null, selectedLayerIds: [], selectedBlockIds: [], selectedLightId: null, selectedRoom: false, selectedCameraMoveId: null, selectedCameraMoveShotId: null, vectorEditLayerId: null, cameraViewMode: withoutMoveEdit(state.cameraViewMode), cameraFrameScope: 'both' })),
 
   /**
    * Unwinds Raylight's observed Escape hierarchy:
@@ -261,16 +329,23 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
    */
   escapeSelection: () =>
     set((state) => {
-      if (state.activeTool !== 'select') return { activeTool: 'select' };
+      if (state.activeTool !== 'select') {
+        return state.cameraViewMode === 'free-inspection'
+          ? { activeTool: 'select', cameraViewMode: 'authored', freeOrbit: REST_ORBIT, pinnedCamera: null, viewportPan: REST_PAN }
+          : { activeTool: 'select' };
+      }
       if (state.vectorEditLayerId) return { vectorEditLayerId: null };
       if (state.editingDofEffectId) return { editingDofEffectId: null };
       if (state.selectedBlockIds.length > 0) return { selectedBlockIds: [] };
       if (state.selectedLayerIds.length > 0 || state.selectedLightId || state.selectedRoom || state.selectedCameraMoveId) {
-        return { selectedLayerIds: [], selectedLightId: null, selectedRoom: false, selectedCameraMoveId: null };
+        return {
+          selectedLayerIds: [], selectedLightId: null, selectedRoom: false, selectedCameraMoveId: null, selectedCameraMoveShotId: null,
+          cameraViewMode: withoutMoveEdit(state.cameraViewMode), cameraFrameScope: 'both',
+        };
       }
       if (state.selectedShotId) return { selectedShotId: null };
-      if (state.freeOrbit.active) {
-        return { freeOrbit: { yawDeg: 0, pitchDeg: 0, active: false, preset: null } };
+      if (state.cameraViewMode === 'free-inspection') {
+        return { cameraViewMode: 'authored', freeOrbit: REST_ORBIT, pinnedCamera: null, viewportPan: REST_PAN };
       }
       if (state.focusedGroupId) return { focusedGroupId: null };
       if (state.activeShotId) return { activeShotId: null };
@@ -278,15 +353,27 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
       return state;
     }),
 
-  setActiveTool: (activeTool) => set({ activeTool }),
+  setActiveTool: (activeTool) => set((state) => {
+    if (activeTool === 'orbit' && state.cameraViewMode === 'authored') {
+      return { activeTool, cameraViewMode: 'free-inspection', freeOrbit: REST_ORBIT, pinnedCamera: null };
+    }
+    return { activeTool };
+  }),
 
   setCanvasMode: (canvasMode) =>
     set((state) => ({
       canvasMode,
       activeShotId: canvasMode === 'design' ? null : state.activeShotId,
+      selectedCameraMoveId: canvasMode === 'design' ? null : state.selectedCameraMoveId,
+      cameraViewMode: canvasMode === 'design' ? 'authored' : state.cameraViewMode,
+      freeOrbit: canvasMode === 'design' ? REST_ORBIT : state.freeOrbit,
+      pinnedCamera: canvasMode === 'design' ? null : state.pinnedCamera,
+      viewportPan: canvasMode === 'design' ? REST_PAN : state.viewportPan,
+      selectedCameraMoveShotId: canvasMode === 'design' ? null : state.selectedCameraMoveShotId,
+      cameraFrameScope: canvasMode === 'design' ? 'both' : state.cameraFrameScope,
       focusedGroupId: canvasMode === 'design' ? null : state.focusedGroupId,
       inspectorTab: canvasMode === 'design' ? 'design' : state.inspectorTab,
-      activeTool: canvasMode === 'design' && state.activeTool === 'animate' ? 'select' : state.activeTool,
+      activeTool: canvasMode === 'design' && (state.activeTool === 'animate' || state.activeTool === 'orbit') ? 'select' : state.activeTool,
     })),
 
   setBottomPanel: (bottomPanel) => set({ bottomPanel }),

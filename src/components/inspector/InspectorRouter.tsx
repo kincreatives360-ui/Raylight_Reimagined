@@ -140,6 +140,7 @@ export function InspectorRouter({
   const selectedLightId = useEditorUIStore((s) => s.selectedLightId);
   const selectedRoom = useEditorUIStore((s) => s.selectedRoom);
   const selectedCameraMoveId = useEditorUIStore((s) => s.selectedCameraMoveId);
+  const moveShotId = useEditorUIStore((s) => s.selectedCameraMoveShotId);
   const inspectorTab = useEditorUIStore((s) => s.inspectorTab);
 
   const activeShot: ShotNode | undefined =
@@ -148,15 +149,16 @@ export function InspectorRouter({
     comp.shots[0];
 
   // 0. Camera Move Inspector (no Design/Animate tabs)
-  if (inComp && activeShot && selectedCameraMoveId) {
-    const move = activeShot.camera.moves?.find((m) => m.id === selectedCameraMoveId);
+  const moveShot = comp.shots.find((s) => s.id === moveShotId) ?? activeShot;
+  if (inComp && moveShot && selectedCameraMoveId) {
+    const move = moveShot.camera.moves?.find((m) => m.id === selectedCameraMoveId);
     if (move) {
       return (
         <CameraMoveInspector
           compId={comp.id}
           compWidth={comp.width}
           compHeight={comp.height}
-          shot={activeShot}
+          shot={moveShot}
           move={move}
         />
       );

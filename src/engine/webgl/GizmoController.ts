@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { viewportToNdc } from '@/engine/webgl/camera-coordinates';
 import { getLayerPlaneNormal } from '@/engine/webgl/TransformEngine';
 import type { Transform3D } from '@/model/project-document';
 import type { ActiveTool } from '@/stores/editor-ui-store';
@@ -11,10 +12,7 @@ export function clientToNdc(
   clientY: number,
   rect: DOMRect,
 ): THREE.Vector2 {
-  return new THREE.Vector2(
-    ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
-    -(((clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1),
-  );
+  return viewportToNdc(clientX - rect.left, clientY - rect.top, rect.width, rect.height);
 }
 
 /**

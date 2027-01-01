@@ -101,6 +101,18 @@ export function useEditorHotkeys(opts: UseEditorHotkeysOptions): void {
         return;
       }
       if ((e.key === 'Backspace' || e.key === 'Delete') && activeComp) {
+        if (uiStore.selectedCameraMoveId) {
+          e.preventDefault();
+          const moveId = uiStore.selectedCameraMoveId;
+          docStore.mutate('Delete camera move', (draft) => {
+            const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
+            for (const shot of comp?.shots ?? []) {
+              if (shot.camera.moves) shot.camera.moves = shot.camera.moves.filter((m) => m.id !== moveId);
+            }
+          });
+          uiStore.selectCameraMove(null);
+          return;
+        }
         if (uiStore.selectedLightId) {
           e.preventDefault();
           const targetLightId = uiStore.selectedLightId;
@@ -314,7 +326,7 @@ export function useEditorHotkeys(opts: UseEditorHotkeysOptions): void {
         if (uiStore.selectedCameraMoveId) {
           e.preventDefault();
           const nextScope = uiStore.cycleCameraFrameScope();
-          const shot = getShot(activeComp);
+          const shot = activeComp.shots.find((s) => s.id === uiStore.selectedCameraMoveShotId) ?? getShot(activeComp);
           const move = shot?.camera.moves?.find((m) => m.id === uiStore.selectedCameraMoveId);
           if (shot && move) {
             usePlaybackStore
@@ -328,7 +340,11 @@ export function useEditorHotkeys(opts: UseEditorHotkeysOptions): void {
         const lower = e.key.toLowerCase();
         if (e.shiftKey && lower === 'a') { uiStore.setActiveTool('animate'); return; }
         if (e.shiftKey && lower === 'c') { uiStore.setActiveTool('cut'); return; }
-        if (e.shiftKey && lower === 'f') { uiStore.setActiveTool('orbit'); return; }
+        if (e.shiftKey && lower === 'f') {
+          if (uiStore.cameraViewMode === 'free-inspection') uiStore.returnToAuthoredCamera();
+          else uiStore.setActiveTool('orbit');
+          return;
+        }
         if (e.shiftKey && lower === 'r' && !inComp) { uiStore.setActiveTool('frame'); return; }
         if (e.shiftKey && lower === 'l') { uiStore.setActiveTool('arrow'); return; }
         if (e.shiftKey && lower === 'i') { uiStore.setSidebarTab('assets'); return; }

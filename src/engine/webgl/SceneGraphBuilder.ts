@@ -14,15 +14,8 @@ import { getMaterialSource } from '@/engine/webgl/native-material-source';
 import type { CompNode, LayerNode, MediaAsset, ShotNode } from '@/model/project-document';
 import { useVideoGradeStore } from '@/stores/video-grade-store';
 
-export function findActiveShot(comp: CompNode, timeSec: number): ShotNode | null {
-  if (comp.shots.length === 0) return null;
-  for (const shot of comp.shots) {
-    if (timeSec >= shot.startTime && timeSec < shot.startTime + shot.duration) {
-      return shot;
-    }
-  }
-  return comp.shots[comp.shots.length - 1];
-}
+import { findActiveShot } from '@/engine/webgl/camera-frame';
+export { findActiveShot } from '@/engine/webgl/camera-frame';
 
 /**
  * Shared shot-targeting resolver: prefers drilled-in `activeShotId`, then `selectedShotId`,

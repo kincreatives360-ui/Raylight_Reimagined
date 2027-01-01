@@ -100,6 +100,8 @@ export const ICON_MARKUP = {
     '<rect x="2.25" y="2.9" width="19.5" height="6.5" rx="3.25"/><path d="M6.15 13.95L6.15 19.15"/><path d="M12 13.95L12 21.1"/><path d="M17.85 13.95L17.85 19.15"/>',
   sun: '<circle cx="12" cy="12" r="4.266"/><path d="M12 2.25L12 4.078"/><path d="M12 19.922L12 21.75"/><path d="M2.25 12L4.078 12"/><path d="M19.922 12L21.75 12"/><path d="M5.053 5.053L6.394 6.394"/><path d="M17.606 17.606L18.947 18.947"/><path d="M5.053 18.947L6.394 17.606"/><path d="M17.606 6.394L18.947 5.053"/>',
   angle: '<path d="M14.5 4.25L2.75 20.5L21.75 20.5"/><path d="M11.25 20.5A8.5 8.5 0 0 0 7.731 13.612"/>',
+  pin: '<path d="M9 3h6l-1 7 4 4H6l4-4-1-7Z"/><path d="M12 14v7"/>',
+  camera: '<rect x="2.5" y="6" width="13" height="12" rx="2"/><path d="m15.5 10 6-3v10l-6-3"/>',
   temperature:
     '<circle cx="10.5" cy="17.25" r="4.5" fill="#fff" fill-opacity="0.4" stroke="none"/><path d="M8.25 13.353V4.5A2.25 2.25 0 0 1 12.75 4.5V13.353A4.5 4.5 0 1 1 8.25 13.353Z"/><path d="M17.25 5.25L19.5 5.25"/><path d="M17.25 9L19.5 9"/>',
 

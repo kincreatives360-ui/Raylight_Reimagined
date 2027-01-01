@@ -186,7 +186,7 @@ export function TrackGutter({ compId, shot }: TrackGutterProps) {
               } else if (row.kind === 'room') selectRoom();
               else if (row.kind === 'light' && row.lightId) selectLight(row.lightId);
               else if (row.kind === 'camera' && hasCameraMove) {
-                selectCameraMove(cameraMoves[0].id);
+                selectCameraMove(cameraMoves[0].id, shot.id);
               }
             }}
             style={{ paddingLeft: `${padLeft}px` }}

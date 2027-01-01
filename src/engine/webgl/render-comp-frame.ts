@@ -4,12 +4,12 @@ import { createDofReticleGuide, resolveDofFocusPoint } from '@/engine/postfx/dof
 import { BackgroundHost } from '@/engine/shaders/backgrounds/BackgroundHost';
 import {
   configureCompCamera,
-  evaluateCameraAtTime,
   type OrbitOffset,
   type ViewportFrameSpec,
 } from '@/engine/webgl/CameraController';
 import { getCachedImageTexture } from '@/engine/media/VideoTexturePool';
-import { disposeObjectTree, findActiveShot } from '@/engine/webgl/SceneGraphBuilder';
+import { disposeObjectTree } from '@/engine/webgl/SceneGraphBuilder';
+import { resolveCameraFrame } from '@/engine/webgl/camera-frame';
 import type { CompNode, MediaAsset } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
 import { isGradeModified, useVideoGradeStore, type ColorGradeState } from '@/stores/video-grade-store';
@@ -60,25 +60,19 @@ export function renderCompFrame(opts: RenderCompFrameOptions): void {
 
   if (width <= 0 || height <= 0) return;
 
-  const activeShot = findActiveShot(comp, timeSec);
+  const frame = resolveCameraFrame(comp, timeSec);
+  const activeShot = frame.shot;
   const fxLayer = activeShot?.layers.find((l) => l.type === 'effects' && l.visible);
   const activeEffects = fxLayer?.adjustmentEffects?.filter((e) => e.visible && e.mix > 0) ?? [];
 
   // Stop motion effect quantizes scene/camera evaluation time to stepped frame rates
-  let evalTimeSec = timeSec;
-  const stopMotionFx = activeEffects.find((e) => e.effectId === 'Stop motion');
-  if (stopMotionFx && (fxLayer?.adjustmentStrength ?? 100) > 0) {
-    const rateStr = String(stopMotionFx.params.rate ?? 'On 3s (10 fps)');
-    const targetFps = rateStr.includes('15') ? 15 : rateStr.includes('7.5') ? 7.5 : 10;
-    evalTimeSec = Math.floor(timeSec * targetFps) / targetFps;
-  }
+  const evalTimeSec = frame.evalTimeSec;
 
   const scene = resolveScene(evalTimeSec);
   if (!scene) return;
 
-  const localTimeSec = activeShot ? Math.max(0, evalTimeSec - activeShot.startTime) : 0;
-  const evaluatedCam = evaluateCameraAtTime(activeShot?.camera, localTimeSec);
-  configureCompCamera(camera, comp.width, comp.height, comp.lensMm, orbit, evaluatedCam, viewportFrame);
+  const localTimeSec = frame.localTimeSec;
+  configureCompCamera(camera, comp.width, comp.height, comp.lensMm, orbit, frame.camera, viewportFrame);
 
   let resolvedGrade: ColorGradeState | null = null;
   if (gradeOverride !== undefined) {

@@ -6,6 +6,7 @@ import { subscribeMediaTextureReady } from '@/engine/media/VideoTexturePool';
 import { PostFXComposer } from '@/engine/postfx/PostFXComposer';
 import { BackgroundHost } from '@/engine/shaders/backgrounds/BackgroundHost';
 import { configureCompCamera, type OrbitOffset } from '@/engine/webgl/CameraController';
+import { shouldRenderContinuously, viewportRenderTimes } from '@/engine/webgl/viewport-render-policy';
 import { previewDpr } from '@/engine/webgl/preview-quality';
 import { publishRenderDiagnostics } from '@/engine/webgl/render-diagnostics';
 import { buildShotScene, disposeScene, updateShotScene } from '@/engine/webgl/SceneGraphBuilder';
@@ -154,7 +155,7 @@ export function useWebGLCanvasLifecycle({
       window.addEventListener('kino:pause', handleKinoPause);
       window.addEventListener('kino:resume', handleKinoResume);
 
-      const draw = (timeSec: number) => {
+      const draw = (timeSec: number, bgTimeSec = timeSec) => {
         if (disposed || !wgpuHost) return;
         const { width, height } = hostSizeRef.current;
         if (width <= 0 || height <= 0) return;
@@ -171,6 +172,7 @@ export function useWebGLCanvasLifecycle({
             gradeOverrideRef.current,
             fullBleedMatteRef.current ? { width, height, paddingPx: 12 } : undefined,
             useEditorUIStore.getState().editingDofEffectId,
+            bgTimeSec,
           );
         } catch (error) {
           console.error('Native rendering failed', error);
@@ -186,7 +188,7 @@ export function useWebGLCanvasLifecycle({
         if (document.hidden || kinoPaused || !wgpuHost) return false;
         const pb = usePlaybackStore.getState();
         const c = compRef.current;
-        return pb.isPlaying || (c.background.type === 'shader' && pb.hoverTime === null);
+        return shouldRenderContinuously(pb.isPlaying, c.background.type === 'shader', pb.hoverTime);
       };
 
       const tick = () => {
@@ -195,11 +197,8 @@ export function useWebGLCanvasLifecycle({
         const pb = usePlaybackStore.getState();
         const c = compRef.current;
         const previewTime = pb.getPreviewTime();
-        const renderTime =
-          c.background.type === 'shader' && !pb.isPlaying && pb.hoverTime === null
-            ? performance.now() / 1000
-            : previewTime;
-        draw(renderTime);
+        const times = viewportRenderTimes(previewTime, pb.isPlaying, c.background.type === 'shader', pb.hoverTime, performance.now());
+        draw(times.sceneTime, times.backgroundTime);
         if (needsContinuousLoop()) {
           animFrame = requestAnimationFrame(tick);
         }
@@ -281,9 +280,7 @@ export function useWebGLCanvasLifecycle({
         }
       })();
 
-      const unsubTime = usePlaybackStore.getState().subscribePreviewTime((t: number) => {
-        if (!disposed && !document.hidden && !kinoPaused) draw(t);
-      });
+      const unsubTime = usePlaybackStore.getState().subscribePreviewTime(() => scheduleRender());
       const unsubPlayback = usePlaybackStore.subscribe((state, prev) => {
         if (state.isPlaying !== prev.isPlaying || state.hoverTime !== prev.hoverTime) {
           scheduleRender();
@@ -474,7 +471,7 @@ export function useWebGLCanvasLifecycle({
       if (document.hidden || isContextLost || kinoPaused) return false;
       const pb = usePlaybackStore.getState();
       const c = compRef.current;
-      return pb.isPlaying || (c.background.type === 'shader' && pb.hoverTime === null);
+      return shouldRenderContinuously(pb.isPlaying, c.background.type === 'shader', pb.hoverTime);
     };
 
     const tick = () => {
@@ -483,11 +480,8 @@ export function useWebGLCanvasLifecycle({
       const pb = usePlaybackStore.getState();
       const c = compRef.current;
       const previewTime = pb.getPreviewTime();
-      const bgTime =
-        c.background.type === 'shader' && !pb.isPlaying && pb.hoverTime === null
-          ? performance.now() / 1000
-          : previewTime;
-      draw(previewTime, undefined, bgTime);
+      const times = viewportRenderTimes(previewTime, pb.isPlaying, c.background.type === 'shader', pb.hoverTime, performance.now());
+      draw(times.sceneTime, undefined, times.backgroundTime);
       if (needsContinuousLoop()) {
         animFrame = requestAnimationFrame(tick);
       }
@@ -548,9 +542,7 @@ export function useWebGLCanvasLifecycle({
       },
     }) : undefined;
 
-    const unsubTime = usePlaybackStore.getState().subscribePreviewTime((t: number) => {
-      if (!disposed && !document.hidden && !isContextLost && !kinoPaused) draw(t);
-    });
+    const unsubTime = usePlaybackStore.getState().subscribePreviewTime(() => scheduleRender());
     const unsubPlayback = usePlaybackStore.subscribe((state, prev) => {
       if (state.isPlaying !== prev.isPlaying || state.hoverTime !== prev.hoverTime) {
         scheduleRender();

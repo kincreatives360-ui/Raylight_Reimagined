@@ -1,13 +1,14 @@
 import { useEffect, useRef, type PointerEvent } from 'react';
 import * as THREE from 'three';
-import { evaluateLayerAtTime } from '@/engine/animation/evaluator';
+import { layerDragPlane, resolveProjectedLayer, worldDeltaToParent } from '@/engine/webgl/layer-projection';
+import { clientToNdc } from '@/engine/webgl/GizmoController';
+import { transformToEuler } from '@/engine/webgl/TransformEngine';
 import {
-  computeCompMatteRect,
   configureCompCamera,
+  projectTransformBounds,
   type OrbitOffset,
 } from '@/engine/webgl/CameraController';
-import { findActiveShot } from '@/engine/webgl/SceneGraphBuilder';
-import { transformToEuler } from '@/engine/webgl/TransformEngine';
+import { resolveCameraFrame } from '@/engine/webgl/camera-frame';
 import type { CompNode, LayerNode, Transform3D } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
@@ -34,70 +35,6 @@ function findLayerRecursive(layers: LayerNode[], id: string): LayerNode | null {
   return null;
 }
 
-function projectLayerBounds(
-  layer: LayerNode,
-  comp: CompNode,
-  orbit: OrbitOffset,
-  viewportW: number,
-  viewportH: number,
-  fullBleedMatte = false,
-): { left: number; top: number; width: number; height: number } | null {
-  if (viewportW <= 0 || viewportH <= 0) return null;
-  const camera = new THREE.PerspectiveCamera();
-  configureCompCamera(
-    camera,
-    comp.width,
-    comp.height,
-    comp.lensMm,
-    orbit,
-    undefined,
-    fullBleedMatte ? { width: viewportW, height: viewportH, paddingPx: 12 } : undefined,
-  );
-  camera.updateMatrixWorld();
-
-  const t = layer.transform;
-  const scale = (t.scale ?? 100) / 100;
-  const hw = (Math.max(16, t.width) * scale) / 2;
-  const hh = (Math.max(16, t.height) * scale) / 2;
-  const hd = (Math.max(0, t.depth) * scale) / 2;
-  const euler = transformToEuler(t);
-  const pos = new THREE.Vector3(t.x, -t.y, t.z);
-
-  const corners = [
-    new THREE.Vector3(-hw, -hh, -hd),
-    new THREE.Vector3(hw, -hh, -hd),
-    new THREE.Vector3(hw, hh, -hd),
-    new THREE.Vector3(-hw, hh, -hd),
-    new THREE.Vector3(-hw, -hh, hd),
-    new THREE.Vector3(hw, -hh, hd),
-    new THREE.Vector3(hw, hh, hd),
-    new THREE.Vector3(-hw, hh, hd),
-  ];
-
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-
-  for (const c of corners) {
-    c.applyEuler(euler).add(pos).project(camera);
-    const sx = ((c.x + 1) / 2) * viewportW;
-    const sy = ((1 - c.y) / 2) * viewportH;
-    minX = Math.min(minX, sx);
-    minY = Math.min(minY, sy);
-    maxX = Math.max(maxX, sx);
-    maxY = Math.max(maxY, sy);
-  }
-
-  if (!Number.isFinite(minX)) return null;
-  return {
-    left: minX,
-    top: minY,
-    width: Math.max(16, maxX - minX),
-    height: Math.max(16, maxY - minY),
-  };
-}
-
 /**
  * Interactive 2D/3D projected selection bounding box & 8 resize handles for Stage S03 F-024.
  * Projects the selected layer's 3D bounding box through the active Comp perspective camera
@@ -111,47 +48,56 @@ export function SelectionOverlay({
   fullBleedMatte = false,
 }: SelectionOverlayProps) {
   const selectedLayerIds = useEditorUIStore((s) => s.selectedLayerIds);
-  const activeShotId = usePlaybackStore((s) => findActiveShot(comp, s.currentTime)?.id ?? null);
-  const activeShot = comp.shots.find((shot) => shot.id === activeShotId) ?? null;
-  const currentTime = usePlaybackStore.getState().currentTime;
   const overlayRef = useRef<HTMLDivElement>(null);
 
   const resizeRef = useRef<{
     layerId: string;
+    shotId: string;
+    pointerId: number;
     corner: HandleCorner;
-    startX: number;
-    startY: number;
     initial: Transform3D;
+    camera: THREE.PerspectiveCamera;
+    plane: THREE.Plane;
+    parent: THREE.Matrix4;
+    hit: THREE.Vector3;
   } | null>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && resizeRef.current) {
+        e.stopPropagation();
         resizeRef.current = null;
         useDocumentStore.getState().abortTransaction();
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      if (resizeRef.current) {
+        resizeRef.current = null;
+        useDocumentStore.getState().abortTransaction();
+      }
+    };
   }, []);
 
   useEffect(() => {
-    if (!activeShot) return;
     const updateBounds = (timeSec: number) => {
+      const frame = resolveCameraFrame(comp, timeSec);
+      const frameShot = frame.shot;
+      const camera = new THREE.PerspectiveCamera();
+      configureCompCamera(camera, comp.width, comp.height, comp.lensMm, orbit, frame.camera,
+        fullBleedMatte ? { width: viewportWidth, height: viewportHeight, paddingPx: 12 } : undefined);
       const root = overlayRef.current;
       if (!root) return;
       for (const layerId of selectedLayerIds) {
         const element = root.querySelector<HTMLDivElement>(`[data-layer-id="${CSS.escape(layerId)}"]`);
         if (!element) continue;
-        const layer = findLayerRecursive(activeShot.layers, layerId);
-        if (!layer || !layer.visible || layer.type === 'effects' || layer.type === 'audio') {
+        const resolved = frameShot ? resolveProjectedLayer(frameShot.layers, layerId, frame.localTimeSec) : null;
+        if (!resolved || !resolved.visible || resolved.layer.type === 'effects' || resolved.layer.type === 'audio') {
           element.style.display = 'none';
           continue;
         }
-        const evaluated = evaluateLayerAtTime(layer, Math.max(0, timeSec - activeShot.startTime));
-        const box = evaluated.visible
-          ? projectLayerBounds(evaluated, comp, orbit, viewportWidth, viewportHeight, fullBleedMatte)
-          : null;
+        const box = projectTransformBounds(resolved.layer.transform, camera, viewportWidth, viewportHeight, resolved.parentWorld);
         if (!box) {
           element.style.display = 'none';
           continue;
@@ -163,44 +109,64 @@ export function SelectionOverlay({
         element.style.height = `${box.height}px`;
       }
     };
-    updateBounds(currentTime);
-    return usePlaybackStore.getState().subscribeTime(updateBounds);
-  }, [activeShot, comp, currentTime, fullBleedMatte, orbit, selectedLayerIds, viewportHeight, viewportWidth]);
+    updateBounds(usePlaybackStore.getState().getPreviewTime());
+    return usePlaybackStore.getState().subscribePreviewTime(updateBounds);
+  }, [comp, fullBleedMatte, orbit, selectedLayerIds, viewportHeight, viewportWidth]);
 
-  if (!activeShot || selectedLayerIds.length === 0) return null;
+  if (selectedLayerIds.length === 0) return null;
 
   const selectedLayers = selectedLayerIds
-    .map((id) => findLayerRecursive(activeShot.layers, id))
+    .map((id) => comp.shots.map((shot) => findLayerRecursive(shot.layers, id)).find(Boolean))
     .filter((l): l is LayerNode => Boolean(l && l.visible && l.type !== 'effects' && l.type !== 'audio'));
 
   if (selectedLayers.length === 0) return null;
 
-  const matte = fullBleedMatte
-    ? computeCompMatteRect(viewportWidth, viewportHeight, comp.width, comp.height, 12)
-    : { width: viewportWidth, height: viewportHeight };
-  const pxToWorldX = comp.width / Math.max(1, matte.width);
-  const pxToWorldY = comp.height / Math.max(1, matte.height);
-
   const beginResize = (e: PointerEvent<HTMLDivElement>, layer: LayerNode, corner: HandleCorner) => {
     if (e.button !== 0 || layer.locked) return;
+    const shot = comp.shots.find((item) => findLayerRecursive(item.layers, layer.id));
+    if (!shot || resizeRef.current) return;
+    const rect = overlayRef.current?.getBoundingClientRect();
+    if (!rect || !rect.width || !rect.height) return;
+    const frame = resolveCameraFrame(comp, usePlaybackStore.getState().getPreviewTime());
+    if (frame.shot?.id !== shot.id) return;
+    const resolved = resolveProjectedLayer(shot.layers, layer.id, frame.localTimeSec);
+    if (!resolved) return;
+    const camera = new THREE.PerspectiveCamera();
+    configureCompCamera(camera, comp.width, comp.height, comp.lensMm, orbit, frame.camera,
+      fullBleedMatte ? { width: viewportWidth, height: viewportHeight, paddingPx: 12 } : undefined);
+    const plane = layerDragPlane(resolved.layer.transform, resolved.parentWorld);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(clientToNdc(e.clientX, e.clientY, rect), camera);
+    const hit = ray.ray.intersectPlane(plane, new THREE.Vector3());
+    if (!hit) return;
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     useDocumentStore.getState().beginTransaction(`Resize ${layer.name}`);
     resizeRef.current = {
       layerId: layer.id,
+      shotId: shot.id,
+      pointerId: e.pointerId,
       corner,
-      startX: e.clientX,
-      startY: e.clientY,
       initial: { ...layer.transform },
+      camera, plane, parent: resolved.parentWorld, hit,
     };
   };
 
   const moveResize = (e: PointerEvent<HTMLDivElement>) => {
     const r = resizeRef.current;
-    if (!r) return;
+    if (!r || r.pointerId !== e.pointerId) return;
     e.stopPropagation();
-    const dx = (e.clientX - r.startX) * pxToWorldX;
-    const dy = (e.clientY - r.startY) * pxToWorldY;
+    const rect = overlayRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(clientToNdc(e.clientX, e.clientY, rect), r.camera);
+    const hit = ray.ray.intersectPlane(r.plane, new THREE.Vector3());
+    if (!hit) return;
+    const local = worldDeltaToParent(hit.sub(r.hit), r.parent)
+      .applyQuaternion(new THREE.Quaternion().setFromEuler(transformToEuler(r.initial)).invert());
+    const scale = Math.max(0.001, (r.initial.scale ?? 100) / 100);
+    const dx = local.x / scale;
+    const dy = -local.y / scale;
 
     let nextW = r.initial.width;
     let nextH = r.initial.height;
@@ -226,28 +192,34 @@ export function SelectionOverlay({
     if (r.initial.aspectLocked && (r.corner.length === 2)) {
       const ratio = r.initial.width / Math.max(1, r.initial.height);
       nextH = Math.max(16, Math.round(nextW / ratio));
+      nextY = r.initial.y + (r.corner.includes('s') ? 1 : -1) * (nextH - r.initial.height) / 2;
     }
+
+    const shift = new THREE.Vector3(
+      (nextX - r.initial.x) * scale, -(nextY - r.initial.y) * scale, 0,
+    ).applyEuler(transformToEuler(r.initial));
 
     useDocumentStore.getState().mutate('Resize layer', (draft) => {
       const c = draft.canvas.comps.find((item) => item.id === comp.id);
-      const shot = c ? findActiveShot(c, usePlaybackStore.getState().currentTime) : null;
+      const shot = c?.shots.find((item) => item.id === r.shotId);
       const target = shot ? findLayerRecursive(shot.layers, r.layerId) : null;
       if (target) {
         target.transform.width = nextW;
         target.transform.height = nextH;
-        target.transform.x = nextX;
-        target.transform.y = nextY;
+        target.transform.x = r.initial.x + shift.x;
+        target.transform.y = r.initial.y - shift.y;
+        target.transform.z = r.initial.z + shift.z;
       }
     });
   };
 
   const endResize = (e: PointerEvent<HTMLDivElement>, cancelled = false) => {
-    if (!resizeRef.current) return;
+    if (!resizeRef.current || resizeRef.current.pointerId !== e.pointerId) return;
+    resizeRef.current = null;
     e.stopPropagation();
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
-    resizeRef.current = null;
     if (cancelled) useDocumentStore.getState().abortTransaction();
     else useDocumentStore.getState().commitTransaction();
   };
@@ -263,25 +235,27 @@ export function SelectionOverlay({
     { corner: 'e', className: '-right-1 top-1/2 -translate-y-1/2', cursor: 'ew-resize' },
   ];
 
-  const localTimeSec = Math.max(0, currentTime - activeShot.startTime);
+  const frame = resolveCameraFrame(comp, usePlaybackStore.getState().getPreviewTime());
+  const camera = new THREE.PerspectiveCamera();
+  configureCompCamera(camera, comp.width, comp.height, comp.lensMm, orbit, frame.camera,
+    fullBleedMatte ? { width: viewportWidth, height: viewportHeight, paddingPx: 12 } : undefined);
 
   return (
     <div ref={overlayRef} data-ui="canvas.selection-overlay" className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
       {selectedLayers.map((layer) => {
-        const evaluated = evaluateLayerAtTime(layer, localTimeSec);
-        const box = projectLayerBounds(evaluated, comp, orbit, viewportWidth, viewportHeight, fullBleedMatte);
-        if (!box) return null;
+        const resolved = frame.shot ? resolveProjectedLayer(frame.shot.layers, layer.id, frame.localTimeSec) : null;
+        const box = resolved ? projectTransformBounds(resolved.layer.transform, camera, viewportWidth, viewportHeight, resolved.parentWorld) : null;
         return (
           <div
             key={layer.id}
             data-ui="canvas.selection-box"
             data-layer-id={layer.id}
             style={{
-              left: box.left,
-              top: box.top,
-              width: box.width,
-              height: box.height,
-              display: evaluated.visible ? undefined : 'none',
+              left: box?.left ?? 0,
+              top: box?.top ?? 0,
+              width: box?.width ?? 0,
+              height: box?.height ?? 0,
+              display: resolved?.visible && box ? undefined : 'none',
             }}
             className="pointer-events-none absolute border border-primary shadow-[0_0_0_1px_rgba(0,0,0,0.35)]"
           >
@@ -300,6 +274,7 @@ export function SelectionOverlay({
                     onPointerMove={moveResize}
                     onPointerUp={(e) => endResize(e, false)}
                     onPointerCancel={(e) => endResize(e, true)}
+                    onLostPointerCapture={(e) => endResize(e, true)}
                     style={{ cursor: h.cursor }}
                     className={`pointer-events-auto absolute size-2 rounded-[1px] border border-primary bg-white shadow-xs ${h.className}`}
                   />

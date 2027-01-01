@@ -12,8 +12,10 @@ import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
 import { formatTimecode, usePlaybackStore } from '@/stores/playback-store';
 import { createDefaultGrade } from '@/stores/video-grade-store';
+import { verifyCameraViewMode } from '@/tests/verify-camera-view-mode';
 
 export function runStageS01Verification() {
+  verifyCameraViewMode();
   // 1. Coercion & v1 -> v2 Migration (F-009)
   const v1Raw = {
     id: 'legacy-1',

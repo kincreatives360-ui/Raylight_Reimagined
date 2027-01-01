@@ -1,10 +1,10 @@
 import * as THREE from 'three/webgpu';
 import {
   configureCompCamera,
-  evaluateCameraAtTime,
   type OrbitOffset,
   type ViewportFrameSpec,
 } from '@/engine/webgl/CameraController';
+import { resolveCameraFrame } from '@/engine/webgl/camera-frame';
 import { buildShotScene, disposeObjectTree, disposeScene, findActiveShot, updateShotScene } from '@/engine/webgl/SceneGraphBuilder';
 import { TslBackgroundHost } from '@/engine/webgpu/tsl-backgrounds';
 import { updateNativeMaterials } from '@/engine/webgpu/native-materials';
@@ -150,25 +150,20 @@ export class WebGPUEngineHost {
     gradeOverride?: ColorGradeState | null,
     viewportFrame?: ViewportFrameSpec,
     editingDofEffectId?: string | null,
+    bgTimeSec = timeSec,
   ): void {
     if (this.disposed || width <= 0 || height <= 0) return;
 
-    const activeShot = findActiveShot(comp, timeSec);
+    const frame = resolveCameraFrame(comp, timeSec);
+    const activeShot = frame.shot;
     const fxLayer = activeShot?.layers.find((layer) => layer.type === 'effects' && layer.visible);
     const effects = fxLayer?.adjustmentEffects?.filter((effect) => effect.visible && effect.mix > 0) ?? [];
-    const stop = effects.find((effect) => effect.effectId === 'Stop motion');
-    let evalTime = timeSec;
-    if (stop && (fxLayer?.adjustmentStrength ?? 100) > 0) {
-      const rate = String(stop.params.rate ?? 'On 3s (10 fps)');
-      const fps = rate.includes('15') ? 15 : rate.includes('7.5') ? 7.5 : 10;
-      evalTime = Math.floor(timeSec * fps) / fps;
-    }
+    const evalTime = frame.evalTimeSec;
     const scene = this.ensureScene(comp, evalTime, assets);
     this.rooms.apply(scene, findActiveShot(comp, evalTime)?.room);
     this.renderer.info.reset();
-    const localTimeSec = activeShot ? Math.max(0, evalTime - activeShot.startTime) : 0;
-    const evaluatedCam = evaluateCameraAtTime(activeShot?.camera, localTimeSec);
-    configureCompCamera(this.camera, comp.width, comp.height, comp.lensMm, orbit, evaluatedCam, viewportFrame);
+    const localTimeSec = frame.localTimeSec;
+    configureCompCamera(this.camera, comp.width, comp.height, comp.lensMm, orbit, frame.camera, viewportFrame);
 
     const effectiveBg = activeShot?.background ?? comp.background;
     let grade = gradeOverride ?? null;
@@ -179,7 +174,7 @@ export class WebGPUEngineHost {
     }
     const strength = fxLayer?.adjustmentStrength ?? 100;
     if (grade || (strength > 0 && effects.some((effect) => effect.effectId !== 'Stop motion'))) {
-      this.bgHost.applyToScene(scene, effectiveBg, timeSec, width, height, assets);
+      this.bgHost.applyToScene(scene, effectiveBg, bgTimeSec, width, height, assets);
       this.renderer.autoClear = true;
       const dofFx = effects.find((effect) => effect.effectId === 'Depth of field');
       const focus = dofFx ? resolveDofFocusPoint(dofFx, comp, activeShot, this.camera, localTimeSec) : null;
@@ -203,7 +198,7 @@ export class WebGPUEngineHost {
       return;
     }
     this.postFX.reset();
-    this.bgHost.applyToScene(scene, effectiveBg, timeSec, width, height, assets);
+    this.bgHost.applyToScene(scene, effectiveBg, bgTimeSec, width, height, assets);
     this.renderer.autoClear = true;
     this.renderer.render(scene, this.camera);
   }

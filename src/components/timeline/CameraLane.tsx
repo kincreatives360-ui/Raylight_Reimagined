@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { toast } from 'sonner';
 import { EasingValuesDialog } from '@/components/timeline/EasingValuesDialog';
 import {
@@ -48,12 +48,31 @@ export function CameraLane({
   const blockCurves = useEditorSettingsStore((s) => s.blockCurves);
 
   const dragRef = useRef<{
+    pointerId: number;
     moveId: string;
     mode: 'move' | 'start' | 'end';
     startX: number;
     initStart: number;
     initDur: number;
   } | null>(null);
+
+  useEffect(() => {
+    const cancel = () => {
+      if (!dragRef.current) return;
+      dragRef.current = null;
+      abortTransaction();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || !dragRef.current) return;
+      event.stopPropagation();
+      cancel();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      cancel();
+    };
+  }, [abortTransaction]);
 
   const moves = shot.camera.moves ?? [];
   const laneWidth = Math.max(40, shot.duration * pixelsPerSecond);
@@ -70,17 +89,18 @@ export function CameraLane({
       if (!target.camera.moves) target.camera.moves = [];
       target.camera.moves.push(block);
     });
-    selectCameraMove(block.id);
+    selectCameraMove(block.id, shot.id);
   };
 
   const onBlockDown =
     (block: CameraMoveBlock, mode: 'move' | 'start' | 'end') =>
     (e: PointerEvent<HTMLDivElement>) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || dragRef.current) return;
       e.stopPropagation();
-      selectCameraMove(block.id);
+      selectCameraMove(block.id, shot.id);
       e.currentTarget.setPointerCapture(e.pointerId);
       dragRef.current = {
+        pointerId: e.pointerId,
         moveId: block.id,
         mode,
         startX: e.clientX,
@@ -92,7 +112,7 @@ export function CameraLane({
 
   const onBlockMove = (e: PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
-    if (!drag) return;
+    if (!drag || drag.pointerId !== e.pointerId) return;
     const dt = (e.clientX - drag.startX) / pixelsPerSecond;
     mutate('Edit camera move', (draft) => {
       const target = draft.canvas.comps
@@ -113,11 +133,11 @@ export function CameraLane({
   };
 
   const onBlockUp = (cancelled = false) => (e: PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current) return;
+    if (!dragRef.current || dragRef.current.pointerId !== e.pointerId) return;
+    dragRef.current = null;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
-    dragRef.current = null;
     if (cancelled) abortTransaction();
     else commitTransaction();
   };
@@ -174,9 +194,10 @@ export function CameraLane({
                 onPointerMove={onBlockMove}
                 onPointerUp={onBlockUp(false)}
                 onPointerCancel={onBlockUp(true)}
+                onLostPointerCapture={onBlockUp(true)}
                 onDoubleClick={(e) => {
                   e.stopPropagation();
-                  selectCameraMove(block.id);
+                  selectCameraMove(block.id, shot.id);
                   setEasingOpenMoveId(block.id);
                 }}
                 style={{
@@ -197,6 +218,7 @@ export function CameraLane({
                   onPointerMove={onBlockMove}
                   onPointerUp={onBlockUp(false)}
                   onPointerCancel={onBlockUp(true)}
+                  onLostPointerCapture={onBlockUp(true)}
                   className="absolute bottom-0 left-0 top-0 z-20 flex w-3 cursor-ew-resize items-center justify-center"
                 >
                   <span className="h-6 w-1 rounded-full border border-black/20 bg-white/70 opacity-0 transition-opacity group-hover:opacity-100" />
@@ -233,6 +255,7 @@ export function CameraLane({
                   onPointerMove={onBlockMove}
                   onPointerUp={onBlockUp(false)}
                   onPointerCancel={onBlockUp(true)}
+                  onLostPointerCapture={onBlockUp(true)}
                   className="absolute bottom-0 right-0 top-0 z-20 flex w-3 cursor-ew-resize items-center justify-center"
                 >
                   <span className="h-6 w-1 rounded-full border border-black/20 bg-white/70 opacity-0 transition-opacity group-hover:opacity-100" />
@@ -244,7 +267,7 @@ export function CameraLane({
             <ContextMenuContent className="w-48">
               <ContextMenuItem
                 onSelect={() => {
-                  selectCameraMove(block.id);
+                  selectCameraMove(block.id, shot.id);
                   setEasingOpenMoveId(block.id);
                 }}
               >
@@ -324,15 +347,16 @@ export function CameraLane({
               <ContextMenuSeparator />
               <ContextMenuItem
                 className="text-destructive"
-                onSelect={() =>
+                onSelect={() => {
                   mutate('Delete camera move', (draft) => {
                     const targetShot = draft.canvas.comps
                       .find((c) => c.id === compId)
                       ?.shots.find((s) => s.id === shot.id);
                     if (!targetShot?.camera.moves) return;
                     targetShot.camera.moves = targetShot.camera.moves.filter((m) => m.id !== block.id);
-                  })
-                }
+                  });
+                  if (useEditorUIStore.getState().selectedCameraMoveId === block.id) selectCameraMove(null);
+                }}
               >
                 <span>Delete</span>
                 <span className="font-mono text-[10px]">⌫</span>

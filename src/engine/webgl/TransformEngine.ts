@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { LayerNode, Transform3D } from '@/model/project-document';
+import { documentToWorld } from '@/engine/webgl/camera-coordinates';
 
 /**
  * Computes a Three.js Euler rotation matching Raylight's Tilt X/Y (°) and 2D Z Rotation (°).
@@ -24,7 +25,7 @@ export function applyLayerTransform(
   const t = layer.transform;
   const s = (t.scale ?? 100) / 100;
 
-  object.position.set(t.x, -t.y, t.z);
+  object.position.copy(documentToWorld(t.x, t.y, t.z));
   object.rotation.copy(transformToEuler(t));
   object.scale.set(s, s, s);
   object.visible = layer.visible;

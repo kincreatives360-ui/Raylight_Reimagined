@@ -1,6 +1,5 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { CameraHandlesOverlay } from '@/components/canvas/CameraHandlesOverlay';
 import { CommentPinsOverlay } from '@/components/canvas/CommentPinsOverlay';
 import { EmptyOnboarding } from '@/components/canvas/EmptyOnboarding';
 import { FloatingToolbar } from '@/components/canvas/FloatingToolbar';
@@ -101,6 +100,9 @@ export function EditorRoute({
   const setActiveWorkspace = useEditorUIStore((s) => s.setActiveWorkspace);
   const activeCompId = useEditorUIStore((s) => s.activeCompId);
   const activeShotId = useEditorUIStore((s) => s.activeShotId);
+  const selectedCameraMoveId = useEditorUIStore((s) => s.selectedCameraMoveId);
+  const selectedCameraMoveShotId = useEditorUIStore((s) => s.selectedCameraMoveShotId);
+  const selectCameraMove = useEditorUIStore((s) => s.selectCameraMove);
   const bottomPanel = useEditorUIStore((s) => s.bottomPanel);
   const setActiveComp = useEditorUIStore((s) => s.setActiveComp);
   const sidebarTab = useEditorUIStore((s) => s.sidebarTab);
@@ -180,6 +182,16 @@ export function EditorRoute({
   const activeComp = inComp
     ? resolvedOpenComp
     : document.canvas.comps.find((c) => c.id === overviewSelectedCompId) ?? document.canvas.comps[0] ?? null;
+
+  // Undo, redo and document replacement can remove the move being edited.
+  useEffect(() => {
+    if (!selectedCameraMoveId) return;
+    const exists = resolvedOpenComp?.shots.some((shot) =>
+      (!selectedCameraMoveShotId || shot.id === selectedCameraMoveShotId) &&
+      shot.camera.moves?.some((move) => move.id === selectedCameraMoveId),
+    );
+    if (!exists) selectCameraMove(null);
+  }, [resolvedOpenComp, selectedCameraMoveId, selectedCameraMoveShotId, selectCameraMove]);
 
   const {
     switchWorkspace,
@@ -416,14 +428,13 @@ export function EditorRoute({
                     : undefined,
               }}
             >
-              <WebGLCanvas comp={activeComp} fullBleedMatte diagnostics className="h-full w-full" />
+              <WebGLCanvas comp={activeComp} fullBleedMatte diagnostics showCameraHandles className="h-full w-full" />
               <VectorDrawingOverlay comp={activeComp} shotId={resolveTargetShot(activeComp)?.id ?? null} />
-              <CameraHandlesOverlay comp={activeComp} />
               <LightHandlesOverlay comp={activeComp} />
             </div>
 
             <CommentPinsOverlay compId={activeComp.id} />
-            <FreeOrbitBar compId={activeComp.id} shotId={resolveTargetShot(activeComp)?.id ?? null} />
+            <FreeOrbitBar comp={activeComp} />
 
             <ViewportOverlays
               camera={{ zoom: 1, pan: { x: 0, y: 0 } }}

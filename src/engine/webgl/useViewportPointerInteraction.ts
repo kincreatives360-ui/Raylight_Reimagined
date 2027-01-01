@@ -1,11 +1,16 @@
-import { useEffect, useRef, type Dispatch, type PointerEvent, type RefObject, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, type PointerEvent, type RefObject } from 'react';
 import { toast } from 'sonner';
 import * as THREE from 'three';
 import { configureCompCamera, type OrbitOffset } from '@/engine/webgl/CameraController';
+import { resolveCameraFrame } from '@/engine/webgl/camera-frame';
+import { layerDragPlane, resolveProjectedLayer, worldDeltaToParent } from '@/engine/webgl/layer-projection';
+import {
+  beginFreeOrbitGesture, cancelFreeOrbitGesture, isDragPointer, startsOrbit, updateFreeOrbitGesture,
+  type FreeOrbitGesture,
+} from '@/engine/webgl/orbit-gestures';
 import {
   clientToNdc,
   computeGizmoDragDelta,
-  raycastOntoTiltedPlane,
 } from '@/engine/webgl/GizmoController';
 import { resolveTargetShot } from '@/engine/webgl/SceneGraphBuilder';
 import { findLayerById, ungroupLayerInShot } from '@/lib/layer-tree-ops';
@@ -25,6 +30,8 @@ function resolveHitLayerId(obj: THREE.Object3D | null): string | null {
 }
 
 interface ViewportDragState {
+  pointerId: number;
+  captureTarget: HTMLCanvasElement;
   mode: 'orbit' | 'hand' | 'gizmo';
   tool: ActiveTool;
   startX: number;
@@ -36,7 +43,22 @@ interface ViewportDragState {
   initialTransform?: Transform3D;
   planeOrigin?: THREE.Vector3;
   planeStartHit?: THREE.Vector3 | null;
+  plane?: THREE.Plane;
+  parentWorld?: THREE.Matrix4;
+  shotId?: string;
   animateStartTime?: number;
+  freeGesture?: FreeOrbitGesture;
+  initialPan?: { panX: number; panY: number };
+  initialView?: Pick<ReturnType<typeof useEditorUIStore.getState>, 'cameraViewMode' | 'freeOrbit' | 'pinnedCamera' | 'selectedCameraMoveId' | 'selectedCameraMoveShotId' | 'cameraFrameScope'>;
+  moveId?: string;
+  moveShotId?: string;
+  moveScope?: 'start' | 'end';
+}
+
+function hitPlane(ndc: THREE.Vector2, camera: THREE.Camera, plane: THREE.Plane): THREE.Vector3 | null {
+  const raycaster = new THREE.Raycaster();
+  raycaster.setFromCamera(ndc, camera);
+  return raycaster.ray.intersectPlane(plane, new THREE.Vector3());
 }
 
 export interface UseViewportPointerInteractionOptions {
@@ -46,7 +68,7 @@ export interface UseViewportPointerInteractionOptions {
   sceneRef: RefObject<THREE.Scene | null>;
   orbitRef: RefObject<OrbitOffset>;
   fullBleedMatteRef: RefObject<boolean>;
-  setPan: Dispatch<SetStateAction<{ panX: number; panY: number }>>;
+  setPan: (pan: { panX: number; panY: number }) => void;
 }
 
 export interface ViewportPointerHandlers {
@@ -79,50 +101,72 @@ export function useViewportPointerInteraction({
     return resolveTargetShot(comp, ui.activeShotId, ui.selectedShotId, usePlaybackStore.getState().currentTime);
   };
 
-  // Esc mid-drag aborts any active undo transaction cleanly (capture phase so global Esc doesn't also clear selection)
+  const cancelDrag = useCallback(() => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    dragRef.current = null;
+    if (drag.captureTarget.hasPointerCapture(drag.pointerId)) drag.captureTarget.releasePointerCapture(drag.pointerId);
+    if (drag.hasTransaction) useDocumentStore.getState().abortTransaction();
+    if (drag.freeGesture) {
+      const restored = cancelFreeOrbitGesture(drag.freeGesture, drag.pointerId);
+      if (restored) useEditorUIStore.setState(restored);
+    }
+    if (drag.initialPan) setPan(drag.initialPan);
+    if (drag.initialView) useEditorUIStore.setState(drag.initialView);
+  }, [setPan]);
+
+  // Escape consumes the drag before the editor's selection hierarchy sees it.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && dragRef.current?.hasTransaction) {
+      if (e.key === 'Escape' && dragRef.current) {
         e.stopPropagation();
-        dragRef.current = null;
-        useDocumentStore.getState().abortTransaction();
+        cancelDrag();
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => {
       window.removeEventListener('keydown', onKeyDown, true);
-      if (dragRef.current?.hasTransaction) {
-        dragRef.current = null;
-        useDocumentStore.getState().abortTransaction();
-      }
+      cancelDrag();
     };
-  }, []);
+  }, [cancelDrag]);
 
   const handlePointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || dragRef.current) return;
 
     // Hand pan mode
-    if (activeTool === 'hand') {
+    if (activeTool === 'hand' && !startsOrbit(activeTool, e)) {
+      const ui = useEditorUIStore.getState();
       e.currentTarget.setPointerCapture(e.pointerId);
       dragRef.current = {
+        pointerId: e.pointerId,
+        captureTarget: e.currentTarget,
         mode: 'hand',
         tool: 'hand',
         startX: e.clientX,
         startY: e.clientY,
         lastX: e.clientX,
         lastY: e.clientY,
+        initialPan: { panX: orbitRef.current.panX ?? 0, panY: orbitRef.current.panY ?? 0 },
+        initialView: {
+          cameraViewMode: ui.cameraViewMode, freeOrbit: ui.freeOrbit, pinnedCamera: ui.pinnedCamera,
+          selectedCameraMoveId: ui.selectedCameraMoveId, selectedCameraMoveShotId: ui.selectedCameraMoveShotId,
+          cameraFrameScope: ui.cameraFrameScope,
+        },
       };
       return;
     }
 
     // Orbit mode (Orbit tool or Alt+Drag)
-    if (activeTool === 'orbit' || e.altKey) {
+    if (startsOrbit(activeTool, e)) {
       e.currentTarget.setPointerCapture(e.pointerId);
-      const hasCameraMove = Boolean(useEditorUIStore.getState().selectedCameraMoveId);
+      const ui = useEditorUIStore.getState();
+      const hasCameraMove = activeTool === 'orbit' && ui.cameraViewMode === 'move-edit' && Boolean(ui.selectedCameraMoveId);
       if (hasCameraMove) {
         useDocumentStore.getState().beginTransaction('Orbit camera move');
       }
       dragRef.current = {
+        pointerId: e.pointerId,
+        captureTarget: e.currentTarget,
         mode: 'orbit',
         tool: 'orbit',
         startX: e.clientX,
@@ -130,6 +174,13 @@ export function useViewportPointerInteraction({
         lastX: e.clientX,
         lastY: e.clientY,
         hasTransaction: hasCameraMove,
+        freeGesture: hasCameraMove ? undefined : beginFreeOrbitGesture(
+          e.pointerId, e.clientX, e.clientY, ui.freeOrbit, ui.cameraViewMode,
+          ui.selectedCameraMoveId ? { id: ui.selectedCameraMoveId, scope: ui.cameraFrameScope, shotId: ui.selectedCameraMoveShotId } : undefined,
+        ),
+        moveId: hasCameraMove ? ui.selectedCameraMoveId ?? undefined : undefined,
+        moveShotId: hasCameraMove ? ui.selectedCameraMoveShotId ?? getTargetShot(compRef.current)?.id : undefined,
+        moveScope: ui.cameraFrameScope === 'start' ? 'start' : 'end',
       };
       return;
     }
@@ -151,13 +202,14 @@ export function useViewportPointerInteraction({
     if (!camera || !scene) return;
 
     const rect = e.currentTarget.getBoundingClientRect();
+    const frame = resolveCameraFrame(compRef.current, usePlaybackStore.getState().getPreviewTime());
     configureCompCamera(
       camera,
       compRef.current.width,
       compRef.current.height,
       compRef.current.lensMm,
       orbitRef.current,
-      undefined,
+      frame.camera,
       fullBleedMatteRef.current ? { width: rect.width, height: rect.height, paddingPx: 12 } : undefined,
     );
     camera.updateMatrixWorld();
@@ -211,15 +263,18 @@ export function useViewportPointerInteraction({
     }
 
     const initialTransform: Transform3D = { ...layer.transform };
-    const planeOrigin = new THREE.Vector3(initialTransform.x, -initialTransform.y, initialTransform.z);
-    const planeStartHit =
-      activeTool === 'select' || activeTool === 'animate'
-        ? raycastOntoTiltedPlane(ndc, camera, planeOrigin, initialTransform.tiltX, initialTransform.tiltY)
-        : null;
+    const projectedLayer = activeShot
+      ? resolveProjectedLayer(activeShot.layers, layer.id, Math.max(0, usePlaybackStore.getState().currentTime - activeShot.startTime))
+      : undefined;
+    const parent = projectedLayer?.parentWorld ?? new THREE.Matrix4();
+    const plane = layerDragPlane(projectedLayer?.layer.transform ?? initialTransform, parent);
+    const planeStartHit = hitPlane(ndc, camera, plane);
 
     e.currentTarget.setPointerCapture(e.pointerId);
     useDocumentStore.getState().beginTransaction(`Transform ${layer.name}`);
     dragRef.current = {
+      pointerId: e.pointerId,
+      captureTarget: e.currentTarget,
       mode: 'gizmo',
       tool: activeTool,
       startX: e.clientX,
@@ -229,7 +284,9 @@ export function useViewportPointerInteraction({
       hasTransaction: true,
       layerId: targetLayerId,
       initialTransform,
-      planeOrigin,
+      plane,
+      parentWorld: parent,
+      shotId: activeShot?.id,
       planeStartHit,
       animateStartTime:
         activeTool === 'animate' && activeShot
@@ -240,9 +297,11 @@ export function useViewportPointerInteraction({
 
   const handlePointerMove = (e: PointerEvent<HTMLCanvasElement>) => {
     const drag = dragRef.current;
-    if (!drag) return;
+    if (!drag || !isDragPointer(drag.pointerId, e.pointerId)) return;
 
     if (drag.mode === 'hand') {
+      const ui = useEditorUIStore.getState();
+      if (ui.cameraViewMode !== 'free-inspection') setFreeOrbit(ui.freeOrbit);
       const dx = e.clientX - drag.lastX;
       const dy = e.clientY - drag.lastY;
       drag.lastX = e.clientX;
@@ -250,10 +309,11 @@ export function useViewportPointerInteraction({
       const rect = e.currentTarget.getBoundingClientRect();
       const worldScaleX = compRef.current.width / Math.max(1, rect.width);
       const worldScaleY = compRef.current.height / Math.max(1, rect.height);
-      setPan((prev) => ({
+      const prev = useEditorUIStore.getState().viewportPan;
+      setPan({
         panX: prev.panX - dx * worldScaleX,
         panY: prev.panY + dy * worldScaleY,
-      }));
+      });
       return;
     }
 
@@ -262,27 +322,25 @@ export function useViewportPointerInteraction({
       const dy = e.clientY - drag.lastY;
       drag.lastX = e.clientX;
       drag.lastY = e.clientY;
-      const ui = useEditorUIStore.getState();
-
-      if (ui.selectedCameraMoveId) {
+      if (drag.hasTransaction && drag.moveId) {
         const compId = compRef.current.id;
-        const shot = getTargetShot(compRef.current);
-        const endKey = ui.cameraFrameScope === 'start' ? 'start' : 'end';
+        const endKey = drag.moveScope ?? 'end';
         useDocumentStore.getState().mutate('Orbit camera move', (draft) => {
           const target = draft.canvas.comps
             .find((c) => c.id === compId)
-            ?.shots.find((s) => s.id === shot?.id)
-            ?.camera.moves?.find((m) => m.id === ui.selectedCameraMoveId);
+            ?.shots.find((s) => s.id === drag.moveShotId)
+            ?.camera.moves?.find((m) => m.id === drag.moveId);
           if (!target) return;
           target[endKey].orbitX = Math.round((target[endKey].orbitX - dx * 0.35) * 10) / 10;
           target[endKey].orbitY = Math.round(Math.max(-75, Math.min(75, target[endKey].orbitY + dy * 0.35)) * 10) / 10;
         });
-      } else {
-        setFreeOrbit({
-          yawDeg: ui.freeOrbit.yawDeg - dx * 0.35,
-          pitchDeg: Math.max(-75, Math.min(75, ui.freeOrbit.pitchDeg + dy * 0.35)),
-          active: true,
-          preset: null,
+      } else if (drag.freeGesture) {
+        const angles = updateFreeOrbitGesture(drag.freeGesture, e.pointerId, e.clientX, e.clientY, e.shiftKey);
+        if (angles) setFreeOrbit({
+          ...angles, preset: null,
+          absoluteAngles: drag.freeGesture.initialOrbit.absoluteAngles,
+          relativeToYawDeg: drag.freeGesture.initialOrbit.relativeToYawDeg,
+          relativeToPitchDeg: drag.freeGesture.initialOrbit.relativeToPitchDeg,
         });
       }
       return;
@@ -296,22 +354,22 @@ export function useViewportPointerInteraction({
     const worldScaleY = compRef.current.height / Math.max(1, rect.height);
     let planeDelta: THREE.Vector3 | null = null;
 
-    if (drag.tool === 'select' && drag.planeOrigin && drag.planeStartHit && cameraRef.current) {
+    if (drag.plane && drag.planeStartHit && cameraRef.current) {
       const ndc = clientToNdc(e.clientX, e.clientY, rect);
-      const curHit = raycastOntoTiltedPlane(
-        ndc,
-        cameraRef.current,
-        drag.planeOrigin,
-        drag.initialTransform.tiltX,
-        drag.initialTransform.tiltY,
-      );
+      const curHit = hitPlane(ndc, cameraRef.current, drag.plane);
       if (curHit) {
-        planeDelta = curHit.clone().sub(drag.planeStartHit);
+        planeDelta = worldDeltaToParent(curHit.clone().sub(drag.planeStartHit), drag.parentWorld ?? new THREE.Matrix4());
       }
     }
 
     const patch =
-      drag.tool === 'move' || drag.tool === 'animate'
+      (drag.tool === 'move' || drag.tool === 'animate' || drag.tool === 'select') && planeDelta
+        ? {
+            x: Math.round((drag.initialTransform.x + planeDelta.x) * 10) / 10,
+            y: Math.round((drag.initialTransform.y - planeDelta.y) * 10) / 10,
+            z: Math.round((drag.initialTransform.z + planeDelta.z) * 10) / 10,
+          }
+        : drag.tool === 'move' || drag.tool === 'animate'
         ? {
             x: Math.round(drag.initialTransform.x + screenDx * worldScaleX),
             y: Math.round(drag.initialTransform.y + screenDy * worldScaleY),
@@ -323,7 +381,7 @@ export function useViewportPointerInteraction({
     const layerId = drag.layerId;
     useDocumentStore.getState().mutate('Gizmo transform', (draft) => {
       const c = draft.canvas.comps.find((item) => item.id === compId);
-      const shot = getTargetShot(c);
+      const shot = c?.shots.find((s) => s.id === drag.shotId);
       const target = shot ? findLayerById(shot.layers, layerId) : null;
       if (target) {
         Object.assign(target.transform, patch);
@@ -333,11 +391,11 @@ export function useViewportPointerInteraction({
 
   const handlePointerUp = (e: PointerEvent<HTMLCanvasElement>) => {
     const drag = dragRef.current;
-    if (!drag) return;
+    if (!drag || !isDragPointer(drag.pointerId, e.pointerId)) return;
+    dragRef.current = null;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
-    dragRef.current = null;
     if (drag.mode === 'gizmo' && drag.tool === 'animate' && drag.layerId && drag.initialTransform) {
       const compId = compRef.current.id;
       const layerId = drag.layerId;
@@ -345,7 +403,7 @@ export function useViewportPointerInteraction({
       const initT = drag.initialTransform;
       useDocumentStore.getState().mutate('Record animate drag', (draft) => {
         const c = draft.canvas.comps.find((item) => item.id === compId);
-        const shot = getTargetShot(c);
+        const shot = c?.shots.find((s) => s.id === drag.shotId);
         const target = shot ? findLayerById(shot.layers, layerId) : null;
         if (!target) return;
         const dx = target.transform.x - initT.x;
@@ -363,14 +421,8 @@ export function useViewportPointerInteraction({
 
   const handlePointerCancel = (e: PointerEvent<HTMLCanvasElement>) => {
     const drag = dragRef.current;
-    if (!drag) return;
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
-    dragRef.current = null;
-    if (drag.hasTransaction) {
-      useDocumentStore.getState().abortTransaction();
-    }
+    if (!drag || !isDragPointer(drag.pointerId, e.pointerId)) return;
+    cancelDrag();
   };
 
   const cursor =

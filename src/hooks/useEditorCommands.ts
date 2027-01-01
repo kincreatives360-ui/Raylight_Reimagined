@@ -115,7 +115,16 @@ export function useEditorCommands(opts: UseEditorCommandsOptions): (commandId: s
       case 'command.delete':
         if (opts.activeComp) {
           const activeCompId = opts.activeComp.id;
-          if (uiStore.selectedLightId) {
+          if (uiStore.selectedCameraMoveId) {
+            const moveId = uiStore.selectedCameraMoveId;
+            docStore.mutate('Delete camera move', (draft) => {
+              const comp = draft.canvas.comps.find((c) => c.id === activeCompId);
+              for (const shot of comp?.shots ?? []) {
+                if (shot.camera.moves) shot.camera.moves = shot.camera.moves.filter((m) => m.id !== moveId);
+              }
+            });
+            uiStore.selectCameraMove(null);
+          } else if (uiStore.selectedLightId) {
             const targetLightId = uiStore.selectedLightId;
             docStore.mutate('Delete light', (draft) => {
               const comp = draft.canvas.comps.find((c) => c.id === activeCompId);

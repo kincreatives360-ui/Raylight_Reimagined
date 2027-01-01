@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { SelectionOverlay } from '@/components/canvas/SelectionOverlay';
+import { CameraHandlesOverlay } from '@/components/canvas/CameraHandlesOverlay';
+import { CameraFrustumOverlay } from '@/components/canvas/CameraFrustumOverlay';
 import { computeCompMatteRect, type OrbitOffset } from '@/engine/webgl/CameraController';
 import { useViewportPointerInteraction } from '@/engine/webgl/useViewportPointerInteraction';
 import { useWebGLCanvasLifecycle } from '@/engine/webgl/useWebGLCanvasLifecycle';
@@ -15,6 +17,7 @@ export interface WebGLCanvasProps {
   interactive?: boolean;
   /** Publish the editor's global render diagnostics for this viewport. */
   diagnostics?: boolean;
+  showCameraHandles?: boolean;
   /** Render full-bleed across the viewport with a centered CSS aspect-ratio matte cutout (matches raylight.app). */
   fullBleedMatte?: boolean;
   /** Keep false on live interactive viewports for zero backbuffer-copy overhead; enable only when reading pixels (Video ⌥4 Scopes). */
@@ -34,6 +37,7 @@ export function WebGLCanvas({
   className,
   interactive = true,
   diagnostics = false,
+  showCameraHandles = false,
   fullBleedMatte = false,
   preserveDrawingBuffer = false,
   gradeOverride,
@@ -72,21 +76,18 @@ export function WebGLCanvas({
   fullBleedMatteRef.current = fullBleedMatte;
 
   const freeOrbit = useEditorUIStore((s) => s.freeOrbit);
-  const resetFreeOrbit = useEditorUIStore((s) => s.resetFreeOrbit);
+  const pinnedCamera = useEditorUIStore((s) => s.pinnedCamera);
+  const cameraViewMode = useEditorUIStore((s) => s.cameraViewMode);
+  const selectedCameraMoveId = useEditorUIStore((s) => s.selectedCameraMoveId);
+  const returnToAuthoredCamera = useEditorUIStore((s) => s.returnToAuthoredCamera);
   const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
-  const [pan, setPan] = useState<{ panX: number; panY: number }>({ panX: 0, panY: 0 });
-  const orbitRef = useRef<OrbitOffset>({
-    yawDeg: freeOrbit.yawDeg,
-    pitchDeg: freeOrbit.pitchDeg,
-    panX: pan.panX,
-    panY: pan.panY,
-  });
-  orbitRef.current = {
-    yawDeg: freeOrbit.yawDeg,
-    pitchDeg: freeOrbit.pitchDeg,
-    panX: pan.panX,
-    panY: pan.panY,
-  };
+  const pan = useEditorUIStore((s) => s.viewportPan);
+  const setPan = useEditorUIStore((s) => s.setViewportPan);
+  const orbit = useMemo<OrbitOffset>(() => interactive ? ({
+    ...freeOrbit, ...pan, pinnedCamera,
+  }) : ({ yawDeg: 0, pitchDeg: 0 }), [interactive, freeOrbit, pan, pinnedCamera]);
+  const orbitRef = useRef<OrbitOffset>(orbit);
+  orbitRef.current = orbit;
 
   const {
     cursor,
@@ -123,7 +124,7 @@ export function WebGLCanvas({
     previewResolution,
     comp,
     gradeOverride,
-    freeOrbit,
+    freeOrbit: orbit,
     pan,
     setPreparing,
     setViewportSize,
@@ -144,15 +145,16 @@ export function WebGLCanvas({
         onPointerMove={interactive ? handlePointerMove : undefined}
         onPointerUp={interactive ? handlePointerUp : undefined}
         onPointerCancel={interactive ? handlePointerCancel : undefined}
+        onLostPointerCapture={interactive ? handlePointerCancel : undefined}
         onDoubleClick={
           interactive
             ? () => {
-                resetFreeOrbit();
+                if (useEditorUIStore.getState().cameraViewMode === 'free-inspection') returnToAuthoredCamera();
                 setPan({ panX: 0, panY: 0 });
               }
             : undefined
         }
-        className="block h-full w-full"
+        className={interactive ? 'block h-full w-full touch-none' : 'block h-full w-full'}
         style={{ cursor: interactive ? cursor : 'default' }}
       />
       {preparing ? (
@@ -191,11 +193,25 @@ export function WebGLCanvas({
       {interactive ? (
         <SelectionOverlay
           comp={comp}
-          orbit={{ yawDeg: freeOrbit.yawDeg, pitchDeg: freeOrbit.pitchDeg, panX: pan.panX, panY: pan.panY }}
+          orbit={orbit}
           viewportWidth={viewportSize.width}
           viewportHeight={viewportSize.height}
           fullBleedMatte={fullBleedMatte}
         />
+      ) : null}
+      {interactive && showCameraHandles ? (
+        <CameraHandlesOverlay
+          comp={comp}
+          orbit={orbit}
+          viewportWidth={viewportSize.width}
+          viewportHeight={viewportSize.height}
+          fullBleedMatte={fullBleedMatte}
+        />
+      ) : null}
+      {interactive && showCameraHandles && (cameraViewMode === 'free-inspection' || Boolean(selectedCameraMoveId)) ? (
+        <CameraFrustumOverlay comp={comp}
+          orbit={orbit}
+          width={viewportSize.width} height={viewportSize.height} fullBleed={fullBleedMatte} />
       ) : null}
     </div>
   );
