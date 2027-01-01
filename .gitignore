@@ -16,6 +16,13 @@ tsconfig.tsbuildinfo
 # Reverse-engineering & local resources
 resources/
 
+# Local agent skill bundles and generated agent notes (not application source)
+/.agent/
+/.agents/
+AUDIT_*.md
+CAMERA_*.md
+CAPABILITY_ROADMAP.md
+
 # Vite & tool caches
 .vite/
 .cache/
