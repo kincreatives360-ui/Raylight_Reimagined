@@ -134,6 +134,25 @@ function updateLayerVisualsInPlace(
           mat.uniforms.uSpectrumOffset.value = fxAnim.baseOffset + fxAnim.flow * localTimeSec;
         }
       }
+
+      if (mat instanceof THREE.ShaderMaterial && mat.userData.isLiquidGlass) {
+        const lgFx = evaluated.layerEffects.find((fx) => fx.effectId === 'Liquid glass' && fx.visible);
+        if (lgFx) {
+          if (mat.uniforms.uFrost) mat.uniforms.uFrost.value = Number(lgFx.params.frost ?? 8);
+          if (mat.uniforms.uRefract) mat.uniforms.uRefract.value = Number(lgFx.params.refract ?? 50);
+          if (mat.uniforms.uDisperse) mat.uniforms.uDisperse.value = Number(lgFx.params.disperse ?? 40);
+          if (mat.uniforms.uShine) mat.uniforms.uShine.value = Number(lgFx.params.shine ?? 100);
+          if (mat.uniforms.uSheenThickness) mat.uniforms.uSheenThickness.value = Number(lgFx.params.sheenThickness ?? 3.5);
+          if (mat.uniforms.uSpecular) mat.uniforms.uSpecular.value = Number(lgFx.params.specular ?? 1.55);
+          if (mat.uniforms.uLensDepth) mat.uniforms.uLensDepth.value = Number(lgFx.params.depth ?? 95);
+          if (mat.uniforms.uCurvature) mat.uniforms.uCurvature.value = Number(lgFx.params.curvature ?? 50);
+          if (mat.uniforms.uBend) mat.uniforms.uBend.value = Number(lgFx.params.bend ?? 40);
+          if (mat.uniforms.uBendWidth) mat.uniforms.uBendWidth.value = Number(lgFx.params.bendWidth ?? 12);
+          if (mat.uniforms.uSheenAngle) mat.uniforms.uSheenAngle.value = Number(lgFx.params.sheenAngle ?? -45);
+          if (mat.uniforms.uGlow) mat.uniforms.uGlow.value = Number(lgFx.params.glow ?? 15);
+          if (mat.uniforms.uVeil) mat.uniforms.uVeil.value = Number(lgFx.params.veil ?? 0);
+        }
+      }
     }
   });
 

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { buildShapeGeometry } from '@/engine/actors/shape-geometry';
 import { applyPerLayerEffects } from '@/engine/shaders/layer-effects/LayerEffectsApplier';
-import { createLiquidGlassMaterial } from '@/engine/shaders/layer-effects/LiquidGlass';
+import { createLiquidGlassBackdropMaterial } from '@/engine/shaders/layer-effects/LiquidGlass';
 import { applyBlendMode } from '@/engine/webgl/BlendModes';
 import { createLayerMaskTexture } from '@/engine/webgl/MaskRenderer';
 import { createStrokeMesh } from '@/engine/webgl/StrokeRenderer';
@@ -20,6 +20,8 @@ export function createShapeActor(layer: LayerNode, useLitMaterial = true, timeSe
       ? layer.type
       : 'rectangle';
 
+  const liquidGlassFx = layer.layerEffects.find((fx) => fx.effectId === 'Liquid glass' && fx.visible);
+
   const geom = buildShapeGeometry(
     shapeType,
     layer.transform.width,
@@ -29,26 +31,41 @@ export function createShapeActor(layer: LayerNode, useLitMaterial = true, timeSe
     layer.polygonSides ?? 3,
     layer.vectorPoints,
     layer.vectorClosed ?? true,
+    Boolean(liquidGlassFx),
   );
 
-  const liquidGlassFx = layer.layerEffects.find((fx) => fx.effectId === 'Liquid glass' && fx.visible);
   // GPU SDF mask shader in LayerEffectsApplier handles non-LiquidGlass masks at full 4K resolution
   const alphaMap = liquidGlassFx ? createLayerMaskTexture(layer.transform.width, layer.transform.height, layer.mask) : null;
   const effectiveOpacity = (layer.opacity / 100) * (layer.fill.enabled ? layer.fill.opacity / 100 : 0);
 
   let material: THREE.Material;
   if (liquidGlassFx) {
-    const mat = createLiquidGlassMaterial(
+    material = createLiquidGlassBackdropMaterial(
       {
-        frost: Number(liquidGlassFx.params.frost ?? 27),
+        frost: Number(liquidGlassFx.params.frost ?? 8),
         refract: Number(liquidGlassFx.params.refract ?? 50),
         disperse: Number(liquidGlassFx.params.disperse ?? 40),
         shine: Number(liquidGlassFx.params.shine ?? 100),
+        sheenThickness: Number(liquidGlassFx.params.sheenThickness ?? 3.5),
+        specular: Number(liquidGlassFx.params.specular ?? 1.55),
+        depth: Number(liquidGlassFx.params.depth ?? 95),
+        curvature: Number(liquidGlassFx.params.curvature ?? 50),
+        bend: Number(liquidGlassFx.params.bend ?? 40),
+        bendWidth: Number(liquidGlassFx.params.bendWidth ?? 12),
+        sheenAngle: Number(liquidGlassFx.params.sheenAngle ?? -45),
+        glow: Number(liquidGlassFx.params.glow ?? 15),
+        veil: Number(liquidGlassFx.params.veil ?? 0),
       },
-      layer.opacity / 100,
+      {
+        opacity: layer.opacity / 100,
+        depth: layer.transform.depth,
+        width: layer.transform.width,
+        height: layer.transform.height,
+        cornerRadiusPct: layer.cornerRadius,
+        isEllipse: shapeType === 'ellipse',
+        alphaMap,
+      },
     );
-    if (alphaMap) mat.alphaMap = alphaMap;
-    material = mat;
   } else {
     const glowFx = layer.layerEffects.find(
       (fx) => (fx.effectId === 'Glow' || fx.effectId === 'Agent glow') && fx.visible,
@@ -84,6 +101,7 @@ export function createShapeActor(layer: LayerNode, useLitMaterial = true, timeSe
   mesh.castShadow = layer.transform.depth > 0;
   mesh.receiveShadow = true;
   mesh.userData.layerId = layer.id;
+  if (liquidGlassFx) mesh.userData.isLiquidGlass = true;
   group.add(mesh);
 
   // Apply all per-layer effects (soft SDF Shadow, Glow, Bloom, Layer blur, Warp, Fabric, Screen, Filters, Spectrum, Trails)

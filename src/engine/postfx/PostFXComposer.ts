@@ -62,6 +62,7 @@ export class PostFXComposer {
   private rtA: THREE.WebGLRenderTarget | null = null;
   private rtB: THREE.WebGLRenderTarget | null = null;
   private rtMaskTemp: THREE.WebGLRenderTarget | null = null;
+  private rtGlassBackdrop: THREE.WebGLRenderTarget | null = null;
   private readonly effectPass = new EffectPassRenderer();
   private readonly gradePass = new PrimaryGradePass();
 
@@ -97,6 +98,23 @@ export class PostFXComposer {
   getInputTarget(width: number, height: number, dpr = 1): THREE.WebGLRenderTarget {
     this.ensureTargets(width * dpr, height * dpr);
     return this.rtA!;
+  }
+
+  getGlassBackdropTarget(width: number, height: number, dpr = 1): THREE.WebGLRenderTarget {
+    const w = Math.max(1, Math.round(width * dpr));
+    const h = Math.max(1, Math.round(height * dpr));
+    if (!this.rtGlassBackdrop || this.rtGlassBackdrop.width !== w || this.rtGlassBackdrop.height !== h) {
+      this.rtGlassBackdrop?.dispose();
+      this.rtGlassBackdrop = new THREE.WebGLRenderTarget(w, h, {
+        type: THREE.HalfFloatType,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        wrapS: THREE.ClampToEdgeWrapping,
+        wrapT: THREE.ClampToEdgeWrapping,
+        depthBuffer: true,
+      });
+    }
+    return this.rtGlassBackdrop;
   }
 
   composeToScreen(
@@ -180,6 +198,8 @@ export class PostFXComposer {
     this.rtA?.dispose();
     this.rtB?.dispose();
     this.rtMaskTemp?.dispose();
+    this.rtGlassBackdrop?.dispose();
+    this.rtGlassBackdrop = null;
     this.effectPass.dispose();
     this.quadGeom.dispose();
     this.gradePass.dispose();

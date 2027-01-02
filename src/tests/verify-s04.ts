@@ -6,7 +6,10 @@ import { ALL_STAGING_PRESETS, createStagingActor } from '@/engine/actors/Staging
 import { ALL_DEVICE_FRAME_MODELS } from '@/engine/assets/devices/device-specs';
 import { createThreeLight, evaluateLightAtTime, kelvinToColor, removeLightFromShot } from '@/engine/lighting/LightActor';
 import { ALL_ROOM_ENVIRONMENTS, evaluateRoomAtTime } from '@/engine/lighting/RoomEnvironment';
-import { createLiquidGlassMaterial } from '@/engine/shaders/layer-effects/LiquidGlass';
+import {
+  createLiquidGlassBackdropMaterial,
+  createLiquidGlassMaterial,
+} from '@/engine/shaders/layer-effects/LiquidGlass';
 import { PER_LAYER_EFFECTS } from '@/engine/shaders/layer-effects/registry';
 import { formatTypographyText } from '@/engine/text/TextLayoutEngine';
 import { ALL_BLEND_MODES, applyBlendMode } from '@/engine/webgl/BlendModes';
@@ -93,6 +96,47 @@ export function runStageS04Verification() {
   assert.equal(PER_LAYER_EFFECTS.length, 15);
   const lg = createLiquidGlassMaterial({ frost: 27, refract: 50, disperse: 40, shine: 100 });
   assert.ok(lg.transmission > 0.7 && lg.dispersion > 1, 'Liquid glass physical transmission & dispersion configured');
+  const lgBackdrop = createLiquidGlassBackdropMaterial(
+    {
+      frost: 27,
+      refract: 50,
+      disperse: 40,
+      shine: 100,
+      sheenThickness: 4.5,
+      specular: 1.8,
+      depth: 65,
+      curvature: 45,
+      bend: 70,
+      bendWidth: 25,
+      sheenAngle: -30,
+      glow: 30,
+      veil: 10,
+    },
+    { opacity: 0.9, depth: 24, width: 320, height: 200, cornerRadiusPct: 18 },
+  );
+  assert.equal(lgBackdrop.userData.isLiquidGlass, true, 'Liquid glass backdrop material tagged');
+  assert.equal(lgBackdrop.uniforms.uRefract.value, 50);
+  assert.equal(lgBackdrop.uniforms.uDisperse.value, 40);
+  assert.equal(lgBackdrop.uniforms.uSheenThickness.value, 4.5);
+  assert.equal(lgBackdrop.uniforms.uSpecular.value, 1.8);
+  assert.equal(lgBackdrop.uniforms.uLensDepth.value, 65);
+  assert.equal(lgBackdrop.uniforms.uCurvature.value, 45);
+  assert.equal(lgBackdrop.uniforms.uBend.value, 70);
+  assert.equal(lgBackdrop.uniforms.uBendWidth.value, 25);
+  assert.equal(lgBackdrop.uniforms.uSheenAngle.value, -30);
+  assert.equal(lgBackdrop.uniforms.uGlow.value, 30);
+  assert.equal(lgBackdrop.uniforms.uVeil.value, 10);
+  assert.equal(lgBackdrop.uniforms.uFlatRim.value, 0.0, '3D extruded glass uses geometry bevel normals');
+  const lgFlat = createLiquidGlassBackdropMaterial(
+    { frost: 15, refract: 65, disperse: 55, shine: 90 },
+    { depth: 0, width: 240, height: 140, cornerRadiusPct: 24 },
+  );
+  assert.equal(lgFlat.uniforms.uFlatRim.value, 1.0, 'Flat 2D glass enables analytical SDF rim curvature');
+  const lgBevelGeom = buildShapeGeometry('rectangle', 240, 140, 20, 24, 3, undefined, true, true);
+  assert.ok(lgBevelGeom.attributes.normal.count > 0, '3D glass bevel geometry has vertex normals');
+  lgBevelGeom.dispose();
+  lgBackdrop.dispose();
+  lgFlat.dispose();
 
   // 6. Full Shot 1 Scene Graph (iPhone + Liquid Glass + Spot Light + Room Studio)
   const comp = createDefaultComp('Comp 1');

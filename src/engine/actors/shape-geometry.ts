@@ -14,6 +14,7 @@ export function buildShapeGeometry(
   polygonSides = 3,
   vectorPoints?: Array<{ x: number; y: number }>,
   vectorClosed = true,
+  glassBevel = false,
 ): THREE.BufferGeometry {
   const w = Math.max(4, width);
   const h = Math.max(4, height);
@@ -95,12 +96,13 @@ export function buildShapeGeometry(
     const extrude = new THREE.ExtrudeGeometry(shape, {
       depth,
       bevelEnabled: true,
-      bevelThickness: Math.min(4, depth * 0.15),
-      bevelSize: Math.min(3, depth * 0.12),
-      bevelSegments: 3,
+      bevelThickness: glassBevel ? Math.min(14, Math.max(4, depth * 0.28)) : Math.min(4, depth * 0.15),
+      bevelSize: glassBevel ? Math.min(12, Math.max(3, depth * 0.22)) : Math.min(3, depth * 0.12),
+      bevelSegments: glassBevel ? 6 : 3,
       curveSegments: 24,
     });
     extrude.translate(0, 0, -depth / 2);
+    extrude.computeVertexNormals();
     geom = extrude;
   } else {
     geom = new THREE.ShapeGeometry(shape, 24);

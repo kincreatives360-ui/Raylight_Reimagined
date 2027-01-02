@@ -124,6 +124,53 @@ export function renderCompFrame(opts: RenderCompFrameOptions): void {
       if (url) getCachedImageTexture(url);
     }
 
+    // 3D Liquid Glass pre-pass: capture background + all non-glass 3D layers (opaque & transparent)
+    const glassMeshes: THREE.Mesh[] = [];
+    if (!scene.overrideMaterial) {
+      scene.traverse((obj) => {
+        if (obj.visible && obj.userData.isLiquidGlass && (obj as THREE.Mesh).isMesh) {
+          glassMeshes.push(obj as THREE.Mesh);
+        }
+      });
+    }
+
+    if (glassMeshes.length > 0) {
+      for (const m of glassMeshes) m.visible = false;
+      const backdropTarget = postFX.getGlassBackdropTarget(width, height, renderer.getPixelRatio());
+      renderer.setRenderTarget(backdropTarget);
+      backgroundHost.render(renderer, effectiveBackground, backgroundTime, width, height, assets);
+      renderer.autoClear = false;
+      renderer.render(scene, camera);
+
+      // Compute view-space key light direction from active scene light (or studio default)
+      camera.updateMatrixWorld();
+      const viewLightDir = new THREE.Vector3(0.45, 0.72, 0.65).normalize();
+      let foundLight = false;
+      scene.traverse((obj) => {
+        if (foundLight || obj.userData.isNeutralFallback) return;
+        if ((obj as THREE.Light).isLight && !(obj as THREE.AmbientLight).isAmbientLight && !(obj as THREE.HemisphereLight).isHemisphereLight) {
+          const pos = new THREE.Vector3();
+          obj.getWorldPosition(pos);
+          if (pos.lengthSq() > 1e-4) {
+            pos.transformDirection(camera.matrixWorldInverse).normalize();
+            viewLightDir.copy(pos);
+            foundLight = true;
+          }
+        }
+      });
+
+      for (const m of glassMeshes) {
+        m.visible = true;
+        const mat = m.material;
+        if (mat instanceof THREE.ShaderMaterial && mat.userData.isLiquidGlass) {
+          if (mat.uniforms.uBackdropTex) mat.uniforms.uBackdropTex.value = backdropTarget.texture;
+          if (mat.uniforms.uHasBackdrop) mat.uniforms.uHasBackdrop.value = 1.0;
+          if (mat.uniforms.uResolution) mat.uniforms.uResolution.value.set(backdropTarget.width, backdropTarget.height);
+          if (mat.uniforms.uLightDir) mat.uniforms.uLightDir.value.copy(viewLightDir);
+        }
+      }
+    }
+
     if (needsPostFX) {
       const inputTarget = postFX.getInputTarget(width, height, renderer.getPixelRatio());
       renderer.setRenderTarget(inputTarget);
