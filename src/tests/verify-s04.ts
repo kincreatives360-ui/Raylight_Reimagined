@@ -93,7 +93,7 @@ export function runStageS04Verification() {
   assert.equal(ALL_BLEND_MODES.length, 7);
   const testMat = new THREE.MeshBasicMaterial();
   for (const mode of ALL_BLEND_MODES) applyBlendMode(testMat, mode);
-  assert.equal(PER_LAYER_EFFECTS.length, 15);
+  assert.equal(PER_LAYER_EFFECTS.length, 18);
   const lg = createLiquidGlassMaterial({ frost: 27, refract: 50, disperse: 40, shine: 100 });
   assert.ok(lg.transmission > 0.7 && lg.dispersion > 1, 'Liquid glass physical transmission & dispersion configured');
   const lgBackdrop = createLiquidGlassBackdropMaterial(

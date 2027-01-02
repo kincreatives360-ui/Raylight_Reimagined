@@ -62,9 +62,9 @@ export function runStageS09Verification() {
   assert.ok(POST_EFFECT_SCHEMAS['Edge fade'].params.some((p) => p.key === 'insetLeft'), 'Edge fade must have 4 insets');
   assert.ok(POST_EFFECT_SHADERS['Gradient map']?.includes('tGradientLut'), 'Gradient map must sample custom stops LUT');
 
-  // 6. Phase 3 assertions (15 per-layer effects, layer-type filtering, soft SDF Shadow + Layer blur + Trails across actors)
-  assert.equal(PER_LAYER_EFFECTS.length, 15, 'all 15 per-layer effects registered');
-  assert.equal(getAvailablePerLayerEffects('text').length, 9, 'Text layers expose 9 per-layer effects');
+  // 6. Phase 3 assertions (18 per-layer effects, layer-type filtering, soft SDF Shadow + Layer blur + Trails across actors)
+  assert.equal(PER_LAYER_EFFECTS.length, 18, 'all 18 per-layer effects registered');
+  assert.equal(getAvailablePerLayerEffects('text').length, 12, 'Text layers expose 12 per-layer effects');
   assert.ok(
     getAvailablePerLayerEffects('image').some((fx) => fx.id === 'Color grade'),
     'Image layers expose Color grade per-layer effect',
@@ -77,6 +77,54 @@ export function runStageS09Verification() {
   ];
   const rectGrp = createShapeActor(fxRect, false, 0.5);
   assert.ok(rectGrp.children.length >= 5, 'ShapeActor must attach soft Shadow + 3 Trail meshes');
+
+  const ssRect = createLayer('rectangle', 'Surface Rect');
+  ssRect.layerEffects = [
+    { id: 'fx-ss', effectId: 'Surface shader', visible: true, params: { preset: 'Liquid holo', speed: '2×', intensity: 73 } },
+  ];
+  const ssRectGrp = createShapeActor(ssRect, true, 0.5);
+  const ssMesh = ssRectGrp.children.find((c) => c.userData.isSurfaceShader) as THREE.Mesh | undefined;
+  assert.ok(ssMesh, 'ShapeActor must attach Surface shader mesh');
+  assert.equal((ssMesh!.material as THREE.ShaderMaterial).uniforms.uPreset.value, 0, 'Liquid holo preset index = 0');
+  assert.equal((ssMesh!.material as THREE.ShaderMaterial).uniforms.uTime.value, 1.0, '2x speed at 0.5s -> uTime = 1.0');
+
+  const lmRect = createLayer('rectangle', 'Liquid Metal Rect');
+  lmRect.layerEffects = [
+    {
+      id: 'fx-lm',
+      effectId: 'Liquid metal',
+      visible: true,
+      params: { colorTint: '2C5D72', speed: 2, repetition: 6, contour: 0.4, distortion: 0.4, softness: 0.8, angle: 0, shiftRed: 1, shiftBlue: -1, scale: 0.6 },
+    },
+  ];
+  const lmRectGrp = createShapeActor(lmRect, true, 0.5);
+  const lmMesh = lmRectGrp.children.find((c) => c.userData.isLiquidMetal) as THREE.Mesh | undefined;
+  assert.ok(lmMesh, 'ShapeActor must attach Liquid metal mesh');
+  const lmMat = lmMesh!.material as THREE.ShaderMaterial;
+  assert.equal(lmMat.uniforms.uRepetition.value, 6);
+  assert.equal(lmMat.uniforms.uShiftRed.value, 1);
+  assert.equal(lmMat.uniforms.uShiftBlue.value, -1);
+  assert.equal(lmMat.uniforms.uTime.value, 1.0, '2x speed at 0.5s -> uTime = 1.0');
+
+  const hmRect = createLayer('rectangle', 'Heatmap Rect');
+  hmRect.layerEffects = [
+    {
+      id: 'fx-hm',
+      effectId: 'Heatmap',
+      visible: true,
+      params: { colorBack: '112233', colorCount: 9, speed: 1, contour: 0.5, angle: 180, noise: 0.25, innerGlow: 0.7, outerGlow: 0.8, scale: 0.75, rotation: 45, offsetX: 0.25, offsetY: -0.15 },
+    },
+  ];
+  const hmRectGrp = createShapeActor(hmRect, true, 0.5);
+  const hmMesh = hmRectGrp.children.find((c) => c.userData.isHeatmap) as THREE.Mesh | undefined;
+  assert.ok(hmMesh, 'ShapeActor must attach Heatmap mesh');
+  const hmMat = hmMesh!.material as THREE.ShaderMaterial;
+  assert.equal(hmMat.uniforms.uColorCount.value, 9);
+  assert.equal(hmMat.uniforms.uRotation.value, 45);
+  assert.equal(hmMat.uniforms.uOffset.value.x, 0.25);
+  assert.equal(hmMat.uniforms.uAngle.value, 180);
+  assert.equal(hmMat.uniforms.uOuterGlow.value, 0.8);
+  assert.ok(hmMat.uniforms.uPad.value > 0, 'Heatmap pads quad for outer glow');
 
   const fxImg = createLayer('image', 'FX Img');
   fxImg.layerEffects = [

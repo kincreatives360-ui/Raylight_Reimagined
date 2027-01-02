@@ -6,9 +6,14 @@ import { Input } from '@/components/ui/Input';
 import { NumberField } from '@/components/ui/NumberField';
 import { Select } from '@/components/ui/Select';
 import { selectEasingByName } from '@/engine/animation/easing';
+import { listGuideLayers } from '@/engine/animation/follow-path';
+import { findActiveShot } from '@/engine/webgl/SceneGraphBuilder';
 import { ALL_17_EASINGS, SPRING_NAMES } from '@/components/inspector/animate-inspector-options';
 import { cn } from '@/lib/cn';
 import type { AnimationBlock, EasingPresetName, LayerNode } from '@/model/project-document';
+import { useDocumentStore } from '@/stores/document-store';
+import { useEditorUIStore } from '@/stores/editor-ui-store';
+import { usePlaybackStore } from '@/stores/playback-store';
 
 interface AnimationBlockCardProps {
   block: AnimationBlock;
@@ -20,6 +25,8 @@ interface AnimationBlockCardProps {
 }
 
 export function AnimationBlockCard({ block, layer, selected, onSelect, onUpdateLayer, patchBlock }: AnimationBlockCardProps) {
+  const comps = useDocumentStore((s) => s.document.canvas.comps);
+  const activeCompId = useEditorUIStore((s) => s.activeCompId);
   const easingName = block.easing.kind === 'preset'
     ? block.easing.name
     : block.easing.kind === 'bezier' ? 'Custom bezier' : 'Custom spring';
@@ -40,6 +47,25 @@ export function AnimationBlockCard({ block, layer, selected, onSelect, onUpdateL
         </Button>
       </div>
 
+      <div className="grid grid-cols-2 gap-1.5">
+        <NumberField
+          prefix="Start"
+          unit="s"
+          value={block.startTime}
+          min={0}
+          step={0.1}
+          onChange={(value) => patchBlock('Animation start', (next) => { next.startTime = Math.max(0, value); })}
+        />
+        <NumberField
+          prefix="Dur"
+          unit="s"
+          value={block.duration}
+          min={0.05}
+          step={0.1}
+          onChange={(value) => patchBlock('Animation duration', (next) => { next.duration = Math.max(0.05, value); })}
+        />
+      </div>
+
       {block.property === 'position' ? <div className="grid grid-cols-3 gap-1">
         {(['x', 'y', 'z'] as const).map((axis) => <NumberField key={axis} prefix={axis.toUpperCase()} value={Number(block.values[axis] ?? 0)}
           onChange={(value) => patchBlock(`Position ${axis.toUpperCase()}`, (next) => { next.values[axis] = value; })} />)}
@@ -58,9 +84,99 @@ export function AnimationBlockCard({ block, layer, selected, onSelect, onUpdateL
         {(['width', 'height'] as const).map((axis) => <NumberField key={axis} prefix={axis === 'width' ? 'W' : 'H'} value={Number(block.values[axis] ?? layer.transform[axis])} min={1}
           onChange={(value) => patchBlock(`Size ${axis === 'width' ? 'W' : 'H'}`, (next) => { next.values[axis] = value; })} />)}
       </div> : null}
-      {block.property === 'followPath' ? <div className="grid grid-cols-2 gap-1.5">
-        <NumberField prefix="Radius X" value={Number(block.values.radiusX ?? 160)} min={0} onChange={(value) => patchBlock('Path radius X', (next) => { next.values.radiusX = value; })} />
-        <NumberField prefix="Radius Y" value={Number(block.values.radiusY ?? 80)} min={0} onChange={(value) => patchBlock('Path radius Y', (next) => { next.values.radiusY = value; })} />
+      {block.property === 'followPath' ? (() => {
+        const comp = comps.find((c) => c.id === activeCompId) ?? comps[0];
+        const shot = comp ? findActiveShot(comp, usePlaybackStore.getState().currentTime) : null;
+        const guides = shot ? listGuideLayers(shot.layers, layer.id) : [];
+        const guideRef = String(block.values.guideId ?? block.values.guide ?? '');
+        const selectedGuide = guides.find((g) => g.id === guideRef || g.name === guideRef) ?? guides[0];
+        const guideNames = guides.length > 0 ? guides.map((g) => g.name) : ['None'];
+        const rotateOn = Boolean(block.values.rotateAlongPath);
+
+        return (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] text-muted-foreground">Guide</span>
+              <Select
+                dataUi="sidebar.follow-path.guide"
+                ariaLabel="Follow path guide"
+                value={selectedGuide?.name ?? 'None'}
+                options={guideNames}
+                onValueChange={(name) => {
+                  const match = guides.find((g) => g.name === name);
+                  if (match) patchBlock('Follow path guide', (next) => { next.values.guideId = match.id; });
+                }}
+                align="end"
+                className="h-6 w-32 text-[11px]"
+              />
+            </div>
+            <div className="flex items-center gap-1">
+              <NumberField
+                prefix="Start"
+                unit="%"
+                value={Number(block.values.start ?? 0)}
+                min={0}
+                max={100}
+                onChange={(value) => patchBlock('Follow path start', (next) => { next.values.start = value; })}
+              />
+              <NumberField
+                prefix="End"
+                unit="%"
+                value={Number(block.values.end ?? 100)}
+                min={0}
+                max={500}
+                onChange={(value) => patchBlock('Follow path end', (next) => { next.values.end = value; })}
+              />
+              <Button
+                size="icon-sm"
+                variant={rotateOn ? 'secondary' : 'ghost'}
+                aria-label="Rotate along path"
+                aria-pressed={rotateOn}
+                title="Rotate along path"
+                onClick={() => patchBlock('Rotate along path', (next) => { next.values.rotateAlongPath = rotateOn ? 0 : 1; })}
+              >
+                <Icon name="arrow" size={11} />
+              </Button>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] text-muted-foreground">Ride</span>
+              <Select
+                ariaLabel="Follow path ride"
+                value={String(block.values.ride ?? 'On the path')}
+                options={['On the path', 'From where it is']}
+                onValueChange={(value) => patchBlock('Follow path ride', (next) => { next.values.ride = value; })}
+                align="end"
+                className="h-6 w-32 text-[11px]"
+              />
+            </div>
+          </div>
+        );
+      })() : null}
+      {block.property === 'arrange' ? <div className="space-y-1.5">
+        <div className="grid grid-cols-2 gap-1.5">
+          <Select ariaLabel="Arrange target type" value={String(block.values.toType ?? layer.cloner?.arrange.type ?? 'Columns')} options={['Columns', 'Grid', 'Circle', 'Sphere', 'Path']}
+            onValueChange={(value) => patchBlock('Arrange type', (next) => { next.values.toType = value; })} className="h-6 text-[11px]" />
+          <NumberField prefix="Stag" unit="%" value={Number(block.values.stagger ?? 0)} min={0} max={100} onChange={(value) => patchBlock('Arrange stagger', (next) => { next.values.stagger = value; })} />
+        </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          <NumberField prefix="Gap X" value={Number(block.values.spacingX ?? layer.cloner?.arrange.spacingX ?? 140)} onChange={(value) => patchBlock('Arrange spacing X', (next) => { next.values.spacingX = value; })} />
+          <NumberField prefix="Gap Y" value={Number(block.values.spacingY ?? layer.cloner?.arrange.spacingY ?? 140)} onChange={(value) => patchBlock('Arrange spacing Y', (next) => { next.values.spacingY = value; })} />
+        </div>
+        <div className="grid grid-cols-3 gap-1">
+          <NumberField prefix="R" value={Number(block.values.radius ?? layer.cloner?.arrange.radius ?? 220)} min={0} onChange={(value) => patchBlock('Arrange radius', (next) => { next.values.radius = value; })} />
+          <NumberField prefix="Spr" unit="%" value={Number(block.values.spread ?? layer.cloner?.arrange.spread ?? 100)} min={0} max={100} onChange={(value) => patchBlock('Arrange spread', (next) => { next.values.spread = value; })} />
+          <NumberField prefix="Sld" unit="%" value={Number(block.values.slide ?? layer.cloner?.arrange.slide ?? 0)} min={-200} max={200} onChange={(value) => patchBlock('Arrange slide', (next) => { next.values.slide = value; })} />
+        </div>
+      </div> : null}
+      {block.property === 'sweep' ? <div className="space-y-1.5">
+        <div className="grid grid-cols-2 gap-1.5">
+          <NumberField prefix="Ang" unit="°" value={Number(block.values.angle ?? 0)} min={-360} max={360} onChange={(value) => patchBlock('Sweep angle', (next) => { next.values.angle = value; })} />
+          <NumberField prefix="Edge" unit="%" value={Number(block.values.edge ?? 60)} min={1} max={100} onChange={(value) => patchBlock('Sweep edge', (next) => { next.values.edge = value; })} />
+        </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          <NumberField prefix="Size" unit="%" value={Number(block.values.scale ?? 0)} min={0} max={300} onChange={(value) => patchBlock('Sweep size', (next) => { next.values.scale = value; })} />
+          <NumberField prefix="Op" unit="%" value={Number(block.values.opacity ?? 0)} min={0} max={100} onChange={(value) => patchBlock('Sweep opacity', (next) => { next.values.opacity = value; })} />
+        </div>
       </div> : null}
       {block.property === 'morphInto' ? <div className="grid grid-cols-2 gap-1.5">
         <NumberField prefix="Corner" value={Number(block.values.targetCornerRadius ?? 100)} min={0} onChange={(value) => patchBlock('Morph corner radius', (next) => { next.values.targetCornerRadius = value; })} />

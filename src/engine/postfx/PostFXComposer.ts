@@ -18,15 +18,15 @@ export function resolveEffectMaskRegion(
   compHeight: number,
 ): EffectMaskRegion | null {
   if (!maskSource || maskSource === 'Everywhere') return null;
-  if (maskSource === 'Center') {
+  if (maskSource === 'Center' || maskSource === 'This picture') {
     return { mode: 2, cx: 0.5, cy: 0.5, halfW: 0.34, halfH: 0.34, feather: 0.14, invert: false };
   }
-  if (maskSource === 'Edges') {
+  if (maskSource === 'Edges' || maskSource === 'Noise' || maskSource === 'Gradient') {
     return { mode: 3, cx: 0.5, cy: 0.5, halfW: 0.34, halfH: 0.34, feather: 0.16, invert: false };
   }
   const walk = (list: LayerNode[]): LayerNode | null => {
     for (const l of list) {
-      if (l.id === maskSource) return l;
+      if (l.id === maskSource || l.name === maskSource) return l;
       if (l.children) {
         const hit = walk(l.children);
         if (hit) return hit;

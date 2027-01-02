@@ -5,6 +5,12 @@ import { EffectSettingsPopover } from '@/components/inspector/EffectSettingsPopo
 import { EffectStylesDialog } from '@/components/inspector/EffectStylesDialog';
 import { Button } from '@/components/ui/Button';
 import { ColorRow } from '@/components/ui/ColorRow';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from '@/components/ui/ContextMenu';
 import { Icon } from '@/components/ui/Icon';
 import { Input } from '@/components/ui/Input';
 import { NumberField } from '@/components/ui/NumberField';
@@ -184,63 +190,122 @@ export function EffectsLayerInspector({
           </div>
 
           <div className="space-y-1">
-            {effects.map((fx) => (
-              <div
-                key={fx.id}
-                className="flex h-7 items-center justify-between rounded-sm border border-border bg-card px-2"
-              >
-                <span className={fx.visible ? 'truncate' : 'truncate opacity-45'}>{fx.effectId}</span>
-                <div className="flex items-center gap-0.5">
-                  <EffectSettingsPopover
-                    effect={fx}
-                    onPatchParams={(patch) =>
-                      onUpdateLayer(`Edit ${fx.effectId}`, (l) => {
-                        const target = l.adjustmentEffects?.find((item) => item.id === fx.id);
-                        if (target) Object.assign(target.params, patch);
-                      })
-                    }
-                    onChangeMix={(mix) =>
-                      onUpdateLayer(`Mix ${fx.effectId}`, (l) => {
-                        const target = l.adjustmentEffects?.find((item) => item.id === fx.id);
-                        if (target) target.mix = mix;
-                      })
-                    }
-                    onChangeMaskSource={(maskSource) =>
-                      onUpdateLayer(`Mask ${fx.effectId}`, (l) => {
-                        const target = l.adjustmentEffects?.find((item) => item.id === fx.id);
-                        if (target) target.maskSource = maskSource;
-                      })
-                    }
-                  />
-                  <Button
-                    data-ui="sidebar.effects.row.visibility"
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label={fx.visible ? 'Hide effect' : 'Show effect'}
-                    onClick={() =>
-                      onUpdateLayer('Toggle effect', (l) => {
-                        const target = l.adjustmentEffects?.find((item) => item.id === fx.id);
-                        if (target) target.visible = !target.visible;
+            {effects.map((fx, idx) => (
+              <ContextMenu key={fx.id}>
+                <ContextMenuTrigger asChild>
+                  <div className="flex h-7 items-center justify-between rounded-sm border border-border bg-card px-1.5">
+                    <EffectPicker
+                      dataUi={`sidebar.effects.row.change.${fx.effectId}`}
+                      triggerLabel={fx.effectId}
+                      ariaLabel={`Change ${fx.effectId}`}
+                      hidePlusIcon
+                      className={`h-5 justify-start truncate border-0 bg-transparent px-1 text-[11px] font-normal hover:bg-sidebar-accent ${
+                        fx.visible ? 'text-foreground' : 'text-foreground opacity-45'
+                      }`}
+                      onSelect={(nextEffectId: PostEffectId) => {
+                        if (nextEffectId === fx.effectId) return;
+                        const replacement = createEffectNode(nextEffectId);
+                        onUpdateLayer(`Change to ${nextEffectId}`, (l) => {
+                          const arr = l.adjustmentEffects ?? [];
+                          const i = arr.findIndex((item) => item.id === fx.id);
+                          if (i >= 0) {
+                            arr[i] = { ...replacement, id: fx.id, visible: fx.visible, maskSource: fx.maskSource };
+                          }
+                        });
+                      }}
+                    />
+                    <div className="flex items-center gap-0.5">
+                      <EffectSettingsPopover
+                        effect={fx}
+                        onPatchParams={(patch) =>
+                          onUpdateLayer(`Edit ${fx.effectId}`, (l) => {
+                            const target = l.adjustmentEffects?.find((item) => item.id === fx.id);
+                            if (target) Object.assign(target.params, patch);
+                          })
+                        }
+                        onChangeMix={(mix) =>
+                          onUpdateLayer(`Mix ${fx.effectId}`, (l) => {
+                            const target = l.adjustmentEffects?.find((item) => item.id === fx.id);
+                            if (target) target.mix = mix;
+                          })
+                        }
+                        onChangeMaskSource={(maskSource) =>
+                          onUpdateLayer(`Mask ${fx.effectId}`, (l) => {
+                            const target = l.adjustmentEffects?.find((item) => item.id === fx.id);
+                            if (target) target.maskSource = maskSource;
+                          })
+                        }
+                      />
+                      <Button
+                        data-ui="sidebar.effects.row.visibility"
+                        size="icon-sm"
+                        variant="ghost"
+                        aria-label={fx.visible ? 'Hide effect' : 'Show effect'}
+                        onClick={() =>
+                          onUpdateLayer('Toggle effect', (l) => {
+                            const target = l.adjustmentEffects?.find((item) => item.id === fx.id);
+                            if (target) target.visible = !target.visible;
+                          })
+                        }
+                      >
+                        <Icon name={fx.visible ? 'eye' : 'eye-off'} size={12} />
+                      </Button>
+                      <Button
+                        data-ui="sidebar.effects.row.remove"
+                        size="icon-sm"
+                        variant="ghost"
+                        aria-label="Remove effect"
+                        onClick={() =>
+                          onUpdateLayer('Remove effect', (l) => {
+                            l.adjustmentEffects = (l.adjustmentEffects ?? []).filter((item) => item.id !== fx.id);
+                          })
+                        }
+                      >
+                        <Icon name="x" size={12} />
+                      </Button>
+                    </div>
+                  </div>
+                </ContextMenuTrigger>
+                <ContextMenuContent className="w-40 text-xs">
+                  <ContextMenuItem
+                    disabled={idx === 0}
+                    onSelect={() =>
+                      onUpdateLayer(`Move ${fx.effectId} up`, (l) => {
+                        const arr = l.adjustmentEffects ?? [];
+                        if (idx > 0 && idx < arr.length) {
+                          [arr[idx - 1], arr[idx]] = [arr[idx], arr[idx - 1]];
+                        }
                       })
                     }
                   >
-                    <Icon name={fx.visible ? 'eye' : 'eye-off'} size={12} />
-                  </Button>
-                  <Button
-                    data-ui="sidebar.effects.row.remove"
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label="Remove effect"
-                    onClick={() =>
-                      onUpdateLayer('Remove effect', (l) => {
-                        l.adjustmentEffects = (l.adjustmentEffects ?? []).filter((item) => item.id !== fx.id);
+                    Move up
+                  </ContextMenuItem>
+                  <ContextMenuItem
+                    disabled={idx === effects.length - 1}
+                    onSelect={() =>
+                      onUpdateLayer(`Move ${fx.effectId} down`, (l) => {
+                        const arr = l.adjustmentEffects ?? [];
+                        if (idx >= 0 && idx < arr.length - 1) {
+                          [arr[idx], arr[idx + 1]] = [arr[idx + 1], arr[idx]];
+                        }
                       })
                     }
                   >
-                    <Icon name="x" size={12} />
-                  </Button>
-                </div>
-              </div>
+                    Move down
+                  </ContextMenuItem>
+                  <ContextMenuItem
+                    onSelect={() =>
+                      onUpdateLayer(`Duplicate ${fx.effectId}`, (l) => {
+                        const arr = l.adjustmentEffects ?? [];
+                        const copy = { ...structuredClone(fx), id: createId('fx') };
+                        arr.splice(idx + 1, 0, copy);
+                      })
+                    }
+                  >
+                    Duplicate
+                  </ContextMenuItem>
+                </ContextMenuContent>
+              </ContextMenu>
             ))}
           </div>
         </div>

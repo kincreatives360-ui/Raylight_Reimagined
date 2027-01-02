@@ -85,6 +85,9 @@ export type PostEffectId =
 
 export type PerLayerEffectId =
   | 'Liquid glass'
+  | 'Liquid metal'
+  | 'Heatmap'
+  | 'Surface shader'
   | 'Shadow'
   | 'Glow'
   | 'Bloom'
@@ -127,6 +130,7 @@ export type LightType = 'Spot' | 'Point' | 'Area' | 'Sun';
 export type LayerType =
   | 'effects'
   | 'group'
+  | 'cloner'
   | 'rectangle'
   | 'ellipse'
   | 'polygon'
@@ -145,6 +149,8 @@ export type AnimatableProperty =
   | 'scale'
   | 'opacity'
   | 'size'
+  | 'arrange'
+  | 'sweep'
   | 'followPath'
   | 'wiggle'
   | 'morphInto'
@@ -304,6 +310,85 @@ export interface PerLayerEffectInstance {
   params: Record<string, number | string | boolean>;
 }
 
+export type ClonerArrangeType = 'Columns' | 'Grid' | 'Circle' | 'Sphere' | 'Path';
+export type ClonerFacing = 'Point out' | 'Upright' | 'Along path' | 'Face camera';
+export type ClonerOrder = 'Layer order' | 'Reverse order' | 'Random';
+export type ClonerPick = 'Sequential' | 'Random';
+export type ClonerFalloff =
+  | 'All equally'
+  | 'In order'
+  | 'Reverse order'
+  | 'From edges'
+  | 'Top to bottom';
+export type ClonerEffectorType = 'Scatter' | 'Depth' | 'Scale' | 'Sweep in';
+
+export interface ClonerArrangeConfig {
+  type: ClonerArrangeType;
+  count: number;
+  columns: number;
+  spacingX: number;
+  spacingY: number;
+  radius: number;
+  perRing: number;
+  gap: number;
+  twist: number;
+  arc: number;
+  start: number;
+  frontCount: number;
+  pathLayerId: string | null;
+  spread: number;
+  slide: number;
+  facing: ClonerFacing;
+  faceCamera: boolean;
+  order: ClonerOrder;
+}
+
+export interface ClonerEffector {
+  id: string;
+  type: ClonerEffectorType;
+  enabled: boolean;
+  falloff: ClonerFalloff;
+  /** Scatter XY spread (px) */
+  scatter?: number;
+  /** Scatter / Depth Z offset (px) */
+  z?: number;
+  /** Scatter Z rotation (deg) */
+  rotation?: number;
+  /** Scale target size (%) */
+  size?: number;
+  /** Sweep in angle (deg) */
+  angle?: number;
+  /** Sweep in edge softness (%) */
+  edge?: number;
+  /** Sweep in spring lag (%) */
+  lag?: number;
+  /** Sweep in spring bounce (%) */
+  bounce?: number;
+  /** Sweep in opacity (%) */
+  opacity?: number;
+}
+
+export interface ClonerInstanceTransform {
+  index: number;
+  childIndex: number;
+  x: number;
+  y: number;
+  z: number;
+  rotation: number;
+  tiltX: number;
+  tiltY: number;
+  scale: number;
+  opacity: number;
+}
+
+export interface ClonerConfig {
+  membersFollowAnimation: boolean;
+  pick: ClonerPick;
+  seed: number;
+  arrange: ClonerArrangeConfig;
+  effectors: ClonerEffector[];
+}
+
 export interface LayerNode {
   id: string;
   type: LayerType;
@@ -333,6 +418,9 @@ export interface LayerNode {
   adjustmentStrength?: number;
   coverLayersOnTopLanes?: boolean;
   adjustmentEffects?: PostEffectNode[];
+  cloner?: ClonerConfig;
+  /** Runtime-only evaluated cloner instances populated by the animation evaluator. */
+  clonerInstances?: ClonerInstanceTransform[];
   constraints?: {
     horizontal: 'Left' | 'Right' | 'Left & right' | 'Center' | 'Scale';
     vertical: 'Top' | 'Bottom' | 'Top & bottom' | 'Center' | 'Scale';

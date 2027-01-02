@@ -175,7 +175,21 @@ export function EffectSettingsPopover({
               <Select
                 ariaLabel="Effect mask source"
                 value={effect.maskSource}
-                options={['Everywhere', 'Center', 'Edges']}
+                options={(() => {
+                  const doc = useDocumentStore.getState().document;
+                  const compId = useEditorUIStore.getState().activeCompId;
+                  const comp = doc.canvas.comps.find((c) => c.id === compId) ?? doc.canvas.comps[0];
+                  const shot = comp ? findActiveShot(comp, usePlaybackStore.getState().currentTime) : null;
+                  const names: string[] = [];
+                  const walk = (list: typeof shot extends null ? never : NonNullable<typeof shot>['layers']) => {
+                    for (const l of list) {
+                      if (l.type !== 'effects') names.push(l.name);
+                      if (l.children) walk(l.children);
+                    }
+                  };
+                  if (shot) walk(shot.layers);
+                  return ['Everywhere', 'Center', 'Edges', 'Noise', 'Gradient', 'This picture', ...names];
+                })()}
                 onValueChange={onChangeMaskSource}
                 align="end"
                 className="h-6 w-28 text-[11px]"

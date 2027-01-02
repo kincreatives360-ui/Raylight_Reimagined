@@ -6,10 +6,12 @@ import {
   useReactFlow,
   type Edge,
   type Node,
+  type NodeChange,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { EffectNode } from '@/components/effect-graph/nodes/EffectNode';
+import { LayerSourceNode } from '@/components/effect-graph/nodes/LayerSourceNode';
 import { StackInputNode } from '@/components/effect-graph/nodes/StackInputNode';
 import { StackOutputNode } from '@/components/effect-graph/nodes/StackOutputNode';
 import { Button } from '@/components/ui/Button';
@@ -25,10 +27,12 @@ const NODE_TYPES = {
   stackInput: StackInputNode,
   effectNode: EffectNode,
   stackOutput: StackOutputNode,
+  layerSource: LayerSourceNode,
 };
 
 function EffectGraphInner({ comp, onAddShot }: { comp: CompNode; onAddShot: () => void }) {
   const { fitView } = useReactFlow();
+  const [nodePositions, setNodePositions] = useState<Record<string, { x: number; y: number }>>({});
   const mutate = useDocumentStore((s) => s.mutate);
   const activeShotId = useEditorUIStore((s) => s.activeShotId);
   const selectedShotId = useEditorUIStore((s) => s.selectedShotId);
@@ -37,10 +41,32 @@ function EffectGraphInner({ comp, onAddShot }: { comp: CompNode; onAddShot: () =
   const shotId = usePlaybackStore((s) => resolveTargetShot(comp, activeShotId, selectedShotId, s.currentTime)?.id ?? null);
   const shot = comp.shots.find((item) => item.id === shotId) ?? null;
   const effectsLayers = (shot?.layers ?? []).filter((l) => l.type === 'effects');
+  const contentLayers = useMemo(() => {
+    const out: NonNullable<typeof shot>['layers'] = [];
+    const walk = (list: NonNullable<typeof shot>['layers']) => {
+      for (const l of list) {
+        if (l.type !== 'effects') out.push(l);
+        if (l.children) walk(l.children);
+      }
+    };
+    if (shot) walk(shot.layers);
+    return out;
+  }, [shot]);
   const contentLayerCount = (shot?.layers ?? []).filter((l) => l.type !== 'effects').length;
-  const layerNames = (shot?.layers ?? [])
-    .filter((l) => l.type !== 'effects')
-    .map((l) => l.name);
+  const layerNames = contentLayers.map((l) => l.name);
+
+  const onNodesChange = useCallback((changes: NodeChange[]) => {
+    setNodePositions((prev) => {
+      let next: Record<string, { x: number; y: number }> | null = null;
+      for (const ch of changes) {
+        if (ch.type === 'position' && ch.position) {
+          if (!next) next = { ...prev };
+          next[ch.id] = ch.position;
+        }
+      }
+      return next ?? prev;
+    });
+  }, []);
 
   const updateEffectsLayerById = (
     effectsLayerId: string,
@@ -62,15 +88,22 @@ function EffectGraphInner({ comp, onAddShot }: { comp: CompNode; onAddShot: () =
     const builtEdges: Edge[] = [];
 
     effectsLayers.forEach((fxLayer, rowIdx) => {
-      const yOffset = rowIdx * 130;
+      const yOffset = rowIdx * 160;
       const sorted = sortPostEffectsCanonical(fxLayer.adjustmentEffects ?? []);
       const inId = `stack-in-${fxLayer.id}`;
+
+      const maskedLayerIds = new Set<string>();
+      sorted.forEach((fx) => {
+        const matched = contentLayers.find((l) => l.id === fx.maskSource || l.name === fx.maskSource);
+        if (matched) maskedLayerIds.add(matched.id);
+      });
+      const belowCount = Math.max(0, contentLayerCount - maskedLayerIds.size);
 
       builtNodes.push({
         id: inId,
         type: 'stackInput',
-        position: { x: 24, y: 56 + yOffset },
-        data: { layerCount: contentLayerCount },
+        position: nodePositions[inId] ?? { x: 24, y: 56 + yOffset },
+        data: { layerCount: belowCount },
       });
 
       let prevId = inId;
@@ -79,7 +112,7 @@ function EffectGraphInner({ comp, onAddShot }: { comp: CompNode; onAddShot: () =
         builtNodes.push({
           id: nodeId,
           type: 'effectNode',
-          position: { x: 220 + idx * 210, y: 44 + yOffset },
+          position: nodePositions[nodeId] ?? { x: 220 + idx * 210, y: 44 + yOffset },
           data: {
             effect: fx,
             layerNames,
@@ -115,10 +148,46 @@ function EffectGraphInner({ comp, onAddShot }: { comp: CompNode; onAddShot: () =
         builtEdges.push({
           id: `e-${prevId}-${nodeId}`,
           source: prevId,
+          sourceHandle: prevId === inId ? undefined : 'out',
           target: nodeId,
+          targetHandle: 'in',
           animated: fx.visible,
           style: { stroke: '#5a5a5a', strokeWidth: 1.5 },
         });
+
+        // Dynamic LayerSourceNode wired into purple map:mask socket
+        const maskLayer = contentLayers.find((l) => l.id === fx.maskSource || l.name === fx.maskSource);
+        if (maskLayer) {
+          const srcNodeId = `src-${fxLayer.id}-${fx.id}-${maskLayer.id}`;
+          builtNodes.push({
+            id: srcNodeId,
+            type: 'layerSource',
+            position: nodePositions[srcNodeId] ?? { x: 220 + idx * 210 - 180, y: 122 + yOffset },
+            data: {
+              layerName: maskLayer.name,
+              usedBy: fx.effectId,
+              visible: maskLayer.visible,
+              onToggleVisibility: () => {
+                if (!shot) return;
+                mutate(`Toggle ${maskLayer.name}`, (draft) => {
+                  const target = draft.canvas.comps
+                    .find((c) => c.id === comp.id)
+                    ?.shots.find((s) => s.id === shot.id)
+                    ?.layers.find((l) => l.id === maskLayer.id);
+                  if (target) target.visible = !target.visible;
+                });
+              },
+            },
+          });
+          builtEdges.push({
+            id: `e-mask-${srcNodeId}-${nodeId}`,
+            source: srcNodeId,
+            target: nodeId,
+            targetHandle: 'map:mask',
+            animated: maskLayer.visible,
+            style: { stroke: '#a855f7', strokeWidth: 1.5 },
+          });
+        }
         prevId = nodeId;
       });
 
@@ -126,7 +195,7 @@ function EffectGraphInner({ comp, onAddShot }: { comp: CompNode; onAddShot: () =
       builtNodes.push({
         id: outId,
         type: 'stackOutput',
-        position: { x: 220 + sorted.length * 210, y: 52 + yOffset },
+        position: nodePositions[outId] ?? { x: 220 + sorted.length * 210, y: 52 + yOffset },
         data: {
           layerName: fxLayer.name,
           strength: fxLayer.adjustmentStrength ?? 100,
@@ -149,7 +218,7 @@ function EffectGraphInner({ comp, onAddShot }: { comp: CompNode; onAddShot: () =
     });
 
     return { nodes: builtNodes, edges: builtEdges };
-  }, [effectsLayers, contentLayerCount, selectedLayerIds]);
+  }, [effectsLayers, contentLayers, contentLayerCount, selectedLayerIds, nodePositions]);
 
   const handleAddEffectsLayer = () => {
     if (!shot) return;
@@ -193,6 +262,7 @@ function EffectGraphInner({ comp, onAddShot }: { comp: CompNode; onAddShot: () =
         nodes={nodes}
         edges={edges}
         nodeTypes={NODE_TYPES}
+        onNodesChange={onNodesChange}
         fitView
         colorMode="dark"
         proOptions={{ hideAttribution: true }}

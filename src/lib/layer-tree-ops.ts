@@ -103,9 +103,32 @@ export function groupLayersInShot(shot: ShotNode, selectedIds: string[]): LayerN
   return group;
 }
 
+export function wrapInClonerInShot(shot: ShotNode, layerIds: string[]): LayerNode | null {
+  const idSet = new Set(layerIds.filter((id) => id));
+  if (idSet.size === 0) return null;
+
+  const extracted: LayerNode[] = [];
+  shot.layers = shot.layers.filter((l) => {
+    if (idSet.has(l.id) && l.type !== 'effects') {
+      extracted.push(l);
+      return false;
+    }
+    return true;
+  });
+
+  if (extracted.length === 0) return null;
+  const cloner = createLayer('cloner', 'Cloner');
+  cloner.children = extracted.map((c) => ({
+    ...c,
+    transform: { ...c.transform, x: 0, y: 0 },
+  }));
+  shot.layers.unshift(cloner);
+  return cloner;
+}
+
 export function ungroupLayerInShot(shot: ShotNode, groupId: string): boolean {
   const ungroupInList = (list: LayerNode[]): boolean => {
-    const idx = list.findIndex((layer) => layer.id === groupId && layer.type === 'group');
+    const idx = list.findIndex((layer) => layer.id === groupId && (layer.type === 'group' || layer.type === 'cloner'));
     if (idx >= 0) {
       const grp = list[idx];
       const children = grp.children ?? [];
@@ -181,7 +204,7 @@ export function reparentLayerInShot(
 
   if (mode === 'inside') {
     const targetGroup = findLayerById(shot.layers, targetId);
-    if (targetGroup && targetGroup.type === 'group') {
+    if (targetGroup && (targetGroup.type === 'group' || targetGroup.type === 'cloner')) {
       if (!targetGroup.children) targetGroup.children = [];
       targetGroup.children.unshift(moved);
       return true;

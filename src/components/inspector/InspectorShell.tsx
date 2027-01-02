@@ -201,16 +201,18 @@ export function InspectorShell({
         </div>
       ) : null}
 
-      <ScrollArea className="min-w-0 flex-1 overflow-x-hidden p-3">
-        {comp ? (
-          <InspectorRouter
-            comp={comp}
-            inComp={inComp}
-            showFrameRate={showFrameRate}
-            showKeyframes={showKeyframes}
-            onOpenExport={onOpenExport}
-          />
-        ) : null}
+      <ScrollArea className="min-h-0 min-w-0 flex-1 overflow-x-hidden">
+        <div className="min-w-0 p-3">
+          {comp ? (
+            <InspectorRouter
+              comp={comp}
+              inComp={inComp}
+              showFrameRate={showFrameRate}
+              showKeyframes={showKeyframes}
+              onOpenExport={onOpenExport}
+            />
+          ) : null}
+        </div>
       </ScrollArea>
     </div>
   );

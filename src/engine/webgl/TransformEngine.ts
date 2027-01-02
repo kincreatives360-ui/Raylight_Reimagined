@@ -31,15 +31,20 @@ export function applyLayerTransform(
   object.visible = layer.visible;
   object.renderOrder = treeOrderIndex;
 
-  // Stacking: '3d' uses hardware Z-buffer occlusion; 'flat' uses painter's tree order
+  // Stacking: '3d' uses hardware Z-buffer occlusion; 'flat' uses painter's tree order.
+  // Preserve materials that explicitly disable depthWrite (e.g. Heatmap, LiquidMetal, soft-field glows)
+  // so semi-transparent halos/edges never punch background-colored holes into layers behind them.
   const is3D = t.stacking === '3d';
   object.traverse((child) => {
     const mesh = child as THREE.Mesh;
     if (!mesh.material) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const mat of mats) {
+      if (mat.userData.initialDepthWrite === undefined) {
+        mat.userData.initialDepthWrite = mat.depthWrite;
+      }
       mat.depthTest = is3D;
-      mat.depthWrite = is3D && layer.opacity >= 99.9;
+      mat.depthWrite = is3D && layer.opacity >= 99.9 && mat.userData.initialDepthWrite !== false;
     }
   });
 }

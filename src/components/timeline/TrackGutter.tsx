@@ -266,7 +266,7 @@ export function TrackGutter({ compId, shot }: TrackGutterProps) {
 
             {row.kind === 'layer' && row.layer ? (
               <div className="flex shrink-0 items-center gap-0.5">
-                {row.layer.type === 'group' ? (
+                {row.layer.type === 'group' || row.layer.type === 'cloner' ? (
                   <button
                     type="button"
                     data-ui="timeline.gutter.focus-group"

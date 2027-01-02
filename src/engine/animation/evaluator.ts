@@ -1,8 +1,10 @@
+import { applyClonerAnimationBlock } from '@/engine/animation/cloner-animations';
 import { applyCorePropertyBlock } from '@/engine/animation/core-properties';
 import { evaluateEasing } from '@/engine/animation/easing';
 import { applyPresetAnimation } from '@/engine/animation/presets';
 import { applyProceduralBlock } from '@/engine/animation/procedural';
 import { applyTextAnimationBlock } from '@/engine/animation/text-animations';
+import { computeClonerInstances, type ClonerRuntimeState } from '@/engine/cloner/cloner-layout';
 import type { LayerNode } from '@/model/project-document';
 
 /**
@@ -12,13 +14,18 @@ import type { LayerNode } from '@/model/project-document';
  * - Composes all `AnimationBlock`s using `Settle into rest (offset -> rest)` vs
  *   `Move away from rest (rest -> offset)` and `Relative` vs `Pinned`.
  */
-export function evaluateLayerAtTime(layer: LayerNode, localTimeSec: number): LayerNode {
+export function evaluateLayerAtTime(
+  layer: LayerNode,
+  localTimeSec: number,
+  shotLayers?: LayerNode[],
+): LayerNode {
   const outsideClip = localTimeSec < layer.clipStart || localTimeSec > layer.clipStart + layer.clipDuration;
-  if (!layer.entrance && !layer.exit && layer.animations.length === 0 && !layer.children?.length) {
+  if (!layer.entrance && !layer.exit && layer.animations.length === 0 && !layer.children?.length && layer.type !== 'cloner') {
     return outsideClip ? { ...layer, visible: false } : layer;
   }
   const evaluated: LayerNode = structuredClone(layer);
   const sourceText = layer.typography?.text ?? '';
+  const clonerRuntime: ClonerRuntimeState = {};
 
   // Clip active window check
   if (outsideClip) {
@@ -48,11 +55,16 @@ export function evaluateLayerAtTime(layer: LayerNode, localTimeSec: number): Lay
     const factor = block.direction === 'settle-into-rest' ? 1 - eased : eased;
 
     if (
+      block.property === 'arrange' ||
+      block.property === 'sweep'
+    ) {
+      applyClonerAnimationBlock(evaluated, block, eased, factor, clonerRuntime, localTimeSec);
+    } else if (
       block.property === 'wiggle' ||
       block.property === 'followPath' ||
       block.property === 'morphInto'
     ) {
-      applyProceduralBlock(evaluated, block, localTimeSec, eased);
+      applyProceduralBlock(evaluated, block, localTimeSec, eased, shotLayers);
     } else if (
       block.property === 'shimmer' ||
       block.property === 'emphasis' ||
@@ -66,9 +78,17 @@ export function evaluateLayerAtTime(layer: LayerNode, localTimeSec: number): Lay
     }
   }
 
-  // Recursively evaluate Group children
+  // Recursively evaluate Group / Cloner children
   if (evaluated.children) {
-    evaluated.children = evaluated.children.map((child) => evaluateLayerAtTime(child, localTimeSec));
+    const childTime =
+      evaluated.type === 'cloner' && evaluated.cloner && !evaluated.cloner.membersFollowAnimation
+        ? evaluated.clipStart
+        : localTimeSec;
+    evaluated.children = evaluated.children.map((child) => evaluateLayerAtTime(child, childTime, shotLayers));
+  }
+
+  if (evaluated.type === 'cloner' && evaluated.cloner) {
+    evaluated.clonerInstances = computeClonerInstances(evaluated, shotLayers, clonerRuntime);
   }
 
   return evaluated;

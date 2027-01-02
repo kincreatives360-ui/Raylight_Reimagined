@@ -7,7 +7,13 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@/components/ui/ContextMenu';
-import { groupLayersInShot, moveLayerOrder, removeLayerById, updateLayerById } from '@/lib/layer-tree-ops';
+import {
+  groupLayersInShot,
+  moveLayerOrder,
+  removeLayerById,
+  updateLayerById,
+  wrapInClonerInShot,
+} from '@/lib/layer-tree-ops';
 import { createId } from '@/model/factories';
 import type { AnimationBlock, LayerNode, PerLayerEffectInstance } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
@@ -107,6 +113,17 @@ export function LayerContextMenu({
         >
           <span>Group</span>
           <span className="font-mono text-[10px] text-muted-foreground">⌘G</span>
+        </ContextMenuItem>
+        <ContextMenuItem
+          onSelect={() => {
+            const ids = selectedLayerIds.includes(layer.id) ? selectedLayerIds : [layer.id];
+            runOnShot('Wrap in Cloner', (shot) => {
+              const cloner = wrapInClonerInShot(shot, ids);
+              if (cloner) selectLayer(cloner.id);
+            });
+          }}
+        >
+          <span>Wrap in Cloner</span>
         </ContextMenuItem>
         <ContextMenuItem
           onSelect={() => {

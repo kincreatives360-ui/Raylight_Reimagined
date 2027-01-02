@@ -40,5 +40,5 @@ export function resolveProjectedLayer(layers: LayerNode[], id: string, time: num
     }
     return null;
   };
-  return visit(layers.map((layer) => evaluateLayerAtTime(layer, time)), new THREE.Matrix4(), true);
+  return visit(layers.map((layer) => evaluateLayerAtTime(layer, time, layers)), new THREE.Matrix4(), true);
 }

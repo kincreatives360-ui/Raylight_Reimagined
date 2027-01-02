@@ -34,6 +34,39 @@ export function runStageS08Verification() {
   assert.equal(evaluateLayerAtTime(layer, 0).transform.x, 100, 'Pinned locks absolute start X=100');
   assert.equal(evaluateLayerAtTime(layer, 2.0).transform.x, 300, 'Pinned settles to rest X=300');
 
+  // 2. 3D Follow path (Ellipse guide + Travel Start/End wrap-around + Ride + Rotate along path)
+  const guideEllipse = createLayer('ellipse', 'Ellipse');
+  guideEllipse.transform.x = 0;
+  guideEllipse.transform.y = 0;
+  guideEllipse.transform.z = -500;
+  guideEllipse.transform.width = 400;
+  guideEllipse.transform.height = 200;
+  guideEllipse.transform.tiltX = -60;
+
+  const card = createLayer('image', 'Carousel Card');
+  card.transform.x = 120;
+  card.transform.y = 40;
+  const fpBlock = createAnimationBlock('followPath', 0, 2.0);
+  fpBlock.direction = 'move-away-from-rest';
+  fpBlock.easing = { kind: 'preset', name: 'Linear' };
+  fpBlock.values = {
+    guideId: guideEllipse.id,
+    start: 25,
+    end: 125,
+    rotateAlongPath: 1,
+    ride: 'On the path',
+  };
+  card.animations = [fpBlock];
+  const shotLayers = [card, guideEllipse];
+  const atStart = evaluateLayerAtTime(card, 0, shotLayers);
+  const atMid = evaluateLayerAtTime(card, 1.0, shotLayers);
+  const atEnd = evaluateLayerAtTime(card, 2.0, shotLayers);
+  assert.ok(Math.abs(atStart.transform.x - 200) < 1e-3, 'Follow path 25% starts on ellipse right apex (X=200)');
+  assert.ok(Math.abs(atMid.transform.x + 200) < 1e-3, 'Follow path 75% reaches ellipse left apex (X=-200)');
+  assert.ok(Math.abs(atEnd.transform.x - 200) < 1e-3, 'Follow path 125% wraps back to 25% (X=200)');
+  assert.ok(Math.abs(atStart.transform.z - atEnd.transform.z) < 1e-3, '3D tilted ellipse Z wraps seamlessly');
+  assert.notEqual(atStart.transform.rotation, 0, 'Rotate along path applies tangent rotation');
+
   // 2. Deterministic Seeded Wiggle (F-062)
   const wLayer = createLayer('rectangle');
   const wig = createAnimationBlock('wiggle', 0, 2.0);

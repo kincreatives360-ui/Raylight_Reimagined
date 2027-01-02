@@ -29,7 +29,7 @@ export function EffectNode({ data }: NodeProps) {
         fx.visible ? 'border-[#3c3c3c]' : 'border-[#2a2a2a] opacity-50'
       }`}
     >
-      <Handle type="target" position={Position.Left} className="!size-2 !bg-[#bebebe]" />
+      <Handle id="in" type="target" position={Position.Left} className="!top-[22px] !size-2 !bg-[#bebebe]" />
 
       <div className="flex items-center justify-between gap-2">
         <span className="truncate font-medium">{fx.effectId}</span>
@@ -62,21 +62,37 @@ export function EffectNode({ data }: NodeProps) {
         </div>
       </div>
 
-      {/* Mask / Source Socket: Where Everywhere + Shot layers */}
+      {/* Mask / Source Socket: Where Everywhere + Generated + Shot layers */}
+      <Handle
+        id="map:mask"
+        type="target"
+        position={Position.Left}
+        className="!top-[54px] !size-2 !bg-purple-500"
+      />
       <div className="nodrag mt-1.5 flex items-center justify-between gap-1 border-t border-white/10 pt-1.5 text-[10px]">
         <span className="text-muted-foreground">Where</span>
         <Select
           dataUi="effect-graph.socket.source"
           ariaLabel="Effect mask source"
           value={fx.maskSource}
-          options={['Everywhere', 'Foreground', 'Background', ...(d.layerNames ?? [])]}
+          options={[
+            'Everywhere',
+            'Center',
+            'Edges',
+            'Noise',
+            'Gradient',
+            'This picture',
+            'Foreground',
+            'Background',
+            ...(d.layerNames ?? []),
+          ]}
           onValueChange={(val) => d.onChangeMask(val)}
           align="end"
           className="h-5 w-28 px-1.5 text-[10px]"
         />
       </div>
 
-      <Handle type="source" position={Position.Right} className="!size-2 !bg-[#bebebe]" />
+      <Handle id="out" type="source" position={Position.Right} className="!top-[22px] !size-2 !bg-[#bebebe]" />
     </div>
   );
 }

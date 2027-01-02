@@ -1,3 +1,4 @@
+import { findGuideLayer, sampleGuidePath3D } from '@/engine/animation/follow-path';
 import type { AnimationBlock, LayerNode } from '@/model/project-document';
 
 function seededNoise1D(seed: number, x: number): number {
@@ -29,6 +30,7 @@ export function applyProceduralBlock(
   block: AnimationBlock,
   localTimeSec: number,
   eased: number,
+  shotLayers?: LayerNode[],
 ): void {
   const v = block.values;
   const num = (key: string, fallback: number) => (typeof v[key] === 'number' ? (v[key] as number) : fallback);
@@ -59,6 +61,34 @@ export function applyProceduralBlock(
   }
 
   if (block.property === 'followPath') {
+    const guideRef = typeof v.guideId === 'string' ? v.guideId : typeof v.guide === 'string' ? v.guide : '';
+    const guide = shotLayers ? findGuideLayer(shotLayers, guideRef) : null;
+    if (guide) {
+      const startPct = num('start', 0);
+      const endPct = num('end', 100);
+      const factor = block.direction === 'settle-into-rest' ? 1 - eased : eased;
+      const travelPct = startPct + (endPct - startPct) * factor;
+      const pt = sampleGuidePath3D(guide, travelPct);
+      const ride = String(v.ride ?? 'On the path');
+
+      if (ride === 'From where it is') {
+        const restPt = sampleGuidePath3D(guide, startPct);
+        target.transform.x += pt.x - restPt.x;
+        target.transform.y += pt.y - restPt.y;
+        target.transform.z += pt.z - restPt.z;
+      } else {
+        target.transform.x = pt.x;
+        target.transform.y = pt.y;
+        target.transform.z = pt.z;
+      }
+
+      if (v.rotateAlongPath) {
+        target.transform.rotation += pt.rotationDeg;
+      }
+      return;
+    }
+
+    // Legacy fallback when no guide layer is bound
     const radiusX = num('radiusX', 160);
     const radiusY = num('radiusY', 80);
     const angle = eased * Math.PI * 2;

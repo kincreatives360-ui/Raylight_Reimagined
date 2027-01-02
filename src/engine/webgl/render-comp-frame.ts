@@ -124,25 +124,18 @@ export function renderCompFrame(opts: RenderCompFrameOptions): void {
       if (url) getCachedImageTexture(url);
     }
 
-    // 3D Liquid Glass pre-pass: capture background + all non-glass 3D layers (opaque & transparent)
+    // 3D Liquid Glass pre-pass & Surface Shader light direction sync
     const glassMeshes: THREE.Mesh[] = [];
+    const surfaceShaderMeshes: THREE.Mesh[] = [];
     if (!scene.overrideMaterial) {
       scene.traverse((obj) => {
-        if (obj.visible && obj.userData.isLiquidGlass && (obj as THREE.Mesh).isMesh) {
-          glassMeshes.push(obj as THREE.Mesh);
-        }
+        if (!obj.visible || !(obj as THREE.Mesh).isMesh) return;
+        if (obj.userData.isLiquidGlass) glassMeshes.push(obj as THREE.Mesh);
+        if (obj.userData.isSurfaceShader || obj.userData.isLiquidMetal) surfaceShaderMeshes.push(obj as THREE.Mesh);
       });
     }
 
-    if (glassMeshes.length > 0) {
-      for (const m of glassMeshes) m.visible = false;
-      const backdropTarget = postFX.getGlassBackdropTarget(width, height, renderer.getPixelRatio());
-      renderer.setRenderTarget(backdropTarget);
-      backgroundHost.render(renderer, effectiveBackground, backgroundTime, width, height, assets);
-      renderer.autoClear = false;
-      renderer.render(scene, camera);
-
-      // Compute view-space key light direction from active scene light (or studio default)
+    if (glassMeshes.length > 0 || surfaceShaderMeshes.length > 0) {
       camera.updateMatrixWorld();
       const viewLightDir = new THREE.Vector3(0.45, 0.72, 0.65).normalize();
       let foundLight = false;
@@ -159,35 +152,86 @@ export function renderCompFrame(opts: RenderCompFrameOptions): void {
         }
       });
 
-      for (const m of glassMeshes) {
-        m.visible = true;
+      for (const m of surfaceShaderMeshes) {
         const mat = m.material;
-        if (mat instanceof THREE.ShaderMaterial && mat.userData.isLiquidGlass) {
-          if (mat.uniforms.uBackdropTex) mat.uniforms.uBackdropTex.value = backdropTarget.texture;
-          if (mat.uniforms.uHasBackdrop) mat.uniforms.uHasBackdrop.value = 1.0;
-          if (mat.uniforms.uResolution) mat.uniforms.uResolution.value.set(backdropTarget.width, backdropTarget.height);
-          if (mat.uniforms.uLightDir) mat.uniforms.uLightDir.value.copy(viewLightDir);
+        if (mat instanceof THREE.ShaderMaterial && (mat.userData.isSurfaceShader || mat.userData.isLiquidMetal) && mat.uniforms.uLightDir) {
+          mat.uniforms.uLightDir.value.copy(viewLightDir);
+        }
+      }
+
+      if (glassMeshes.length > 0) {
+        for (const m of glassMeshes) m.visible = false;
+        const backdropTarget = postFX.getGlassBackdropTarget(width, height, renderer.getPixelRatio());
+        renderer.setRenderTarget(backdropTarget);
+        backgroundHost.render(renderer, effectiveBackground, backgroundTime, width, height, assets);
+        renderer.autoClear = false;
+        renderer.render(scene, camera);
+
+        for (const m of glassMeshes) {
+          m.visible = true;
+          const mat = m.material;
+          if (mat instanceof THREE.ShaderMaterial && mat.userData.isLiquidGlass) {
+            if (mat.uniforms.uBackdropTex) mat.uniforms.uBackdropTex.value = backdropTarget.texture;
+            if (mat.uniforms.uHasBackdrop) mat.uniforms.uHasBackdrop.value = 1.0;
+            if (mat.uniforms.uResolution) mat.uniforms.uResolution.value.set(backdropTarget.width, backdropTarget.height);
+            if (mat.uniforms.uLightDir) mat.uniforms.uLightDir.value.copy(viewLightDir);
+          }
         }
       }
     }
 
     if (needsPostFX) {
-      const inputTarget = postFX.getInputTarget(width, height, renderer.getPixelRatio());
-      renderer.setRenderTarget(inputTarget);
-      backgroundHost.render(renderer, effectiveBackground, backgroundTime, width, height, assets);
-      renderer.autoClear = false;
-      renderer.render(scene, camera);
-      postFX.composeToScreen(
-        renderer,
-        activeEffects,
-        fxLayer?.adjustmentStrength ?? 100,
-        timeSec,
-        width,
-        height,
-        resolvedGrade,
-        activeShot?.layers ?? [],
-        dofContext,
-      );
+      const fxIndex = activeShot && fxLayer ? activeShot.layers.findIndex((l) => l.id === fxLayer.id) : -1;
+      const topLaneIds =
+        activeShot && fxLayer && !fxLayer.coverLayersOnTopLanes && fxIndex > 0
+          ? new Set(activeShot.layers.slice(0, fxIndex).map((l) => l.id))
+          : null;
+
+      const hiddenTopObjs: THREE.Object3D[] = [];
+      const hiddenBelowObjs: THREE.Object3D[] = [];
+      if (topLaneIds && topLaneIds.size > 0) {
+        scene.traverse((obj) => {
+          const lid = obj.userData.layerId as string | undefined;
+          if (!lid || !obj.visible) return;
+          if (topLaneIds.has(lid)) {
+            obj.visible = false;
+            hiddenTopObjs.push(obj);
+          } else {
+            hiddenBelowObjs.push(obj);
+          }
+        });
+      }
+
+      try {
+        const inputTarget = postFX.getInputTarget(width, height, renderer.getPixelRatio());
+        renderer.setRenderTarget(inputTarget);
+        backgroundHost.render(renderer, effectiveBackground, backgroundTime, width, height, assets);
+        renderer.autoClear = false;
+        renderer.render(scene, camera);
+        postFX.composeToScreen(
+          renderer,
+          activeEffects,
+          fxLayer?.adjustmentStrength ?? 100,
+          timeSec,
+          width,
+          height,
+          resolvedGrade,
+          activeShot?.layers ?? [],
+          dofContext,
+        );
+
+        if (hiddenTopObjs.length > 0) {
+          for (const obj of hiddenBelowObjs) obj.visible = false;
+          for (const obj of hiddenTopObjs) obj.visible = true;
+          renderer.setRenderTarget(null);
+          renderer.clearDepth();
+          renderer.autoClear = false;
+          renderer.render(scene, camera);
+        }
+      } finally {
+        for (const obj of hiddenBelowObjs) obj.visible = true;
+        for (const obj of hiddenTopObjs) obj.visible = true;
+      }
     } else {
       renderer.setRenderTarget(null);
       backgroundHost.render(renderer, effectiveBackground, backgroundTime, width, height, assets);

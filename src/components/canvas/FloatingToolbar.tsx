@@ -153,6 +153,7 @@ export function FloatingToolbar({
             { id: 'arrow', label: 'Arrow', shortcut: '⇧L', icon: 'arrow', dataUi: 'toolbar.shape.arrow', active: activeTool === 'arrow', onSelect: () => setActiveTool('arrow') },
             { id: 'media', label: 'Image or video', icon: 'image', dataUi: 'toolbar.add.media', onSelect: () => setSidebarTab('assets') },
             { id: 'model', label: '3D model', icon: 'layers', dataUi: 'toolbar.add.model', onSelect: () => onAddLayer?.('model') },
+            { id: 'cloner', label: 'Cloner', icon: 'layers', dataUi: 'toolbar.add.cloner', onSelect: () => onAddLayer?.('cloner') },
             { id: 'audio', label: 'Audio', shortcut: '⇧I', icon: 'play', dataUi: 'toolbar.add.audio', onSelect: () => setSidebarTab('assets') },
           ]}
         />

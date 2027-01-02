@@ -53,6 +53,16 @@ export function EditorShell({
   const [leftWidth, setLeftWidth] = useState(initial.left);
   const [rightWidth, setRightWidth] = useState(initial.right);
   const [dockHeight, setDockHeight] = useState(initial.dock);
+  const [viewportWidth, setViewportWidth] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1280,
+  );
+  const [mobilePane, setMobilePane] = useState<'canvas' | 'layers' | 'inspector'>('canvas');
+
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     try {
@@ -65,12 +75,94 @@ export function EditorShell({
     }
   }, [leftWidth, rightWidth, dockHeight]);
 
+  const isCompact = viewportWidth < 768;
+  // On tablet/narrow desktop (768px..1100px), cap sidebar widths so center canvas keeps >= 280px and nothing overflows
+  const minCenter = showCanvas ? 280 : 0;
+  const availableForSidebars = Math.max(0, viewportWidth - minCenter);
+  const rawLeft = showLeftSidebar ? leftWidth : 0;
+  const rawRight = showRightSidebar ? rightWidth : 0;
+  const sidebarSum = rawLeft + rawRight;
+  const scale = sidebarSum > availableForSidebars && sidebarSum > 0 ? availableForSidebars / sidebarSum : 1;
+  const effectiveLeftWidth = showLeftSidebar ? Math.max(160, Math.floor(rawLeft * scale)) : 0;
+  const effectiveRightWidth = showRightSidebar ? Math.max(200, Math.floor(rawRight * scale)) : 0;
+
+  if (isCompact) {
+    return (
+      <div className="relative flex h-svh w-screen flex-col overflow-hidden bg-background text-foreground">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {mobilePane === 'layers' && showLeftSidebar ? (
+            <aside aria-label="Layers and assets sidebar" className="flex h-full w-full flex-col overflow-hidden bg-sidebar">
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{leftSidebar}</div>
+            </aside>
+          ) : mobilePane === 'inspector' && showRightSidebar ? (
+            <aside aria-label="Inspector sidebar" className="flex h-full w-full flex-col overflow-hidden bg-sidebar">
+              {rightInspector}
+            </aside>
+          ) : (
+            <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+              {showCanvas ? (
+                <main className="relative min-h-0 flex-1 overflow-hidden bg-canvas">
+                  {centerViewport}
+                </main>
+              ) : null}
+              {showBottomDock && bottomDock ? (
+                <section
+                  aria-label="Timeline and node graph dock"
+                  style={showCanvas ? { height: Math.min(dockHeight, 220) } : undefined}
+                  className={
+                    showCanvas
+                      ? 'relative isolate flex shrink-0 flex-col overflow-hidden border-t border-border bg-sidebar'
+                      : 'relative isolate flex min-h-0 flex-1 flex-col overflow-hidden bg-sidebar'
+                  }
+                >
+                  {bottomDock}
+                </section>
+              ) : null}
+              {centerCornerOverlay}
+            </div>
+          )}
+        </div>
+
+        <nav
+          aria-label="Mobile workspace switcher"
+          className="flex h-10 shrink-0 items-center justify-around border-t border-border bg-sidebar px-2 text-xs"
+        >
+          {showLeftSidebar ? (
+            <button
+              type="button"
+              onClick={() => setMobilePane('layers')}
+              className={`rounded-md px-3 py-1 font-medium ${mobilePane === 'layers' ? 'bg-secondary text-foreground' : 'text-muted-foreground'}`}
+            >
+              Layers
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => setMobilePane('canvas')}
+            className={`rounded-md px-3 py-1 font-medium ${mobilePane === 'canvas' ? 'bg-secondary text-foreground' : 'text-muted-foreground'}`}
+          >
+            Canvas
+          </button>
+          {showRightSidebar ? (
+            <button
+              type="button"
+              onClick={() => setMobilePane('inspector')}
+              className={`rounded-md px-3 py-1 font-medium ${mobilePane === 'inspector' ? 'bg-secondary text-foreground' : 'text-muted-foreground'}`}
+            >
+              Inspector
+            </button>
+          ) : null}
+        </nav>
+      </div>
+    );
+  }
+
   return (
     <div className="relative flex h-svh w-screen overflow-hidden bg-background text-foreground">
       {showLeftSidebar ? (
         <aside
           aria-label="Layers and assets sidebar"
-          style={{ width: leftWidth }}
+          style={{ width: effectiveLeftWidth }}
           className="relative flex h-full shrink-0 flex-col overflow-hidden border-r border-border bg-sidebar"
         >
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{leftSidebar}</div>
@@ -143,7 +235,7 @@ export function EditorShell({
       {showRightSidebar ? (
         <aside
           aria-label="Inspector sidebar"
-          style={{ width: rightWidth }}
+          style={{ width: effectiveRightWidth }}
           className="relative flex h-full shrink-0 flex-col overflow-hidden border-l border-border bg-sidebar"
         >
           <ResizeHandle

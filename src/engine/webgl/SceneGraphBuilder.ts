@@ -6,6 +6,7 @@ import { createShapeActor } from '@/engine/actors/ShapeActor';
 import { createStagingActor } from '@/engine/actors/StagingActor';
 import { createTextActor } from '@/engine/actors/TextActor';
 import { evaluateLayerAtTime } from '@/engine/animation/evaluator';
+import { computeClonerInstances } from '@/engine/cloner/cloner-layout';
 import { createThreeLight, evaluateLightAtTime, updateThreeLightInPlace } from '@/engine/lighting/LightActor';
 import {
   applyRoomEnvironment,
@@ -13,6 +14,11 @@ import {
   updateRoomEnvironmentInPlace,
 } from '@/engine/lighting/RoomEnvironment';
 import { getCachedVideoTexture } from '@/engine/media/VideoTexturePool';
+import { HEATMAP_DEFAULTS } from '@/engine/shaders/layer-effects/Heatmap';
+import {
+  resolveSurfaceShaderPresetIndex,
+  resolveSurfaceShaderSpeed,
+} from '@/engine/shaders/layer-effects/SurfaceShaders';
 import { applyLayerTransform } from '@/engine/webgl/TransformEngine';
 import { getMaterialSource } from '@/engine/webgl/native-material-source';
 import type { CompNode, LayerNode, MediaAsset, ShotNode } from '@/model/project-document';
@@ -55,7 +61,17 @@ function computeLayerStructuralKey(layer: LayerNode, localTimeSec: number): stri
   const t = layer.transform;
   const text = layer.typography?.text ?? '';
   const deformTick = hasTimeVaryingDeform(layer) ? `|t:${Math.round(localTimeSec * 60)}` : '';
-  return `${t.width.toFixed(1)}|${t.height.toFixed(1)}|${t.depth.toFixed(1)}|${layer.cornerRadius.toFixed(1)}|${text}|shimmer:${layer.textShimmer ? 1 : 0}${deformTick}`;
+  let clonerKey = '';
+  if (layer.type === 'cloner') {
+    const insts = layer.clonerInstances ?? [];
+    let sig = 0;
+    for (let i = 0; i < insts.length; i++) {
+      const it = insts[i];
+      sig += (it.x * 1.3 + it.y * 2.1 + it.z * 0.7 + it.scale * 17 + it.opacity * 11) * (i + 1);
+    }
+    clonerKey = `|cl:${insts.length}:${sig.toFixed(2)}:${layer.cloner?.membersFollowAnimation ? 1 : 0}:${layer.cloner?.pick ?? ''}:${layer.cloner?.arrange.faceCamera ? 1 : 0}:${JSON.stringify(layer.cloner?.arrange ?? {})}:${JSON.stringify(layer.cloner?.effectors ?? [])}`;
+  }
+  return `${t.width.toFixed(1)}|${t.height.toFixed(1)}|${t.depth.toFixed(1)}|${layer.cornerRadius.toFixed(1)}|${text}|shimmer:${layer.textShimmer ? 1 : 0}${deformTick}${clonerKey}`;
 }
 
 function snapshotInitialOpacity(root: THREE.Object3D, layerOpacityPct: number): void {
@@ -122,16 +138,97 @@ function updateLayerVisualsInPlace(
         }
       }
 
-      // Update time-varying per-layer shader uniforms in place (Agent glow, Spectrum)
+      // Update time-varying per-layer shader uniforms in place (Agent glow, Spectrum, Liquid metal, Heatmap, Surface shader)
       const fxAnim = child.userData.fxAnim as
         | { kind: 'agentGlow'; speed: number }
         | { kind: 'spectrum'; baseOffset: number; flow: number }
+        | { kind: 'liquidMetal'; speed: number }
+        | { kind: 'heatmap'; speed: number }
+        | { kind: 'surfaceShader'; speed: number }
         | undefined;
       if (fxAnim && mat instanceof THREE.ShaderMaterial) {
         if (fxAnim.kind === 'agentGlow' && mat.uniforms.uSweepAngle) {
           mat.uniforms.uSweepAngle.value = localTimeSec * fxAnim.speed * 2.4;
         } else if (fxAnim.kind === 'spectrum' && mat.uniforms.uSpectrumOffset) {
           mat.uniforms.uSpectrumOffset.value = fxAnim.baseOffset + fxAnim.flow * localTimeSec;
+        } else if (fxAnim.kind === 'liquidMetal') {
+          const lmFx = evaluated.layerEffects.find((fx) => fx.effectId === 'Liquid metal' && fx.visible);
+          const spd = lmFx ? Number(lmFx.params.speed ?? 1) : fxAnim.speed;
+          if (mat.uniforms.uTime) mat.uniforms.uTime.value = localTimeSec * spd;
+          if (lmFx) {
+            if (mat.uniforms.uColorTint) {
+              const hex = String(lmFx.params.colorTint ?? 'FFFFFF').replace(/^#/, '') || 'FFFFFF';
+              (mat.uniforms.uColorTint.value as THREE.Color).set(`#${hex}`);
+            }
+            if (mat.uniforms.uRepetition) mat.uniforms.uRepetition.value = Number(lmFx.params.repetition ?? 2);
+            if (mat.uniforms.uContour) mat.uniforms.uContour.value = Number(lmFx.params.contour ?? 0.4);
+            if (mat.uniforms.uDistortion) mat.uniforms.uDistortion.value = Number(lmFx.params.distortion ?? 0.07);
+            if (mat.uniforms.uSoftness) mat.uniforms.uSoftness.value = Number(lmFx.params.softness ?? 0.1);
+            if (mat.uniforms.uAngle) mat.uniforms.uAngle.value = Number(lmFx.params.angle ?? 70);
+            if (mat.uniforms.uShiftRed) mat.uniforms.uShiftRed.value = Number(lmFx.params.shiftRed ?? 0.3);
+            if (mat.uniforms.uShiftBlue) mat.uniforms.uShiftBlue.value = Number(lmFx.params.shiftBlue ?? 0.3);
+            if (mat.uniforms.uScale) mat.uniforms.uScale.value = Number(lmFx.params.scale ?? 1);
+          }
+        } else if (fxAnim.kind === 'heatmap') {
+          const hmFx = evaluated.layerEffects.find((fx) => fx.effectId === 'Heatmap' && fx.visible);
+          const spd = hmFx ? Number(hmFx.params.speed ?? HEATMAP_DEFAULTS.speed) : fxAnim.speed;
+          if (mat.uniforms.uTime) mat.uniforms.uTime.value = localTimeSec * spd;
+          if (hmFx) {
+            if (mat.uniforms.uColorBack) {
+              const backHex = String(hmFx.params.colorBack ?? HEATMAP_DEFAULTS.colorBack).replace(/^#/, '') || HEATMAP_DEFAULTS.colorBack;
+              (mat.uniforms.uColorBack.value as THREE.Color).set(`#${backHex}`);
+            }
+            if (mat.uniforms.uColorCount) {
+              mat.uniforms.uColorCount.value = Math.max(1, Math.min(10, Math.round(Number(hmFx.params.colorCount ?? HEATMAP_DEFAULTS.colorCount))));
+            }
+            if (mat.uniforms.uContour) mat.uniforms.uContour.value = Number(hmFx.params.contour ?? HEATMAP_DEFAULTS.contour);
+            if (mat.uniforms.uAngle) mat.uniforms.uAngle.value = Number(hmFx.params.angle ?? HEATMAP_DEFAULTS.angle);
+            if (mat.uniforms.uNoise) mat.uniforms.uNoise.value = Number(hmFx.params.noise ?? HEATMAP_DEFAULTS.noise);
+            if (mat.uniforms.uInnerGlow) mat.uniforms.uInnerGlow.value = Number(hmFx.params.innerGlow ?? HEATMAP_DEFAULTS.innerGlow);
+            if (mat.uniforms.uOuterGlow) mat.uniforms.uOuterGlow.value = Number(hmFx.params.outerGlow ?? HEATMAP_DEFAULTS.outerGlow);
+            if (mat.uniforms.uScale) mat.uniforms.uScale.value = Number(hmFx.params.scale ?? HEATMAP_DEFAULTS.scale);
+            if (mat.uniforms.uRotation) mat.uniforms.uRotation.value = Number(hmFx.params.rotation ?? HEATMAP_DEFAULTS.rotation);
+            if (mat.uniforms.uOffset) {
+              (mat.uniforms.uOffset.value as THREE.Vector2).set(
+                Number(hmFx.params.offsetX ?? HEATMAP_DEFAULTS.offsetX),
+                Number(hmFx.params.offsetY ?? HEATMAP_DEFAULTS.offsetY),
+              );
+            }
+            const colors = mat.uniforms.uColors?.value as THREE.Color[] | undefined;
+            if (colors && colors.length === 10) {
+              const keys = ['color1', 'color2', 'color3', 'color4', 'color5', 'color6', 'color7', 'color8', 'color9', 'color10'] as const;
+              const defs = [
+                HEATMAP_DEFAULTS.color1,
+                HEATMAP_DEFAULTS.color2,
+                HEATMAP_DEFAULTS.color3,
+                HEATMAP_DEFAULTS.color4,
+                HEATMAP_DEFAULTS.color5,
+                HEATMAP_DEFAULTS.color6,
+                HEATMAP_DEFAULTS.color7,
+                HEATMAP_DEFAULTS.color8,
+                HEATMAP_DEFAULTS.color9,
+                HEATMAP_DEFAULTS.color10,
+              ];
+              for (let i = 0; i < 10; i++) {
+                const hex = String(hmFx.params[keys[i]] ?? defs[i]).replace(/^#/, '') || defs[i];
+                colors[i].set(`#${hex}`);
+              }
+            }
+          }
+        } else if (fxAnim.kind === 'surfaceShader') {
+          const ssFx = evaluated.layerEffects.find((fx) => fx.effectId === 'Surface shader' && fx.visible);
+          const spd = ssFx ? resolveSurfaceShaderSpeed(String(ssFx.params.speed ?? '1×')) : fxAnim.speed;
+          if (mat.uniforms.uTime) mat.uniforms.uTime.value = localTimeSec * spd;
+          if (ssFx) {
+            if (mat.uniforms.uPreset) mat.uniforms.uPreset.value = resolveSurfaceShaderPresetIndex(String(ssFx.params.preset ?? 'Liquid metal'));
+            if (mat.uniforms.uRepetition) mat.uniforms.uRepetition.value = Number(ssFx.params.repetition ?? 200);
+            if (mat.uniforms.uContour) mat.uniforms.uContour.value = Number(ssFx.params.contour ?? 71);
+            if (mat.uniforms.uDistortion) mat.uniforms.uDistortion.value = Number(ssFx.params.distortion ?? 7);
+            if (mat.uniforms.uIntensity) mat.uniforms.uIntensity.value = Number(ssFx.params.intensity ?? 20);
+            if (mat.uniforms.uAngle) mat.uniforms.uAngle.value = Number(ssFx.params.angle ?? 70);
+            if (mat.uniforms.uPolish) mat.uniforms.uPolish.value = Number(ssFx.params.polish ?? 90);
+            if (mat.uniforms.uPhase) mat.uniforms.uPhase.value = Number(ssFx.params.phase ?? 256);
+          }
         }
       }
 
@@ -176,6 +273,39 @@ function buildLayerObject(
       applyLayerTransform(childObj, child, idx);
       grp.add(childObj);
     });
+    obj = grp;
+  } else if (layer.type === 'cloner') {
+    const grp = new THREE.Group();
+    grp.name = layer.id;
+    grp.userData.layerId = layer.id;
+    const children = layer.children ?? [];
+    const instances = layer.clonerInstances ?? computeClonerInstances(layer);
+    const faceCamera = Boolean(layer.cloner?.arrange.faceCamera || layer.cloner?.arrange.facing === 'Face camera');
+    if (children.length > 0) {
+      instances.forEach((inst, idx) => {
+        const template = children[inst.childIndex % children.length];
+        if (!template || !template.visible) return;
+        const counterTiltX = faceCamera ? -layer.transform.tiltX : 0;
+        const counterTiltY = faceCamera ? -layer.transform.tiltY : 0;
+        const instanceNode: LayerNode = {
+          ...template,
+          transform: {
+            ...template.transform,
+            x: inst.x,
+            y: inst.y,
+            z: template.transform.z + inst.z,
+            rotation: template.transform.rotation + inst.rotation,
+            tiltX: template.transform.tiltX + inst.tiltX + counterTiltX,
+            tiltY: template.transform.tiltY + inst.tiltY + counterTiltY,
+            scale: template.transform.scale * inst.scale,
+          },
+          opacity: template.opacity * inst.opacity,
+        };
+        const childObj = buildLayerObject(instanceNode, assets, localTimeSec, useLitMaterials);
+        applyLayerTransform(childObj, instanceNode, idx);
+        grp.add(childObj);
+      });
+    }
     obj = grp;
   } else if (layer.type === 'effects' || layer.type === 'audio') {
     const empty = new THREE.Group();
@@ -300,7 +430,7 @@ export function buildShotScene(
 
   // Layer hierarchy (evaluated declaratively at shot-local time)
   shot.layers.forEach((layer, idx) => {
-    const evaluated = evaluateLayerAtTime(layer, localTimeSec);
+    const evaluated = evaluateLayerAtTime(layer, localTimeSec, shot.layers);
     const obj = buildLayerObject(evaluated, assets, localTimeSec, hasCustomLighting);
     applyLayerTransform(obj, evaluated, idx);
     scene.add(obj);
@@ -316,6 +446,7 @@ function updateLayerListInPlace(
   assets: Record<string, MediaAsset>,
   localTimeSec: number,
   useLitMaterials: boolean,
+  shotLayers: LayerNode[],
 ): boolean {
   const byId = new Map<string, THREE.Object3D>();
   for (const child of parent.children) {
@@ -329,12 +460,12 @@ function updateLayerListInPlace(
     const existing = byId.get(layer.id);
     if (!existing) return false;
 
-    const evaluated = evaluateLayerAtTime(layer, localTimeSec);
+    const evaluated = evaluateLayerAtTime(layer, localTimeSec, shotLayers);
 
     if (evaluated.type === 'group') {
       applyLayerTransform(existing, evaluated, idx);
       applyGroupClipPlanes(existing, evaluated);
-      if (evaluated.children && !updateLayerListInPlace(existing, evaluated.children, assets, localTimeSec, useLitMaterials)) {
+      if (evaluated.children && !updateLayerListInPlace(existing, evaluated.children, assets, localTimeSec, useLitMaterials, shotLayers)) {
         return false;
       }
       continue;
@@ -386,7 +517,7 @@ export function updateShotScene(
 
   const localTimeSec = Math.max(0, timeSec - shot.startTime);
   const useLitMaterials = Boolean(scene.userData.useLitMaterials);
-  const updated = updateLayerListInPlace(scene, shot.layers, assets, localTimeSec, useLitMaterials);
+  const updated = updateLayerListInPlace(scene, shot.layers, assets, localTimeSec, useLitMaterials, shot.layers);
   if (!updated) return false;
 
   if (useLitMaterials) {

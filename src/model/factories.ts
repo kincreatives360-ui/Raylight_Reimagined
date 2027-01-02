@@ -4,6 +4,9 @@ import {
   type AnimatableProperty,
   type CameraEndpoint,
   type CameraMoveBlock,
+  type ClonerConfig,
+  type ClonerEffector,
+  type ClonerEffectorType,
   type CompNode,
   type LayerNode,
   type LayerType,
@@ -118,10 +121,68 @@ export function createAnimationBlock(
   };
 }
 
+export function createClonerEffector(type: ClonerEffectorType): ClonerEffector {
+  const base: ClonerEffector = {
+    id: createId('eff'),
+    type,
+    enabled: true,
+    falloff: 'All equally',
+  };
+  if (type === 'Scatter') {
+    base.scatter = 120;
+    base.z = 80;
+    base.rotation = 15;
+  } else if (type === 'Depth') {
+    base.z = 240;
+    base.falloff = 'In order';
+  } else if (type === 'Scale') {
+    base.size = 15;
+    base.falloff = 'In order';
+  } else if (type === 'Sweep in') {
+    base.angle = 0;
+    base.edge = 60;
+    base.lag = 35;
+    base.bounce = 45;
+    base.size = 0;
+    base.opacity = 0;
+  }
+  return base;
+}
+
+export function createDefaultClonerConfig(): ClonerConfig {
+  return {
+    membersFollowAnimation: true,
+    pick: 'Sequential',
+    seed: 1,
+    arrange: {
+      type: 'Columns',
+      count: 12,
+      columns: 4,
+      spacingX: 140,
+      spacingY: 140,
+      radius: 220,
+      perRing: 12,
+      gap: 0,
+      twist: 0,
+      arc: 360,
+      start: 90,
+      frontCount: 1,
+      pathLayerId: null,
+      spread: 100,
+      slide: 0,
+      facing: 'Upright',
+      faceCamera: true,
+      order: 'Layer order',
+    },
+    effectors: [],
+  };
+}
+
 export function createLayer(type: LayerType, name?: string): LayerNode {
   const defaultNames: Record<LayerType, string> = {
     effects: 'Effects',
     group: 'Group',
+    cloner: 'Cloner',
     rectangle: 'Rectangle',
     ellipse: 'Ellipse',
     polygon: 'Polygon',
@@ -192,6 +253,10 @@ export function createLayer(type: LayerType, name?: string): LayerNode {
     base.adjustmentEffects = [];
   } else if (type === 'group') {
     base.children = [];
+  } else if (type === 'cloner') {
+    base.fill = { enabled: false, color: 'D9D9D9', opacity: 100 };
+    base.children = [];
+    base.cloner = createDefaultClonerConfig();
   } else if (type === 'text') {
     base.fill = { enabled: true, color: 'C2C2C2', opacity: 100 };
     base.typography = {

@@ -6,6 +6,7 @@ import { EffectsLayerInspector } from '@/components/inspector/EffectsLayerInspec
 import { RoomLightAnimateTab } from '@/components/inspector/RoomLightAnimateTab';
 import { RoomLightInspector } from '@/components/inspector/RoomLightInspector';
 import { AppearanceSection } from '@/components/inspector/sections/AppearanceSection';
+import { ClonerSection } from '@/components/inspector/sections/ClonerSection';
 import { DeviceFrameSection } from '@/components/inspector/sections/DeviceFrameSection';
 import { FillSection } from '@/components/inspector/sections/FillSection';
 import { LayerExportSection } from '@/components/inspector/sections/LayerExportSection';
@@ -49,7 +50,7 @@ function findShotHeroLayer(shot: ShotNode): LayerNode | null {
   const walk = (layers: LayerNode[]) => {
     for (const l of layers) {
       if (l.type === 'effects' || l.type === 'audio') continue;
-      if (l.type === 'group') {
+      if (l.type === 'group' || l.type === 'cloner') {
         if (l.children && l.children.length > 0) walk(l.children);
         continue;
       }
@@ -350,7 +351,17 @@ export function InspectorRouter({
         />
       ) : null}
 
-      {foundLayer.type !== 'group' && foundLayer.type !== 'image' && foundLayer.type !== 'video' ? (
+      {foundLayer.type === 'cloner' ? (
+        <ClonerSection
+          layer={foundLayer}
+          shotLayers={foundShot.layers}
+          onBeginTx={beginTransaction}
+          onEndTx={onEndTx}
+          onUpdateLayer={updateLayer}
+        />
+      ) : null}
+
+      {foundLayer.type !== 'group' && foundLayer.type !== 'cloner' && foundLayer.type !== 'image' && foundLayer.type !== 'video' ? (
         <FillSection
           layer={foundLayer}
           showKeyframes={showKeyframes}
@@ -359,7 +370,7 @@ export function InspectorRouter({
         />
       ) : null}
 
-      {foundLayer.type !== 'group' ? (
+      {foundLayer.type !== 'group' && foundLayer.type !== 'cloner' ? (
         <>
           <StrokeSection
             layer={foundLayer}

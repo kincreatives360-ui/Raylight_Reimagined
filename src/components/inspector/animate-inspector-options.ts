@@ -26,6 +26,15 @@ export function getAnimOptionsForLayer(layer: LayerNode): AnimMenuOption[] {
       })),
     ];
   }
+  if (layer.type === 'cloner') {
+    return [
+      { property: 'position', label: 'Position' }, { property: 'rotation', label: 'Rotation' },
+      { property: 'tilt', label: 'Tilt' }, { property: 'scale', label: 'Scale' },
+      { property: 'opacity', label: 'Opacity' }, { property: 'arrange', label: 'Arrange' },
+      { property: 'sweep', label: 'Sweep' }, { property: 'followPath', label: 'Follow path' },
+      { property: 'wiggle', label: 'Wiggle' },
+    ];
+  }
   if (layer.type === 'group') {
     return [
       { property: 'position', label: 'Position' }, { property: 'rotation', label: 'Rotation' },
@@ -69,7 +78,7 @@ export function getPresetOptions(layer: LayerNode, slot: 'entrance' | 'exit'): P
       ? ['Fade', 'Blur', 'Slide', 'Focus', 'Rack Focus', 'Wipe', 'Typewriter']
       : ['Fade', 'Blur', 'Slide', 'Focus', 'Rack Focus', 'Wipe'];
   }
-  if (layer.type === 'group' || layer.type === 'effects') return ['Fade', 'Slide', 'Float', 'Scale', 'Wipe'];
+  if (layer.type === 'group' || layer.type === 'cloner' || layer.type === 'effects') return ['Fade', 'Slide', 'Float', 'Scale', 'Wipe'];
   if (layer.type === 'image' || layer.type === 'video') return ['Fade', 'Slide', 'Float', 'Scale', 'Wipe', 'Rack Focus'];
   return ['Fade', 'Slide', 'Float', 'Wipe', 'Rack Focus'];
 }

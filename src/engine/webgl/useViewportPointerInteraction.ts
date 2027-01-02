@@ -299,7 +299,7 @@ export function useViewportPointerInteraction({
         toast.info('Take it out of its device frame to split it.');
         return;
       }
-      if (layer.type === 'group' && activeShot) {
+      if ((layer.type === 'group' || layer.type === 'cloner') && activeShot) {
         const compId = compRef.current.id;
         const shotId = activeShot.id;
         const groupId = layer.id;

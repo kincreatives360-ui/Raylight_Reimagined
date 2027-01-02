@@ -117,7 +117,7 @@ export function ClipBlock({ compId, shotId, layer, pixelsPerSecond }: ClipBlockP
       <ContextMenu>
         <ContextMenuTrigger asChild>
           <div
-            data-ui={layer.type === 'group' ? 'timeline.group-clip-block' : 'timeline.clip-block'}
+            data-ui={layer.type === 'group' || layer.type === 'cloner' ? 'timeline.group-clip-block' : 'timeline.clip-block'}
             onPointerDown={onDown('move')}
             onPointerMove={onMove}
             onPointerUp={onUp(false)}

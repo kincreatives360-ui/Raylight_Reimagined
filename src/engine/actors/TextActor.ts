@@ -1,7 +1,15 @@
 import * as THREE from 'three';
+import { computeHeatmapPad, createHeatmapMaterial, HEATMAP_DEFAULTS } from '@/engine/shaders/layer-effects/Heatmap';
 import { applyPerLayerEffects } from '@/engine/shaders/layer-effects/LayerEffectsApplier';
+import { createLiquidMetalMaterial } from '@/engine/shaders/layer-effects/LiquidMetal';
+import { createSurfaceFieldTexture } from '@/engine/shaders/layer-effects/SurfaceFieldTexture';
+import {
+  createSurfaceShaderMaterial,
+  resolveSurfaceShaderSpeed,
+} from '@/engine/shaders/layer-effects/SurfaceShaders';
 import { renderTextToCanvas } from '@/engine/text/TextLayoutEngine';
 import { applyBlendMode } from '@/engine/webgl/BlendModes';
+import { createLayerMaskTexture } from '@/engine/webgl/MaskRenderer';
 import type { LayerNode } from '@/model/project-document';
 
 const CRISP_TEXT_VERT = /* glsl */ `
@@ -73,9 +81,115 @@ export function createTextActor(layer: LayerNode, useLitMaterial = true, timeSec
     texture.needsUpdate = true;
   }
 
-  const geom = depth > 0.5 ? new THREE.BoxGeometry(w, h, depth) : new THREE.PlaneGeometry(w, h);
-  const mat =
-    useLitMaterial || depth > 0.5
+  const liquidMetalFx = layer.layerEffects.find((fx) => fx.effectId === 'Liquid metal' && fx.visible);
+  const heatmapFx = !liquidMetalFx
+    ? layer.layerEffects.find((fx) => fx.effectId === 'Heatmap' && fx.visible)
+    : undefined;
+  const surfaceShaderFx =
+    !liquidMetalFx && !heatmapFx
+      ? layer.layerEffects.find((fx) => fx.effectId === 'Surface shader' && fx.visible)
+      : undefined;
+  const heatmapPad = heatmapFx
+    ? computeHeatmapPad(Number(heatmapFx.params.outerGlow ?? HEATMAP_DEFAULTS.outerGlow), depth)
+    : 0;
+  const fieldMap =
+    liquidMetalFx || heatmapFx || surfaceShaderFx
+      ? createSurfaceFieldTexture(canvas, 256, heatmapFx && canvas ? heatmapPad * (canvas.width / w) : 0)
+      : null;
+  const alphaMap = liquidMetalFx || heatmapFx || surfaceShaderFx ? createLayerMaskTexture(w, h, layer.mask) : null;
+
+  const geom =
+    depth > 0.5
+      ? new THREE.BoxGeometry(w, h, depth)
+      : new THREE.PlaneGeometry(w + heatmapPad * 2, h + heatmapPad * 2);
+  const mat = liquidMetalFx
+    ? createLiquidMetalMaterial(
+        {
+          colorTint: String(liquidMetalFx.params.colorTint ?? 'FFFFFF'),
+          speed: Number(liquidMetalFx.params.speed ?? 1),
+          repetition: Number(liquidMetalFx.params.repetition ?? 2),
+          contour: Number(liquidMetalFx.params.contour ?? 0.4),
+          distortion: Number(liquidMetalFx.params.distortion ?? 0.07),
+          softness: Number(liquidMetalFx.params.softness ?? 0.1),
+          angle: Number(liquidMetalFx.params.angle ?? 70),
+          shiftRed: Number(liquidMetalFx.params.shiftRed ?? 0.3),
+          shiftBlue: Number(liquidMetalFx.params.shiftBlue ?? 0.3),
+          scale: Number(liquidMetalFx.params.scale ?? 1),
+        },
+        {
+          opacity: layer.opacity / 100,
+          width: w,
+          height: h,
+          isText: true,
+          tMap: texture,
+          tFieldMap: fieldMap,
+          alphaMap,
+          timeSec,
+        },
+      )
+    : heatmapFx
+      ? createHeatmapMaterial(
+          {
+            colorBack: String(heatmapFx.params.colorBack ?? HEATMAP_DEFAULTS.colorBack),
+            colorCount: Number(heatmapFx.params.colorCount ?? HEATMAP_DEFAULTS.colorCount),
+            speed: Number(heatmapFx.params.speed ?? HEATMAP_DEFAULTS.speed),
+            contour: Number(heatmapFx.params.contour ?? HEATMAP_DEFAULTS.contour),
+            angle: Number(heatmapFx.params.angle ?? HEATMAP_DEFAULTS.angle),
+            noise: Number(heatmapFx.params.noise ?? HEATMAP_DEFAULTS.noise),
+            innerGlow: Number(heatmapFx.params.innerGlow ?? HEATMAP_DEFAULTS.innerGlow),
+            outerGlow: Number(heatmapFx.params.outerGlow ?? HEATMAP_DEFAULTS.outerGlow),
+            scale: Number(heatmapFx.params.scale ?? HEATMAP_DEFAULTS.scale),
+            rotation: Number(heatmapFx.params.rotation ?? HEATMAP_DEFAULTS.rotation),
+            offsetX: Number(heatmapFx.params.offsetX ?? HEATMAP_DEFAULTS.offsetX),
+            offsetY: Number(heatmapFx.params.offsetY ?? HEATMAP_DEFAULTS.offsetY),
+            color1: String(heatmapFx.params.color1 ?? HEATMAP_DEFAULTS.color1),
+            color2: String(heatmapFx.params.color2 ?? HEATMAP_DEFAULTS.color2),
+            color3: String(heatmapFx.params.color3 ?? HEATMAP_DEFAULTS.color3),
+            color4: String(heatmapFx.params.color4 ?? HEATMAP_DEFAULTS.color4),
+            color5: String(heatmapFx.params.color5 ?? HEATMAP_DEFAULTS.color5),
+            color6: String(heatmapFx.params.color6 ?? HEATMAP_DEFAULTS.color6),
+            color7: String(heatmapFx.params.color7 ?? HEATMAP_DEFAULTS.color7),
+            color8: String(heatmapFx.params.color8 ?? HEATMAP_DEFAULTS.color8),
+            color9: String(heatmapFx.params.color9 ?? HEATMAP_DEFAULTS.color9),
+            color10: String(heatmapFx.params.color10 ?? HEATMAP_DEFAULTS.color10),
+          },
+          {
+            opacity: layer.opacity / 100,
+            width: w,
+            height: h,
+            pad: heatmapPad,
+            isText: true,
+            tMap: texture,
+            tFieldMap: fieldMap,
+            alphaMap,
+            timeSec,
+          },
+        )
+    : surfaceShaderFx
+    ? createSurfaceShaderMaterial(
+        {
+          preset: String(surfaceShaderFx.params.preset ?? 'Liquid metal'),
+          speed: String(surfaceShaderFx.params.speed ?? '1×'),
+          repetition: Number(surfaceShaderFx.params.repetition ?? 200),
+          contour: Number(surfaceShaderFx.params.contour ?? 71),
+          distortion: Number(surfaceShaderFx.params.distortion ?? 7),
+          intensity: Number(surfaceShaderFx.params.intensity ?? 20),
+          angle: Number(surfaceShaderFx.params.angle ?? 70),
+          polish: Number(surfaceShaderFx.params.polish ?? 90),
+          phase: Number(surfaceShaderFx.params.phase ?? 256),
+        },
+        {
+          opacity: layer.opacity / 100,
+          width: w,
+          height: h,
+          isText: true,
+          tMap: texture,
+          tFieldMap: fieldMap,
+          alphaMap,
+          timeSec,
+        },
+      )
+    : useLitMaterial || depth > 0.5
       ? new THREE.MeshStandardMaterial({
           map: texture ?? null,
           color: texture ? new THREE.Color('#ffffff') : new THREE.Color(`#${layer.fill.color.replace(/^#/, '')}`),
@@ -105,10 +219,33 @@ export function createTextActor(layer: LayerNode, useLitMaterial = true, timeSec
           });
 
   applyBlendMode(mat, layer.blendMode);
-  if (mat instanceof THREE.ShaderMaterial) mat.userData.nativeShaderKind = 'text';
+  if (mat instanceof THREE.ShaderMaterial && !surfaceShaderFx && !liquidMetalFx && !heatmapFx) {
+    mat.userData.nativeShaderKind = 'text';
+  }
 
   const mesh = new THREE.Mesh(geom, mat);
   mesh.userData.layerId = layer.id;
+  if (liquidMetalFx) {
+    mesh.userData.isLiquidMetal = true;
+    mesh.userData.fxAnim = {
+      kind: 'liquidMetal',
+      speed: Number(liquidMetalFx.params.speed ?? 1),
+    };
+  }
+  if (heatmapFx) {
+    mesh.userData.isHeatmap = true;
+    mesh.userData.fxAnim = {
+      kind: 'heatmap',
+      speed: Number(heatmapFx.params.speed ?? HEATMAP_DEFAULTS.speed),
+    };
+  }
+  if (surfaceShaderFx) {
+    mesh.userData.isSurfaceShader = true;
+    mesh.userData.fxAnim = {
+      kind: 'surfaceShader',
+      speed: resolveSurfaceShaderSpeed(String(surfaceShaderFx.params.speed ?? '1×')),
+    };
+  }
   group.add(mesh);
 
   if (texture && layer.textShimmer) {

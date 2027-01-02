@@ -14,7 +14,7 @@ export interface ResolvedDofFocus {
 export function flattenFocusableLayers(layers: LayerNode[]): LayerNode[] {
   const out: LayerNode[] = [];
   for (const l of layers) {
-    if (l.type !== 'effects' && l.type !== 'audio' && l.type !== 'group') {
+    if (l.type !== 'effects' && l.type !== 'audio' && l.type !== 'group' && l.type !== 'cloner') {
       out.push(l);
     }
     if (l.children) {
@@ -54,7 +54,7 @@ export function resolveDofFocusPoint(
   if (focusOn !== 'A point' && shot) {
     const rawLayer = findLayerRecursive(shot.layers, focusOn);
     if (rawLayer) {
-      const evaluated = evaluateLayerAtTime(rawLayer, localTimeSec);
+      const evaluated = evaluateLayerAtTime(rawLayer, localTimeSec, shot.layers);
       const worldPos = new THREE.Vector3(
         evaluated.transform.x,
         -evaluated.transform.y,

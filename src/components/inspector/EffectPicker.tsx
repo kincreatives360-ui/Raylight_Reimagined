@@ -21,6 +21,8 @@ export interface EffectPickerProps {
   onSelect: (effectId: PostEffectId) => void;
   dataUi?: string;
   triggerLabel?: string;
+  ariaLabel?: string;
+  hidePlusIcon?: boolean;
   className?: string;
 }
 
@@ -31,6 +33,8 @@ export function EffectPicker({
   onSelect,
   dataUi = 'sidebar.adjustment.add',
   triggerLabel = '+ Add effect',
+  ariaLabel = 'Add effect',
+  hidePlusIcon = false,
   className,
 }: EffectPickerProps) {
   const [open, setOpen] = useState(false);
@@ -61,10 +65,10 @@ export function EffectPicker({
           data-ui={dataUi}
           size="xs"
           variant="secondary"
-          aria-label="Add effect"
+          aria-label={ariaLabel}
           className={className ?? 'h-5 px-2 text-[10px]'}
         >
-          <Icon name="plus" size={10} />
+          {!hidePlusIcon ? <Icon name="plus" size={10} /> : null}
           <span>{triggerLabel.replace(/^\+\s*/, '')}</span>
         </Button>
       </PopoverTrigger>

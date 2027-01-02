@@ -22,6 +22,7 @@ export interface LayerRowProps {
 const TYPE_ICON: Record<LayerType, IconName> = {
   effects: 'effects',
   group: 'layers',
+  cloner: 'layers',
   rectangle: 'rectangle',
   ellipse: 'ellipse',
   polygon: 'diamond',
@@ -37,6 +38,7 @@ const TYPE_ICON: Record<LayerType, IconName> = {
 const TYPE_COLOR: Record<LayerType, string> = {
   effects: 'var(--color-adjustment)',
   group: 'var(--color-asset-layer)',
+  cloner: 'var(--color-asset-layer)',
   rectangle: 'var(--color-shape)',
   ellipse: 'var(--color-shape)',
   polygon: 'var(--color-shape)',
@@ -77,7 +79,7 @@ export function LayerRow({
     e.preventDefault();
     const rect = e.currentTarget.getBoundingClientRect();
     const ratio = (e.clientY - rect.top) / Math.max(1, rect.height);
-    if (layer.type === 'group' && ratio > 0.25 && ratio < 0.75) {
+    if ((layer.type === 'group' || layer.type === 'cloner') && ratio > 0.25 && ratio < 0.75) {
       setDropMode('inside');
     } else if (ratio < 0.5) {
       setDropMode('before');
