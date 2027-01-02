@@ -6,8 +6,12 @@ import { createShapeActor } from '@/engine/actors/ShapeActor';
 import { createStagingActor } from '@/engine/actors/StagingActor';
 import { createTextActor } from '@/engine/actors/TextActor';
 import { evaluateLayerAtTime } from '@/engine/animation/evaluator';
-import { createThreeLight } from '@/engine/lighting/LightActor';
-import { applyRoomEnvironment } from '@/engine/lighting/RoomEnvironment';
+import { createThreeLight, evaluateLightAtTime, updateThreeLightInPlace } from '@/engine/lighting/LightActor';
+import {
+  applyRoomEnvironment,
+  evaluateRoomAtTime,
+  updateRoomEnvironmentInPlace,
+} from '@/engine/lighting/RoomEnvironment';
 import { getCachedVideoTexture } from '@/engine/media/VideoTexturePool';
 import { applyLayerTransform } from '@/engine/webgl/TransformEngine';
 import { getMaterialSource } from '@/engine/webgl/native-material-source';
@@ -209,8 +213,13 @@ export function buildShotScene(
   const shot = findActiveShot(comp, timeSec);
   if (!shot) return scene;
 
-  const hasActiveRoom = Boolean(shot.room.enabled && shot.room.ambience > 0);
-  const activeUserLights = shot.lights.filter((l) => l.visible && l.intensity > 0);
+  const localTimeSec = Math.max(0, timeSec - shot.startTime);
+  const hasActiveRoom = Boolean(
+    shot.room.enabled && (shot.room.ambience > 0 || (shot.room.animations?.length ?? 0) > 0),
+  );
+  const activeUserLights = shot.lights.filter(
+    (l) => l.visible && (l.intensity > 0 || (l.animations?.length ?? 0) > 0),
+  );
   const hasCustomLighting = hasActiveRoom || activeUserLights.length > 0;
 
   scene.userData.compRef = comp;
@@ -223,12 +232,12 @@ export function buildShotScene(
   if (hasCustomLighting) {
     // User-controlled Room HDRI environment rig (6 environments + PMREM IBL)
     if (hasActiveRoom) {
-      applyRoomEnvironment(scene, shot.room, renderer);
+      applyRoomEnvironment(scene, evaluateRoomAtTime(shot.room, localTimeSec), renderer);
     }
 
     // User-controlled 3D lights (Spot, Point, Area, Sun)
     for (const lightActor of activeUserLights) {
-      const obj = createThreeLight(lightActor);
+      const obj = createThreeLight(evaluateLightAtTime(lightActor, localTimeSec));
       if (obj) scene.add(obj);
     }
   } else {
@@ -236,34 +245,7 @@ export function buildShotScene(
     applyNeutralFallbackLighting(scene);
   }
 
-  // Lit 3D background backdrop plane so Spot / Point / Area / Sun / Room lights illuminate
-  // and cast shadows onto solid color and image backgrounds when custom lighting is active.
-  const effectiveBg = shot.background ?? comp.background;
-  if (effectiveBg.type === 'color' && hasCustomLighting) {
-    const cleanHex = (effectiveBg.hex ?? '000102').replace(/^#/, '');
-    const backdropGeom = new THREE.PlaneGeometry(comp.width * 6, comp.height * 6);
-    const backdropMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(`#${cleanHex}`),
-      roughness: 0.55,
-      metalness: 0.05,
-    });
-    const backdrop = new THREE.Mesh(backdropGeom, backdropMat);
-    backdrop.position.set(0, 0, -240);
-    backdrop.receiveShadow = true;
-    backdrop.userData.isBackgroundBackdrop = true;
-    scene.add(backdrop);
-  } else if (effectiveBg.type === 'image' && hasCustomLighting) {
-    const backdropGeom = new THREE.PlaneGeometry(comp.width * 6, comp.height * 6);
-    const backdropMat = new THREE.ShadowMaterial({ opacity: 0.45 });
-    const backdrop = new THREE.Mesh(backdropGeom, backdropMat);
-    backdrop.position.set(0, 0, -240);
-    backdrop.receiveShadow = true;
-    backdrop.userData.isBackgroundBackdrop = true;
-    scene.add(backdrop);
-  }
-
   // Layer hierarchy (evaluated declaratively at shot-local time)
-  const localTimeSec = Math.max(0, timeSec - shot.startTime);
   shot.layers.forEach((layer, idx) => {
     const evaluated = evaluateLayerAtTime(layer, localTimeSec);
     const obj = buildLayerObject(evaluated, assets, localTimeSec, hasCustomLighting);
@@ -350,10 +332,32 @@ export function updateShotScene(
   const localTimeSec = Math.max(0, timeSec - shot.startTime);
   const useLitMaterials = Boolean(scene.userData.useLitMaterials);
   const updated = updateLayerListInPlace(scene, shot.layers, assets, localTimeSec, useLitMaterials);
-  if (updated) {
-    scene.userData.lastTimeSec = timeSec;
+  if (!updated) return false;
+
+  if (useLitMaterials) {
+    if (shot.room.enabled) {
+      updateRoomEnvironmentInPlace(scene, evaluateRoomAtTime(shot.room, localTimeSec));
+    }
+
+    const lightById = new Map<string, THREE.Object3D>();
+    for (const child of scene.children) {
+      if (typeof child.userData.lightId === 'string') {
+        lightById.set(child.userData.lightId, child);
+      }
+    }
+
+    for (const lightActor of shot.lights) {
+      if (!lightActor.visible || (lightActor.intensity <= 0 && !(lightActor.animations?.length ?? 0))) {
+        continue;
+      }
+      const obj = lightById.get(lightActor.id);
+      if (!obj) return false;
+      updateThreeLightInPlace(obj, evaluateLightAtTime(lightActor, localTimeSec));
+    }
   }
-  return updated;
+
+  scene.userData.lastTimeSec = timeSec;
+  return true;
 }
 
 /**

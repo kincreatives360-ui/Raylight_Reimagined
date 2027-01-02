@@ -4,18 +4,19 @@ import { createDeviceFrameActor } from '@/engine/actors/DeviceFrameActor';
 import { buildShapeGeometry } from '@/engine/actors/shape-geometry';
 import { ALL_STAGING_PRESETS, createStagingActor } from '@/engine/actors/StagingActor';
 import { ALL_DEVICE_FRAME_MODELS } from '@/engine/assets/devices/device-specs';
-import { createThreeLight, kelvinToColor } from '@/engine/lighting/LightActor';
-import { ALL_ROOM_ENVIRONMENTS } from '@/engine/lighting/RoomEnvironment';
+import { createThreeLight, evaluateLightAtTime, kelvinToColor, removeLightFromShot } from '@/engine/lighting/LightActor';
+import { ALL_ROOM_ENVIRONMENTS, evaluateRoomAtTime } from '@/engine/lighting/RoomEnvironment';
 import { createLiquidGlassMaterial } from '@/engine/shaders/layer-effects/LiquidGlass';
 import { PER_LAYER_EFFECTS } from '@/engine/shaders/layer-effects/registry';
 import { formatTypographyText } from '@/engine/text/TextLayoutEngine';
 import { ALL_BLEND_MODES, applyBlendMode } from '@/engine/webgl/BlendModes';
-import { buildShotScene } from '@/engine/webgl/SceneGraphBuilder';
+import { buildShotTrackRows } from '@/components/timeline/TrackGutter';
+import { buildShotScene, updateShotScene } from '@/engine/webgl/SceneGraphBuilder';
 import { nativeEffect } from '@/engine/webgpu/native-effects';
 import { createNativeBlur } from '@/engine/webgpu/native-blur';
 import { nativeGrade } from '@/engine/webgpu/native-grade';
 import { POST_EFFECT_SCHEMAS } from '@/engine/postfx/effect-schemas';
-import { createDefaultComp, createDefaultLight, createEffectNode, createLayer } from '@/model/factories';
+import { createAnimationBlock, createDefaultComp, createDefaultLight, createEffectNode, createLayer } from '@/model/factories';
 import type { PostEffectId } from '@/model/project-document';
 import { createDefaultGrade, type HueCurveMode } from '@/stores/video-grade-store';
 import { parseCubeLut } from '@/engine/postfx/lut-parser';
@@ -56,8 +57,32 @@ export function runStageS04Verification() {
   const cool = kelvinToColor(10000);
   assert.ok(warm.r > warm.b, '3000K is warm red/amber');
   assert.ok(cool.b >= cool.r, '10000K is cool blue');
+  const keyLight = createDefaultLight('Key light');
+  assert.equal(keyLight.name, 'Light');
+  assert.equal(keyLight.isKeyLight, true);
+  assert.equal(keyLight.type, 'Sun');
+  assert.equal(keyLight.intensity, 2.6);
+  assert.equal(keyLight.angle, 49);
+  assert.ok(createThreeLight(keyLight) !== null);
+
   for (const lightType of ['Spot', 'Point', 'Area', 'Sun'] as const) {
-    assert.ok(createThreeLight(createDefaultLight(lightType)) !== null);
+    const actor = createDefaultLight(lightType);
+    actor.shadows = { enabled: true, strength: 35, soft: 50 };
+    const lightObj = createThreeLight(actor);
+    assert.ok(lightObj !== null);
+    if (lightType === 'Spot') {
+      const spot = (lightObj as THREE.Group).children[0] as THREE.SpotLight;
+      assert.equal(spot.shadow.intensity, 0.35);
+      assert.equal(spot.shadow.radius, 4);
+    } else if (lightType === 'Point' || lightType === 'Sun') {
+      const light = lightObj as THREE.PointLight | THREE.DirectionalLight;
+      assert.equal(light.shadow.intensity, 0.35);
+      assert.equal(light.shadow.radius, 4);
+    } else if (lightType === 'Area') {
+      const area = lightObj as THREE.RectAreaLight;
+      assert.equal(area.width, 4 * 120);
+      assert.equal(area.height, 6 * 120);
+    }
   }
 
   // 5. All 7 Blend Modes & 15 Per-Layer Effects incl. Liquid Glass & Image Color Grade (F-036, F-037)
@@ -72,6 +97,88 @@ export function runStageS04Verification() {
   const comp = createDefaultComp('Comp 1');
   const scene = buildShotScene(comp, 0, {});
   assert.ok(scene.children.length >= 4, 'Scene contains Room lights, Spot light, and Shot 1 layers');
+  assert.equal(
+    scene.children.some((c) => Boolean(c.userData.isBackgroundBackdrop)),
+    false,
+    'Backgrounds remain unlit and do not receive cast shadows',
+  );
+
+  // 6b. Room & Light Animations (Ambience, Position, Power, Temp) + In-Place updateShotScene
+  const animComp = createDefaultComp('Anim Comp');
+  const animShot = animComp.shots[0];
+  animShot.room.ambience = 100;
+  const roomAnim = createAnimationBlock('ambience', 0, 1);
+  roomAnim.direction = 'move-away-from-rest';
+  roomAnim.easing = { kind: 'preset', name: 'Linear' };
+  roomAnim.values = { ambience: 20 };
+  animShot.room.animations = [roomAnim];
+  assert.equal(evaluateRoomAtTime(animShot.room, 0).ambience, 100);
+  assert.equal(evaluateRoomAtTime(animShot.room, 0.5).ambience, 60);
+  assert.equal(evaluateRoomAtTime(animShot.room, 1).ambience, 20);
+
+  roomAnim.direction = 'settle-into-rest';
+  assert.equal(evaluateRoomAtTime(animShot.room, 0).ambience, 20);
+  assert.equal(evaluateRoomAtTime(animShot.room, 1).ambience, 100);
+  roomAnim.direction = 'move-away-from-rest';
+
+  const spotLight = animShot.lights[0];
+  spotLight.position = { x: 0, y: 0, z: 1 };
+  spotLight.intensity = 2;
+  spotLight.temperature = 6500;
+  const posAnim = createAnimationBlock('position', 0, 1);
+  posAnim.direction = 'move-away-from-rest';
+  posAnim.easing = { kind: 'preset', name: 'Linear' };
+  posAnim.values = { x: 4, y: -2, z: 3 };
+  const pwrAnim = createAnimationBlock('power', 0, 1);
+  pwrAnim.direction = 'move-away-from-rest';
+  pwrAnim.easing = { kind: 'preset', name: 'Linear' };
+  pwrAnim.values = { power: 6 };
+  const tmpAnim = createAnimationBlock('temp', 0, 1);
+  tmpAnim.direction = 'move-away-from-rest';
+  tmpAnim.easing = { kind: 'preset', name: 'Linear' };
+  tmpAnim.values = { temp: 2500 };
+  spotLight.animations = [posAnim, pwrAnim, tmpAnim];
+
+  const evalMid = evaluateLightAtTime(spotLight, 0.5);
+  assert.equal(evalMid.position.x, 2);
+  assert.equal(evalMid.position.y, -1);
+  assert.equal(evalMid.position.z, 2);
+  assert.equal(evalMid.intensity, 4);
+  assert.equal(evalMid.temperature, 4500);
+
+  const emptyAssets = {};
+  const animScene = buildShotScene(animComp, 0, emptyAssets);
+  const hemiBefore = animScene.children.find((c) => c.userData.isRoomLight === 'hemi') as THREE.HemisphereLight;
+  const lightGroup = animScene.children.find((c) => c.userData.lightId === spotLight.id) as THREE.Group;
+  const spotObj = lightGroup.children[0] as THREE.SpotLight;
+  const hemiStartIntensity = hemiBefore.intensity;
+  const spotStartIntensity = spotObj.intensity;
+  const spotStartX = spotObj.position.x;
+
+  assert.equal(updateShotScene(animScene, animComp, 1, emptyAssets), true, 'updateShotScene updates Room & Light in place');
+  assert.ok(hemiBefore.intensity < hemiStartIntensity * 0.3, 'Room ambience animation updates HemisphereLight in place');
+  assert.ok(spotObj.intensity > spotStartIntensity * 2.5, 'Light power animation updates SpotLight intensity in place');
+  assert.equal(spotObj.position.x, 4 * 120, 'Light position animation updates SpotLight position in place');
+  assert.notEqual(spotObj.position.x, spotStartX);
+
+  const trackRows = buildShotTrackRows(animShot);
+  assert.ok(
+    trackRows.some((r) => r.kind === 'animation' && r.ownerKind === 'room' && r.id === roomAnim.id),
+    'buildShotTrackRows emits sub-row for Room animation',
+  );
+  assert.ok(
+    trackRows.some((r) => r.kind === 'animation' && r.ownerKind === 'light' && r.lightId === spotLight.id && r.id === posAnim.id),
+    'buildShotTrackRows emits sub-rows for Light animations',
+  );
+
+  const extraLight = createDefaultLight('Point');
+  animShot.lights.push(extraLight);
+  animShot.room.enabled = true;
+  removeLightFromShot(animShot, extraLight.id);
+  assert.equal(animShot.room.enabled, true, 'Room stays enabled while at least one light remains');
+  removeLightFromShot(animShot, spotLight.id);
+  assert.equal(animShot.lights.length, 0);
+  assert.equal(animShot.room.enabled, false, 'Room auto-disables when last light is removed');
 
   // Every authored effect must be able to construct its native node graph.
   const input = vec4(0.4, 0.5, 0.6, 1);

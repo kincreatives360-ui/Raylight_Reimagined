@@ -14,7 +14,7 @@ import { cn } from '@/lib/cn';
 import { buildNormalizedEasingPath } from '@/engine/animation/easing';
 import { updateLayerById } from '@/lib/layer-tree-ops';
 import { createId } from '@/model/factories';
-import type { AnimationBlock } from '@/model/project-document';
+import type { AnimationBlock, ShotNode } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
 import { useEditorSettingsStore } from '@/stores/editor-settings-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
@@ -25,9 +25,30 @@ let copiedAnimationBlock: AnimationBlock | null = null;
 export interface AnimationLaneProps {
   compId: string;
   shotId: string;
-  layerId: string;
+  layerId?: string;
+  lightId?: string;
+  ownerKind?: 'layer' | 'room' | 'light';
   block: AnimationBlock;
   pixelsPerSecond: number;
+}
+
+function updateOwnerAnimations(
+  shot: ShotNode,
+  ownerKind: 'layer' | 'room' | 'light',
+  layerId: string | undefined,
+  lightId: string | undefined,
+  fn: (list: AnimationBlock[]) => AnimationBlock[],
+): void {
+  if (ownerKind === 'room') {
+    shot.room.animations = fn(shot.room.animations ?? []);
+  } else if (ownerKind === 'light' && lightId) {
+    const targetLight = shot.lights.find((l) => l.id === lightId);
+    if (targetLight) targetLight.animations = fn(targetLight.animations ?? []);
+  } else if (layerId) {
+    updateLayerById(shot.layers, layerId, (l) => {
+      l.animations = fn(l.animations);
+    });
+  }
 }
 
 /**
@@ -38,6 +59,8 @@ export function AnimationLane({
   compId,
   shotId,
   layerId,
+  lightId,
+  ownerKind = 'layer',
   block,
   pixelsPerSecond,
 }: AnimationLaneProps) {
@@ -47,6 +70,8 @@ export function AnimationLane({
   const abortTransaction = useDocumentStore((s) => s.abortTransaction);
   const selectedBlockIds = useEditorUIStore((s) => s.selectedBlockIds);
   const selectLayer = useEditorUIStore((s) => s.selectLayer);
+  const selectRoom = useEditorUIStore((s) => s.selectRoom);
+  const selectLight = useEditorUIStore((s) => s.selectLight);
   const selectBlock = useEditorUIStore((s) => s.selectBlock);
   const setInspectorTab = useEditorUIStore((s) => s.setInspectorTab);
   const blockCurves = useEditorSettingsStore((s) => s.blockCurves);
@@ -62,7 +87,9 @@ export function AnimationLane({
   const isSelected = selectedBlockIds.includes(block.id);
 
   const focusBlockInInspector = (additive = false) => {
-    selectLayer(layerId);
+    if (ownerKind === 'room') selectRoom();
+    else if (ownerKind === 'light' && lightId) selectLight(lightId);
+    else if (layerId) selectLayer(layerId);
     selectBlock(block.id, { additive });
     setInspectorTab('animate');
   };
@@ -73,9 +100,10 @@ export function AnimationLane({
         .find((c) => c.id === compId)
         ?.shots.find((s) => s.id === shotId);
       if (!shot) return;
-      updateLayerById(shot.layers, layerId, (l) => {
-        const target = l.animations.find((a) => a.id === block.id);
+      updateOwnerAnimations(shot, ownerKind, layerId, lightId, (list) => {
+        const target = list.find((a) => a.id === block.id);
         if (target) fn(target);
+        return list;
       });
     });
   };
@@ -104,9 +132,9 @@ export function AnimationLane({
         .find((c) => c.id === compId)
         ?.shots.find((s) => s.id === shotId);
       if (!shot) return;
-      updateLayerById(shot.layers, layerId, (l) => {
-        const target = l.animations.find((a) => a.id === block.id);
-        if (!target) return;
+      updateOwnerAnimations(shot, ownerKind, layerId, lightId, (list) => {
+        const target = list.find((a) => a.id === block.id);
+        if (!target) return list;
         if (mode === 'move') {
           target.startTime = Math.max(0, Math.round((initStart + dt) * 100) / 100);
         } else if (mode === 'end') {
@@ -116,6 +144,7 @@ export function AnimationLane({
           target.startTime = Math.round(nextStart * 100) / 100;
           target.duration = Math.round((initStart + initDur - nextStart) * 100) / 100;
         }
+        return list;
       });
     });
   };
@@ -253,16 +282,17 @@ export function AnimationLane({
                 if (!shot) return;
                 const localT = t - shot.startTime;
                 if (localT <= block.startTime + 0.1 || localT >= block.startTime + block.duration - 0.1) return;
-                updateLayerById(shot.layers, layerId, (l) => {
-                  const target = l.animations.find((a) => a.id === block.id);
-                  if (!target) return;
+                updateOwnerAnimations(shot, ownerKind, layerId, lightId, (list) => {
+                  const target = list.find((a) => a.id === block.id);
+                  if (!target) return list;
                   const origEnd = target.startTime + target.duration;
                   target.duration = Math.round((localT - target.startTime) * 100) / 100;
                   const second = structuredClone(target);
                   second.id = createId('anim');
                   second.startTime = Math.round(localT * 100) / 100;
                   second.duration = Math.round((origEnd - localT) * 100) / 100;
-                  l.animations.push(second);
+                  list.push(second);
+                  return list;
                 });
               });
             }}
@@ -290,11 +320,12 @@ export function AnimationLane({
                   .find((c) => c.id === compId)
                   ?.shots.find((s) => s.id === shotId);
                 if (!shot || !copiedAnimationBlock) return;
-                updateLayerById(shot.layers, layerId, (l) => {
+                updateOwnerAnimations(shot, ownerKind, layerId, lightId, (list) => {
                   const pasted = structuredClone(copiedAnimationBlock!);
                   pasted.id = createId('anim');
                   pasted.startTime = Math.max(0, Math.round((t - shot.startTime) * 100) / 100);
-                  l.animations.push(pasted);
+                  list.push(pasted);
+                  return list;
                 });
               });
             }}
@@ -310,11 +341,12 @@ export function AnimationLane({
                   .find((c) => c.id === compId)
                   ?.shots.find((s) => s.id === shotId);
                 if (!shot) return;
-                updateLayerById(shot.layers, layerId, (l) => {
+                updateOwnerAnimations(shot, ownerKind, layerId, lightId, (list) => {
                   const copy = structuredClone(block);
                   copy.id = createId('anim');
                   copy.startTime = Math.round((block.startTime + block.duration) * 100) / 100;
-                  l.animations.push(copy);
+                  list.push(copy);
+                  return list;
                 });
               })
             }
@@ -332,9 +364,9 @@ export function AnimationLane({
                   .find((c) => c.id === compId)
                   ?.shots.find((s) => s.id === shotId);
                 if (!shot) return;
-                updateLayerById(shot.layers, layerId, (l) => {
-                  l.animations = l.animations.filter((a) => a.id !== block.id);
-                });
+                updateOwnerAnimations(shot, ownerKind, layerId, lightId, (list) =>
+                  list.filter((a) => a.id !== block.id),
+                );
               })
             }
           >

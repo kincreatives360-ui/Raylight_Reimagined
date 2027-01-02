@@ -1,11 +1,15 @@
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { EffectPicker } from '@/components/inspector/EffectPicker';
 import { EffectSettingsPopover } from '@/components/inspector/EffectSettingsPopover';
 import { EffectStylesDialog } from '@/components/inspector/EffectStylesDialog';
 import { Button } from '@/components/ui/Button';
 import { ColorRow } from '@/components/ui/ColorRow';
 import { Icon } from '@/components/ui/Icon';
+import { Input } from '@/components/ui/Input';
 import { NumberField } from '@/components/ui/NumberField';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover';
+import { ScrollArea } from '@/components/ui/ScrollArea';
 import { Select } from '@/components/ui/Select';
 import { Switch } from '@/components/ui/Switch';
 import { sortPostEffectsCanonical } from '@/engine/postfx/canonical-order';
@@ -15,6 +19,7 @@ import {
 } from '@/engine/shaders/layer-effects/registry';
 import { createEffectNode, createId } from '@/model/factories';
 import type { LayerNode, PerLayerEffectId, PostEffectId } from '@/model/project-document';
+import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
 import { useVideoGradeStore, type GradeLookId } from '@/stores/video-grade-store';
 
@@ -24,19 +29,56 @@ export interface EffectsLayerInspectorProps {
   onUpdateLayer: (label: string, fn: (l: LayerNode) => void) => void;
 }
 
+const EMPTY_EFFECT_STYLES: ReadonlyArray<NonNullable<ReturnType<typeof useDocumentStore.getState>['document']['effectStyles']>[number]> = [];
+
 export function EffectsLayerInspector({
   layer,
   showKeyframes,
   onUpdateLayer,
 }: EffectsLayerInspectorProps) {
   const [stylesOpen, setStylesOpen] = useState(false);
+  const [styleQuery, setStyleQuery] = useState('');
+  const savedStyles = useDocumentStore((s) => s.document.effectStyles) ?? EMPTY_EFFECT_STYLES;
+  const mutateDoc = useDocumentStore((s) => s.mutate);
 
   if (layer.type === 'effects') {
     const effects = layer.adjustmentEffects ?? [];
+    const filteredStyles = savedStyles.filter((st) =>
+      !styleQuery.trim() ? true : st.name.toLowerCase().includes(styleQuery.trim().toLowerCase()),
+    );
     return (
       <div className="space-y-3 text-xs">
         <div className="space-y-1.5 border-b border-border pb-3">
-          <span className="text-[11px] font-semibold">Effects layer</span>
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold">Effects layer</span>
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  data-ui="sidebar.effects.settings"
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="Effects layer settings"
+                >
+                  <Icon name="sliders" size={12} />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-60 space-y-2.5 p-3 text-xs">
+                <div className="font-semibold text-foreground">Effects layer settings</div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-muted-foreground">Cover layers on top lanes</span>
+                  <Switch
+                    aria-label="Cover layers on top lanes"
+                    checked={Boolean(layer.coverLayersOnTopLanes)}
+                    onCheckedChange={(checked) =>
+                      onUpdateLayer('Cover layers on top lanes', (l) => {
+                        l.coverLayersOnTopLanes = checked;
+                      })
+                    }
+                  />
+                </div>
+              </PopoverContent>
+            </Popover>
+          </div>
           <NumberField
             prefix="Strength"
             unit="%"
@@ -49,20 +91,96 @@ export function EffectsLayerInspector({
         </div>
 
         <div className="space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-1">
             <span className="text-[11px] font-semibold">Effects ({effects.length})</span>
-            <EffectPicker
-              dataUi="sidebar.adjustment.add"
-              triggerLabel="Add effect"
-              onSelect={(effectId: PostEffectId) => {
-                const fx = createEffectNode(effectId);
-                onUpdateLayer(`Add ${fx.effectId}`, (l) => {
-                  if (!l.adjustmentEffects) l.adjustmentEffects = [];
-                  l.adjustmentEffects.push(fx);
-                  l.adjustmentEffects = sortPostEffectsCanonical(l.adjustmentEffects);
-                });
-              }}
-            />
+            <div className="flex items-center gap-1">
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button
+                    data-ui="sidebar.effects.styles"
+                    size="xs"
+                    variant="ghost"
+                    className="h-5 px-1.5 text-[10px] text-muted-foreground hover:text-foreground"
+                  >
+                    Effect styles
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-60 space-y-2 p-2.5 text-xs">
+                  <Input
+                    aria-label="Search styles"
+                    placeholder="Search styles…"
+                    value={styleQuery}
+                    onChange={(e) => setStyleQuery(e.target.value)}
+                  />
+                  <ScrollArea className="max-h-40">
+                    {filteredStyles.length === 0 ? (
+                      <p className="py-3 text-center text-[11px] text-muted-foreground">
+                        No effect styles yet
+                      </p>
+                    ) : (
+                      <div className="space-y-1">
+                        {filteredStyles.map((st) => (
+                          <button
+                            key={st.id}
+                            type="button"
+                            onClick={() => {
+                              onUpdateLayer(`Apply ${st.name}`, (l) => {
+                                l.adjustmentEffects = sortPostEffectsCanonical(
+                                  st.effects.map((fx) => ({
+                                    ...structuredClone(fx),
+                                    id: createId('fx'),
+                                  })),
+                                );
+                              });
+                              toast.success(`Applied "${st.name}"`);
+                            }}
+                            className="flex w-full cursor-pointer items-center justify-between rounded-sm px-2 py-1 text-left text-[11px] hover:bg-sidebar-accent"
+                          >
+                            <span className="truncate font-medium text-foreground">{st.name}</span>
+                            <span className="text-[10px] text-muted-foreground">
+                              {st.effects.length} fx
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </ScrollArea>
+                  <Button
+                    data-ui="sidebar.effects.create-style"
+                    size="xs"
+                    variant="secondary"
+                    className="w-full"
+                    disabled={effects.length === 0}
+                    onClick={() => {
+                      const name = `Style ${savedStyles.length + 1}`;
+                      mutateDoc('Create effect style', (draft) => {
+                        if (!draft.effectStyles) draft.effectStyles = [];
+                        draft.effectStyles.push({
+                          id: createId('fxstyle'),
+                          name,
+                          effects: effects.map((fx) => structuredClone(fx)),
+                        });
+                      });
+                      toast.success(`Created "${name}"`);
+                    }}
+                  >
+                    Create effect style
+                  </Button>
+                </PopoverContent>
+              </Popover>
+              <EffectPicker
+                dataUi="sidebar.adjustment.add"
+                triggerLabel="Add effect"
+                onSelect={(effectId: PostEffectId) => {
+                  const fx = createEffectNode(effectId);
+                  onUpdateLayer(`Add ${fx.effectId}`, (l) => {
+                    if (!l.adjustmentEffects) l.adjustmentEffects = [];
+                    l.adjustmentEffects.push(fx);
+                    l.adjustmentEffects = sortPostEffectsCanonical(l.adjustmentEffects);
+                  });
+                }}
+              />
+            </div>
           </div>
 
           <div className="space-y-1">

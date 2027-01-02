@@ -163,19 +163,52 @@ export function ShotTimelineView({ comp, shot, pixelsPerSecond }: ShotTimelineVi
                   />
                 );
               }
-              if (row.kind === 'animation' && row.layer) {
-                const anim = row.layer.animations.find((a) => a.id === row.id);
-                if (!anim) return null;
-                return (
-                  <AnimationLane
-                    key={`anim-${row.id}`}
-                    compId={comp.id}
-                    shotId={shot.id}
-                    layerId={row.layer.id}
-                    block={anim}
-                    pixelsPerSecond={pixelsPerSecond}
-                  />
-                );
+              if (row.kind === 'animation') {
+                if (row.layer) {
+                  const anim = row.layer.animations.find((a) => a.id === row.id);
+                  if (!anim) return null;
+                  return (
+                    <AnimationLane
+                      key={`anim-${row.id}`}
+                      compId={comp.id}
+                      shotId={shot.id}
+                      layerId={row.layer.id}
+                      block={anim}
+                      pixelsPerSecond={pixelsPerSecond}
+                    />
+                  );
+                }
+                if (row.ownerKind === 'room') {
+                  const anim = shot.room.animations?.find((a) => a.id === row.id);
+                  if (!anim) return null;
+                  return (
+                    <AnimationLane
+                      key={`anim-room-${row.id}`}
+                      compId={comp.id}
+                      shotId={shot.id}
+                      ownerKind="room"
+                      block={anim}
+                      pixelsPerSecond={pixelsPerSecond}
+                    />
+                  );
+                }
+                if (row.ownerKind === 'light' && row.lightId) {
+                  const lightOwner = shot.lights.find((l) => l.id === row.lightId);
+                  const anim = lightOwner?.animations?.find((a) => a.id === row.id);
+                  if (!anim || !lightOwner) return null;
+                  return (
+                    <AnimationLane
+                      key={`anim-light-${row.id}`}
+                      compId={comp.id}
+                      shotId={shot.id}
+                      ownerKind="light"
+                      lightId={lightOwner.id}
+                      block={anim}
+                      pixelsPerSecond={pixelsPerSecond}
+                    />
+                  );
+                }
+                return null;
               }
               if (row.kind === 'camera') {
                 return <CameraLane key="cam" compId={comp.id} shot={shot} pixelsPerSecond={pixelsPerSecond} />;

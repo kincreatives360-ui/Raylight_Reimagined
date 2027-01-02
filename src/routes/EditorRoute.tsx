@@ -6,7 +6,6 @@ import { FloatingToolbar } from '@/components/canvas/FloatingToolbar';
 import { FreeOrbitBar } from '@/components/canvas/FreeOrbitBar';
 import { ImageContextPill } from '@/components/canvas/ImageContextPill';
 import { InfiniteCanvas } from '@/components/canvas/InfiniteCanvas';
-import { LightHandlesOverlay } from '@/components/canvas/LightHandlesOverlay';
 import { VectorDrawingOverlay } from '@/components/canvas/VectorDrawingOverlay';
 import { useCanvasModeRules } from '@/components/canvas/ModeController';
 import { ViewportOverlays } from '@/components/canvas/ViewportOverlays';
@@ -423,14 +422,17 @@ export function EditorRoute({
                   activeTool === 'line' ||
                   activeTool === 'arrow' ||
                   activeTool === 'text' ||
-                  activeTool === 'frame'
+                  activeTool === 'frame' ||
+                  activeTool === 'place-spot' ||
+                  activeTool === 'place-point' ||
+                  activeTool === 'place-area' ||
+                  activeTool === 'place-sun'
                     ? 'crosshair'
                     : undefined,
               }}
             >
               <WebGLCanvas comp={activeComp} fullBleedMatte diagnostics showCameraHandles className="h-full w-full" />
               <VectorDrawingOverlay comp={activeComp} shotId={resolveTargetShot(activeComp)?.id ?? null} />
-              <LightHandlesOverlay comp={activeComp} />
             </div>
 
             <CommentPinsOverlay compId={activeComp.id} />

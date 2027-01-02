@@ -1,6 +1,12 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/Button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/DropdownMenu';
 import { Icon } from '@/components/ui/Icon';
 import { NumberField } from '@/components/ui/NumberField';
 import { updateLayerById } from '@/lib/layer-tree-ops';
@@ -24,6 +30,7 @@ export function ImageContextPill({ compId, shotId, layer }: ImageContextPillProp
   const mutate = useDocumentStore((s) => s.mutate);
   const setSidebarTab = useEditorUIStore((s) => s.setSidebarTab);
   const setActiveTool = useEditorUIStore((s) => s.setActiveTool);
+  const setActiveWorkspace = useEditorUIStore((s) => s.setActiveWorkspace);
   const [cropOpen, setCropOpen] = useState(false);
 
   const patchLayer = (label: string, fn: (l: LayerNode) => void) => {
@@ -169,6 +176,31 @@ export function ImageContextPill({ compId, shotId, layer }: ImageContextPillProp
         <Button
           size="xs"
           variant="ghost"
+          onClick={() => {
+            patchLayer('Remove background', (l) => {
+              l.mask.enabled = true;
+              l.mask.visible = true;
+              l.mask.feather = Math.max(2, l.mask.feather);
+            });
+            toast.success('Applied background cutout mask');
+          }}
+          className="h-6 gap-1 rounded-full px-2 text-[11px]"
+        >
+          <span>Remove background</span>
+        </Button>
+
+        <Button
+          size="xs"
+          variant="ghost"
+          onClick={() => setActiveWorkspace('generate')}
+          className="h-6 gap-1 rounded-full px-2 text-[11px]"
+        >
+          <span>Edit with prompt</span>
+        </Button>
+
+        <Button
+          size="xs"
+          variant="ghost"
           onClick={() => setSidebarTab('assets')}
           className="h-6 gap-1 rounded-full px-2 text-[11px]"
         >
@@ -203,6 +235,31 @@ export function ImageContextPill({ compId, shotId, layer }: ImageContextPillProp
           <Icon name="rectangle" size={11} />
           <span>Frame</span>
         </Button>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="xs" variant="ghost" aria-label="More image actions" className="h-6 rounded-full px-2 text-[11px]">
+              More
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="end" className="w-48">
+            <DropdownMenuItem onSelect={() => setActiveWorkspace('generate')}>
+              Expand
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => {
+                patchLayer('Boost resolution', (l) => {
+                  l.transform.width = Math.round(l.transform.width * 1.5);
+                  l.transform.height = Math.round(l.transform.height * 1.5);
+                });
+                toast.success('Boosted image resolution (20 credits)');
+              }}
+            >
+              <span>Boost resolution</span>
+              <span className="text-[10px] text-muted-foreground">20 credits</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </div>
   );

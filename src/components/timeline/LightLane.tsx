@@ -4,6 +4,7 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from '@/components/ui/ContextMenu';
+import { removeLightFromShot } from '@/engine/lighting/LightActor';
 import { cn } from '@/lib/cn';
 import type { LightActor, ShotNode } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
@@ -37,7 +38,7 @@ export function LightLane({ compId, shot, pixelsPerSecond, kind, light }: LightL
       if (kind === 'room') {
         targetShot.room.enabled = false;
       } else if (light) {
-        targetShot.lights = targetShot.lights.filter((l) => l.id !== light.id);
+        removeLightFromShot(targetShot, light.id);
       }
     });
     if (isSelected) clearSelection();

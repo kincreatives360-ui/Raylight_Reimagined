@@ -9,6 +9,7 @@ import {
 import { Icon } from '@/components/ui/Icon';
 import { NumberField } from '@/components/ui/NumberField';
 import { Select } from '@/components/ui/Select';
+import { removeLightFromShot } from '@/engine/lighting/LightActor';
 import { ALL_ROOM_ENVIRONMENTS } from '@/engine/lighting/RoomEnvironment';
 import { createDefaultLight } from '@/model/factories';
 import type { LightActor, LightType, RoomEnvironmentId, ShotNode } from '@/model/project-document';
@@ -81,6 +82,7 @@ export function RoomLightInspector({ compId, shot, mode, light }: RoomLightInspe
                 onSelect={() => {
                   const next = createDefaultLight(opt.type);
                   updateShot(`Add ${opt.type} light`, (s) => {
+                    s.room.enabled = true;
                     s.lights.push(next);
                   });
                   selectLight(next.id);
@@ -162,7 +164,7 @@ export function RoomLightInspector({ compId, shot, mode, light }: RoomLightInspe
               aria-label={`Remove ${item.name}`}
               onClick={() => {
                 updateShot(`Remove ${item.name}`, (s) => {
-                  s.lights = s.lights.filter((x) => x.id !== item.id);
+                  removeLightFromShot(s, item.id);
                 });
                 if (light && item.id === light.id) clearSelection();
               }}
@@ -259,7 +261,7 @@ export function RoomLightInspector({ compId, shot, mode, light }: RoomLightInspe
             aria-label="Remove light"
             onClick={() => {
               updateShot('Remove light', (s) => {
-                s.lights = s.lights.filter((item) => item.id !== light.id);
+                removeLightFromShot(s, light.id);
               });
               clearSelection();
             }}
@@ -269,60 +271,97 @@ export function RoomLightInspector({ compId, shot, mode, light }: RoomLightInspe
         </div>
       </div>
 
-      {/* Type */}
-      <div className="space-y-1">
-        <label className="text-[11px] text-muted-foreground">Type</label>
-        <Select
-          ariaLabel="Light type"
-          value={light.type}
-          options={['Spot', 'Point', 'Area', 'Sun']}
-          onValueChange={(val) =>
-            updateLight('Change light type', (l) => {
-              l.type = val as LightType;
-              l.name = l.type;
-            })
-          }
-          className="h-6"
-        />
-      </div>
+      {/* Type (hidden for Key light preset) */}
+      {!light.isKeyLight ? (
+        <div className="space-y-1">
+          <label className="text-[11px] text-muted-foreground">Type</label>
+          <Select
+            ariaLabel="Light type"
+            value={light.type}
+            options={['Spot', 'Point', 'Area', 'Sun']}
+            onValueChange={(val) =>
+              updateLight('Change light type', (l) => {
+                l.type = val as LightType;
+                l.name = l.type;
+              })
+            }
+            className="h-6"
+          />
+        </div>
+      ) : null}
 
       {/* Position (X, Y) */}
       <div className="space-y-1.5">
         <span className="text-[11px] font-semibold">Position</span>
         <div className="grid grid-cols-2 gap-1.5">
-          <NumberField prefix="X" value={light.position.x} step={0.1} onChange={(x) => updateLight('Light X', (l) => { l.position.x = x; })} />
-          <NumberField prefix="Y" value={light.position.y} step={0.1} onChange={(y) => updateLight('Light Y', (l) => { l.position.y = y; })} />
+          <NumberField prefix="X" value={light.position.x} min={-40} max={40} step={0.1} onChange={(x) => updateLight('Light X', (l) => { l.position.x = x; })} />
+          <NumberField prefix="Y" value={light.position.y} min={-40} max={40} step={0.1} onChange={(y) => updateLight('Light Y', (l) => { l.position.y = y; })} />
         </div>
       </div>
 
-      {/* Depth & Angle (Light) OR Depth + Aim at (Spot) */}
-      {light.type === 'Spot' ? (
-        <>
-          <div className="space-y-1.5">
-            <span className="text-[11px] font-semibold">Depth</span>
-            <NumberField prefix="Z" value={light.position.z} step={0.1} onChange={(z) => updateLight('Light Z', (l) => { l.position.z = z; })} />
-          </div>
-          <div className="space-y-1.5">
-            <span className="text-[11px] font-semibold">Aim at</span>
-            <div className="grid grid-cols-3 gap-1">
-              <NumberField prefix="X" value={light.aimAt.x} step={0.1} onChange={(x) => updateLight('Aim X', (l) => { l.aimAt.x = x; })} />
-              <NumberField prefix="Y" value={light.aimAt.y} step={0.1} onChange={(y) => updateLight('Aim Y', (l) => { l.aimAt.y = y; })} />
-              <NumberField prefix="Z" value={light.aimAt.z} step={0.1} onChange={(z) => updateLight('Aim Z', (l) => { l.aimAt.z = z; })} />
-            </div>
-          </div>
-        </>
-      ) : (
+      {/* Depth & angle (Key light) OR Depth + Aim at (Spot, Area, Sun) OR Depth (Point) */}
+      {light.isKeyLight ? (
         <div className="space-y-1.5">
           <span className="text-[11px] font-semibold">Depth &amp; angle</span>
           <div className="grid grid-cols-2 gap-1.5">
-            <NumberField prefix="Z" value={light.position.z} step={0.1} onChange={(z) => updateLight('Light Z', (l) => { l.position.z = z; })} />
+            <NumberField prefix="Z" value={light.position.z} min={-40} max={40} step={0.1} onChange={(z) => updateLight('Light Z', (l) => { l.position.z = z; })} />
             <div className="flex items-center gap-1">
               <Icon name="angle" size={12} className="shrink-0 text-muted-foreground" />
               <NumberField unit="°" value={light.angle} min={-180} max={180} step={1} onChange={(angle) => updateLight('Light angle', (l) => { l.angle = angle; })} className="flex-1" />
             </div>
           </div>
         </div>
+      ) : (
+        <>
+          <div className="space-y-1.5">
+            <span className="text-[11px] font-semibold">Depth</span>
+            <NumberField prefix="Z" value={light.position.z} min={-40} max={40} step={0.1} onChange={(z) => updateLight('Light Z', (l) => { l.position.z = z; })} />
+          </div>
+          {light.type === 'Spot' || light.type === 'Area' || light.type === 'Sun' ? (
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-semibold">Aim at</span>
+              <div className="grid grid-cols-3 gap-1">
+                <NumberField prefix="X" value={light.aimAt.x} min={-40} max={40} step={0.1} onChange={(x) => updateLight('Aim X', (l) => { l.aimAt.x = x; })} />
+                <NumberField prefix="Y" value={light.aimAt.y} min={-40} max={40} step={0.1} onChange={(y) => updateLight('Aim Y', (l) => { l.aimAt.y = y; })} />
+                <NumberField prefix="Z" value={light.aimAt.z} min={-40} max={40} step={0.1} onChange={(z) => updateLight('Aim Z', (l) => { l.aimAt.z = z; })} />
+              </div>
+            </div>
+          ) : null}
+        </>
       )}
+
+      {/* Size (Area) */}
+      {light.type === 'Area' ? (
+        <div className="space-y-1.5">
+          <span className="text-[11px] font-semibold">Size</span>
+          <div className="grid grid-cols-2 gap-1.5">
+            <NumberField
+              prefix="W"
+              value={light.size?.w ?? 4}
+              min={0.1}
+              max={30}
+              step={0.1}
+              onChange={(w) =>
+                updateLight('Area width', (l) => {
+                  l.size = { w, h: l.size?.h ?? 6 };
+                })
+              }
+            />
+            <NumberField
+              prefix="H"
+              value={light.size?.h ?? 6}
+              min={0.1}
+              max={30}
+              step={0.1}
+              onChange={(h) =>
+                updateLight('Area height', (l) => {
+                  l.size = { w: l.size?.w ?? 4, h };
+                })
+              }
+            />
+          </div>
+        </div>
+      ) : null}
 
       {/* Effect (Intensity + Temperature K) & Color */}
       <div className="space-y-1.5">
@@ -330,53 +369,57 @@ export function RoomLightInspector({ compId, shot, mode, light }: RoomLightInspe
         <div className="grid grid-cols-2 gap-1.5">
           <div className="flex items-center gap-1">
             <Icon name="sun" size={12} className="shrink-0 text-muted-foreground" />
-            <NumberField value={light.intensity} min={0} max={20} step={0.1} onChange={(intensity) => updateLight('Light intensity', (l) => { l.intensity = intensity; })} className="flex-1" />
+            <NumberField value={light.intensity} min={0} max={8} step={0.1} onChange={(intensity) => updateLight('Light intensity', (l) => { l.intensity = intensity; })} className="flex-1" />
           </div>
           <div className="flex items-center gap-1">
             <Icon name="temperature" size={12} className="shrink-0 text-muted-foreground" />
-            <NumberField unit="K" value={light.temperature} min={1000} max={15000} step={100} onChange={(temperature) => updateLight('Light temp', (l) => { l.temperature = temperature; })} className="flex-1" />
+            <NumberField unit="K" value={light.temperature} min={2000} max={10000} step={100} onChange={(temperature) => updateLight('Light temp', (l) => { l.temperature = temperature; })} className="flex-1" />
           </div>
         </div>
         <ColorRow hex={light.color} onChangeHex={(color) => updateLight('Light color', (l) => { l.color = color; })} />
       </div>
 
-      {/* Cone & Range (Spot) */}
+      {/* Cone (Spot) */}
       {light.type === 'Spot' ? (
-        <>
-          <div className="space-y-1.5">
-            <span className="text-[11px] font-semibold">Cone</span>
-            <div className="grid grid-cols-2 gap-1.5">
-              <NumberField prefix="Angle" unit="°" value={light.coneAngle} min={5} max={85} onChange={(coneAngle) => updateLight('Cone angle', (l) => { l.coneAngle = coneAngle; })} />
-              <NumberField prefix="Soft" unit="%" value={light.coneSoft} min={0} max={100} onChange={(coneSoft) => updateLight('Cone soft', (l) => { l.coneSoft = coneSoft; })} />
-            </div>
+        <div className="space-y-1.5">
+          <span className="text-[11px] font-semibold">Cone</span>
+          <div className="grid grid-cols-2 gap-1.5">
+            <NumberField prefix="Angle" unit="°" value={light.coneAngle} min={5} max={120} onChange={(coneAngle) => updateLight('Cone angle', (l) => { l.coneAngle = coneAngle; })} />
+            <NumberField prefix="Soft" unit="%" value={light.coneSoft} min={0} max={100} onChange={(coneSoft) => updateLight('Cone soft', (l) => { l.coneSoft = coneSoft; })} />
           </div>
-          <div className="space-y-1.5">
-            <span className="text-[11px] font-semibold">Range</span>
-            <NumberField prefix="Reach" value={light.reach} min={0} max={50} onChange={(reach) => updateLight('Light reach', (l) => { l.reach = reach; })} />
-          </div>
-        </>
+        </div>
       ) : null}
 
-      {/* Shadows */}
-      <div className="space-y-1.5 border-t border-border pt-2">
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-semibold">Shadows</span>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={light.shadows.enabled ? 'Disable Shadows' : 'Enable Shadows'}
-            onClick={() => updateLight('Toggle shadows', (l) => { l.shadows.enabled = !l.shadows.enabled; })}
-          >
-            <Icon name={light.shadows.enabled ? 'minus' : 'plus'} size={12} />
-          </Button>
+      {/* Range (Spot & Point) */}
+      {light.type === 'Spot' || light.type === 'Point' ? (
+        <div className="space-y-1.5">
+          <span className="text-[11px] font-semibold">Range</span>
+          <NumberField prefix="Reach" value={light.reach} min={0} max={60} onChange={(reach) => updateLight('Light reach', (l) => { l.reach = reach; })} />
         </div>
-        {light.shadows.enabled ? (
-          <div className="grid grid-cols-2 gap-1.5">
-            <NumberField prefix="Strength" unit="%" value={light.shadows.strength} min={0} max={100} onChange={(strength) => updateLight('Shadow strength', (l) => { l.shadows.strength = strength; })} />
-            <NumberField prefix="Soft" unit="%" value={light.shadows.soft} min={0} max={100} onChange={(soft) => updateLight('Shadow soft', (l) => { l.shadows.soft = soft; })} />
+      ) : null}
+
+      {/* Shadows (Spot, Sun, Key light — omitted on Point & Area) */}
+      {light.type === 'Spot' || light.type === 'Sun' || light.isKeyLight ? (
+        <div className="space-y-1.5 border-t border-border pt-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold">Shadows</span>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={light.shadows.enabled ? 'Disable Shadows' : 'Enable Shadows'}
+              onClick={() => updateLight('Toggle shadows', (l) => { l.shadows.enabled = !l.shadows.enabled; })}
+            >
+              <Icon name={light.shadows.enabled ? 'minus' : 'plus'} size={12} />
+            </Button>
           </div>
-        ) : null}
-      </div>
+          {light.shadows.enabled ? (
+            <div className="grid grid-cols-2 gap-1.5">
+              <NumberField prefix="Strength" unit="%" value={light.shadows.strength} min={0} max={100} onChange={(strength) => updateLight('Shadow strength', (l) => { l.shadows.strength = strength; })} />
+              <NumberField prefix="Soft" unit="%" value={light.shadows.soft} min={0} max={100} onChange={(soft) => updateLight('Shadow soft', (l) => { l.shadows.soft = soft; })} />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* Lights Scene List (`Add light` menu + `Room` + scene lights) */}
       {renderLightsSceneList()}

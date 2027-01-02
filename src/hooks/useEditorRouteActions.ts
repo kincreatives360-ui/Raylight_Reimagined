@@ -1,6 +1,11 @@
+import type { MouseEvent } from 'react';
+import * as THREE from 'three';
 import { toast } from 'sonner';
+import { configureCompCamera } from '@/engine/webgl/CameraController';
+import { viewportToNdc } from '@/engine/webgl/camera-coordinates';
+import { resolveCameraFrame } from '@/engine/webgl/camera-frame';
 import { createDefaultLight, createLayer, createProjectDocument, createId } from '@/model/factories';
-import type { CompNode, LayerType, ShotNode } from '@/model/project-document';
+import type { CompNode, LayerType, LightType, ShotNode } from '@/model/project-document';
 import type { WorkspaceId } from '@/router';
 import { useEditorCommands } from '@/hooks/useEditorCommands';
 import { useEditorHotkeys } from '@/hooks/useEditorHotkeys';
@@ -140,9 +145,65 @@ export function useEditorRouteActions({
     toast.success(`Added ${label} layer`);
   };
 
-  const handleViewportClick = () => {
+  const handleViewportClick = (e: MouseEvent<HTMLDivElement>) => {
     const ui = useEditorUIStore.getState();
     if (!inComp || !activeComp) return;
+    if (
+      ui.activeTool === 'place-spot' ||
+      ui.activeTool === 'place-point' ||
+      ui.activeTool === 'place-area' ||
+      ui.activeTool === 'place-sun'
+    ) {
+      if (activeComp.shots.length === 0) return;
+      const lightType: LightType =
+        ui.activeTool === 'place-spot'
+          ? 'Spot'
+          : ui.activeTool === 'place-point'
+            ? 'Point'
+            : ui.activeTool === 'place-area'
+              ? 'Area'
+              : 'Sun';
+      const rect = e.currentTarget.getBoundingClientRect();
+      let lx = 1.4;
+      let ly = -5.7;
+      if (rect.width > 0 && rect.height > 0) {
+        const view = new THREE.PerspectiveCamera();
+        const time = usePlaybackStore.getState().getPreviewTime();
+        const frame = resolveCameraFrame(activeComp, time);
+        const orbit = { ...ui.freeOrbit, ...ui.viewportPan, pinnedCamera: ui.pinnedCamera };
+        configureCompCamera(view, activeComp.width, activeComp.height, activeComp.lensMm, orbit, frame.camera, {
+          width: rect.width,
+          height: rect.height,
+          paddingPx: 12,
+        });
+        const ndc = viewportToNdc(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height);
+        const ray = new THREE.Raycaster();
+        ray.setFromCamera(ndc, view);
+        const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), new THREE.Vector3());
+        if (hit) {
+          lx = Math.round((hit.x / 120) * 100) / 100;
+          ly = Math.round((-hit.y / 120) * 100) / 100;
+        }
+      }
+      const light = createDefaultLight(lightType);
+      light.position.x = lx;
+      light.position.y = ly;
+      light.aimAt.x = Math.round(lx * 0.35 * 100) / 100;
+      light.aimAt.y = Math.round(ly * 0.35 * 100) / 100;
+      let targetName = 'Shot';
+      mutate(`Add ${lightType} light`, (draft) => {
+        const comp = draft.canvas.comps.find((candidate) => candidate.id === activeComp.id);
+        const shot = resolveTargetShot(comp);
+        if (!shot) return;
+        targetName = shot.name;
+        shot.room.enabled = true;
+        shot.lights.push(light);
+      });
+      ui.selectLight(light.id);
+      setActiveTool('select');
+      toast.success(`Added ${lightType} light to ${targetName}`);
+      return;
+    }
     if (ui.activeTool === 'comment') {
       const now = new Date().toISOString();
       mutate('Add comment pin', (draft) => {
@@ -176,17 +237,17 @@ export function useEditorRouteActions({
     toast.success('Added Effects adjustment layer');
   };
 
-  const handleAddLight = (type: 'Room' | 'Spot' | 'Point' | 'Area' | 'Sun') => {
+  const handleAddLight = (type: 'Room' | 'Spot' | 'Point' | 'Area' | 'Sun' | 'Key light') => {
     if (!activeComp || activeComp.shots.length === 0) return;
     let targetName = 'Shot';
     let createdLightId: string | null = null;
-    mutate(`Add ${type} light`, (draft) => {
+    mutate(`Add ${type}`, (draft) => {
       const comp = draft.canvas.comps.find((candidate) => candidate.id === activeComp.id);
       const shot = resolveTargetShot(comp);
       if (!shot) return;
       targetName = shot.name;
-      if (type === 'Room') shot.room.enabled = true;
-      else {
+      shot.room.enabled = true;
+      if (type !== 'Room') {
         const light = createDefaultLight(type);
         createdLightId = light.id;
         shot.lights.push(light);
@@ -194,7 +255,7 @@ export function useEditorRouteActions({
     });
     if (type === 'Room') useEditorUIStore.getState().selectRoom();
     else if (createdLightId) useEditorUIStore.getState().selectLight(createdLightId);
-    toast.success(`Added ${type} light to ${targetName}`);
+    toast.success(`Added ${type} to ${targetName}`);
   };
 
   const handleExecuteCommand = useEditorCommands({

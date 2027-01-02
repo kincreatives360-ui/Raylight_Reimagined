@@ -4,6 +4,7 @@ import {
   subscribeTimelineScrollTop,
 } from '@/components/timeline/timeline-scroll-sync';
 import { Icon } from '@/components/ui/Icon';
+import { removeLightFromShot } from '@/engine/lighting/LightActor';
 import { cn } from '@/lib/cn';
 import { updateLayerById } from '@/lib/layer-tree-ops';
 import type { LayerNode, ShotNode } from '@/model/project-document';
@@ -17,6 +18,7 @@ export interface FlattenedTrackRow {
   depth: number;
   layer?: LayerNode;
   lightId?: string;
+  ownerKind?: 'layer' | 'room' | 'light';
 }
 
 function findLayerRecursive(layers: LayerNode[], targetId: string): LayerNode | null {
@@ -51,9 +53,17 @@ export function buildShotTrackRows(
     walk(shot.layers, 0);
   }
   rows.push({ kind: 'camera', id: 'camera', label: 'Camera', depth: 0 });
-  if (shot.room.enabled) rows.push({ kind: 'room', id: 'room', label: 'Room', depth: 0 });
+  if (shot.room.enabled) {
+    rows.push({ kind: 'room', id: 'room', label: 'Room', depth: 0 });
+    for (const anim of shot.room.animations ?? []) {
+      rows.push({ kind: 'animation', id: anim.id, label: anim.property, depth: 1, ownerKind: 'room' });
+    }
+  }
   for (const light of shot.lights) {
     rows.push({ kind: 'light', id: light.id, label: light.name, depth: 0, lightId: light.id });
+    for (const anim of light.animations ?? []) {
+      rows.push({ kind: 'animation', id: anim.id, label: anim.property, depth: 1, lightId: light.id, ownerKind: 'light' });
+    }
   }
   return rows;
 }
@@ -124,7 +134,7 @@ export function TrackGutter({ compId, shot }: TrackGutterProps) {
         .find((c) => c.id === compId)
         ?.shots.find((s) => s.id === shot.id);
       if (!targetShot) return;
-      targetShot.lights = targetShot.lights.filter((l) => l.id !== lightId);
+      removeLightFromShot(targetShot, lightId);
     });
     if (selectedLightId === lightId) clearSelection();
   };
@@ -179,8 +189,10 @@ export function TrackGutter({ compId, shot }: TrackGutterProps) {
             data-ui={row.kind === 'layer' ? 'timeline.gutter.layer-row' : 'timeline.gutter.track-row'}
             onClick={() => {
               if (row.kind === 'layer') selectLayer(row.id);
-              else if (row.kind === 'animation' && row.layer) {
-                selectLayer(row.layer.id);
+              else if (row.kind === 'animation') {
+                if (row.layer) selectLayer(row.layer.id);
+                else if (row.ownerKind === 'room') selectRoom();
+                else if (row.ownerKind === 'light' && row.lightId) selectLight(row.lightId);
                 selectBlock(row.id);
                 setInspectorTab('animate');
               } else if (row.kind === 'room') selectRoom();
@@ -209,7 +221,16 @@ export function TrackGutter({ compId, shot }: TrackGutterProps) {
               ) : row.kind === 'camera' ? (
                 <Icon name="camera-zoom" size={14} className="shrink-0 text-[var(--color-camera-zoom)]" />
               ) : row.kind === 'animation' ? (
-                <Icon name="diamond" size={11} className="shrink-0 text-[var(--color-animation)]" />
+                <Icon
+                  name="diamond"
+                  size={11}
+                  className={cn(
+                    'shrink-0',
+                    row.ownerKind === 'room' || row.ownerKind === 'light'
+                      ? 'text-[var(--color-light-key)]'
+                      : 'text-[var(--color-animation)]',
+                  )}
+                />
               ) : isEffects ? (
                 <Icon name="effects" size={14} className="shrink-0 text-[var(--color-adjustment)]" />
               ) : isText ? (

@@ -108,12 +108,56 @@ export function LayerContextMenu({
           <span>Group</span>
           <span className="font-mono text-[10px] text-muted-foreground">⌘G</span>
         </ContextMenuItem>
-        <ContextMenuItem onSelect={() => toast.info('Flatten layer')}>
+        <ContextMenuItem
+          onSelect={() => {
+            runOnShot('Flatten layer', (shot) => {
+              updateLayerById(shot.layers, layer.id, (l) => {
+                if (l.type === 'group' && l.children?.length) {
+                  l.children = undefined;
+                  l.type = 'rectangle';
+                }
+                l.name = `${l.name} (Flattened)`;
+              });
+            });
+            toast.success(`Flattened ${layer.name}`);
+          }}
+        >
           <span>Flatten</span>
           <span className="font-mono text-[10px] text-muted-foreground">⌘E</span>
         </ContextMenuItem>
-        <ContextMenuItem onSelect={() => toast.info('Combine shapes')}>Combine</ContextMenuItem>
-        <ContextMenuItem disabled={!layer.stroke.enabled}>
+        <ContextMenuItem
+          onSelect={() => {
+            const ids = selectedLayerIds.includes(layer.id) ? selectedLayerIds : [layer.id];
+            runOnShot('Combine shapes', (shot) => {
+              if (ids.length > 1) {
+                const grp = groupLayersInShot(shot, ids);
+                if (grp) {
+                  grp.name = 'Combined shape';
+                  selectLayer(grp.id);
+                }
+              }
+            });
+            toast.success('Combined shape selection');
+          }}
+        >
+          Combine
+        </ContextMenuItem>
+        <ContextMenuItem
+          disabled={!layer.stroke.enabled}
+          onSelect={() => {
+            runOnShot('Outline stroke', (shot) => {
+              updateLayerById(shot.layers, layer.id, (l) => {
+                if (!l.stroke.enabled) return;
+                const expand = Math.max(0, l.stroke.width * 2);
+                l.transform.width += expand;
+                l.transform.height += expand;
+                l.fill = { enabled: true, color: l.stroke.color, opacity: l.stroke.opacity };
+                l.stroke.enabled = false;
+              });
+            });
+            toast.success(`Outlined stroke on ${layer.name}`);
+          }}
+        >
           <span>Outline stroke</span>
           <span className="font-mono text-[10px] text-muted-foreground">⌥⌘O</span>
         </ContextMenuItem>

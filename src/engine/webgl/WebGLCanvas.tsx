@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { SelectionOverlay } from '@/components/canvas/SelectionOverlay';
 import { CameraHandlesOverlay } from '@/components/canvas/CameraHandlesOverlay';
 import { CameraFrustumOverlay } from '@/components/canvas/CameraFrustumOverlay';
+import { LightHandlesOverlay } from '@/components/canvas/LightHandlesOverlay';
 import { computeCompMatteRect, type OrbitOffset } from '@/engine/webgl/CameraController';
 import { useViewportPointerInteraction } from '@/engine/webgl/useViewportPointerInteraction';
 import { useWebGLCanvasLifecycle } from '@/engine/webgl/useWebGLCanvasLifecycle';
@@ -211,6 +212,15 @@ export function WebGLCanvas({
         <CameraFrustumOverlay comp={comp}
           orbit={orbit}
           width={viewportSize.width} height={viewportSize.height} fullBleed={fullBleedMatte} />
+      ) : null}
+      {interactive && showCameraHandles ? (
+        <LightHandlesOverlay
+          comp={comp}
+          orbit={orbit}
+          viewportWidth={viewportSize.width}
+          viewportHeight={viewportSize.height}
+          fullBleedMatte={fullBleedMatte}
+        />
       ) : null}
     </div>
   );

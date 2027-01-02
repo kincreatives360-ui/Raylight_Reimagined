@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { evaluateEasing } from '@/engine/animation/easing';
 import type { RoomActor, RoomEnvironmentId } from '@/model/project-document';
 
 export const ALL_ROOM_ENVIRONMENTS: readonly RoomEnvironmentId[] = [
@@ -93,6 +94,30 @@ export function disposeRoomEnvironments(renderer: THREE.WebGLRenderer): void {
 }
 
 /**
+ * Evaluates a `RoomActor`'s declarative `animations` (`ambience`) at shot-local time `localTimeSec`
+ * using absolute targets (`lerp(rest, target, factor)`).
+ */
+export function evaluateRoomAtTime(room: RoomActor, localTimeSec: number): RoomActor {
+  const animations = room.animations;
+  if (!animations || animations.length === 0) return room;
+
+  let ambience = room.ambience;
+  for (const block of animations) {
+    if (block.property !== 'ambience') continue;
+    const dur = Math.max(0.001, block.duration);
+    const end = block.startTime + dur;
+    const rawProgress =
+      localTimeSec <= block.startTime ? 0 : localTimeSec >= end ? 1 : (localTimeSec - block.startTime) / dur;
+    const eased = evaluateEasing(block.easing, rawProgress, block.duration);
+    const factor = block.direction === 'settle-into-rest' ? 1 - eased : eased;
+    const target = typeof block.values.ambience === 'number' ? block.values.ambience : ambience;
+    ambience = Math.min(200, Math.max(0, ambience + (target - ambience) * factor));
+  }
+
+  return { ...room, ambience };
+}
+
+/**
  * Adds Raylight's `Room` environment rig (6 observed environments scaled by `Ambience %`)
  * into a Three.js Scene, attaching both directional/hemi fill and procedural PMREM IBL
  * so metallic device frames and Liquid Glass have realistic reflections.
@@ -107,10 +132,12 @@ export function applyRoomEnvironment(
   const scale = Math.max(0, room.ambience / 100) * rig.baseIntensity;
 
   const hemi = new THREE.HemisphereLight(rig.skyHex, rig.groundHex, scale * 0.9);
+  hemi.userData.isRoomLight = 'hemi';
   scene.add(hemi);
 
   const rim = new THREE.DirectionalLight(rig.rimHex, scale * 0.65);
   rim.position.set(-700, 450, -500);
+  rim.userData.isRoomLight = 'rim';
   scene.add(rim);
 
   if (renderer) {
@@ -119,5 +146,25 @@ export function applyRoomEnvironment(
       scene.environment = envTex;
       scene.environmentIntensity = Math.min(2.0, scale);
     }
+  }
+}
+
+/**
+ * Updates an existing scene's Room environment intensities in place from an evaluated `RoomActor`.
+ */
+export function updateRoomEnvironmentInPlace(scene: THREE.Scene, room: RoomActor): void {
+  const rig = ROOM_RIGS[room.environment] ?? ROOM_RIGS.Studio;
+  const scale = room.enabled ? Math.max(0, room.ambience / 100) * rig.baseIntensity : 0;
+
+  for (const child of scene.children) {
+    if (child.userData.isRoomLight === 'hemi' && child instanceof THREE.HemisphereLight) {
+      child.intensity = scale * 0.9;
+    } else if (child.userData.isRoomLight === 'rim' && child instanceof THREE.DirectionalLight) {
+      child.intensity = scale * 0.65;
+    }
+  }
+
+  if (scene.environment) {
+    scene.environmentIntensity = Math.min(2.0, scale);
   }
 }

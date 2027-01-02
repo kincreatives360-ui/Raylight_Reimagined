@@ -331,7 +331,12 @@ export interface LayerNode {
   textShimmer?: { phase: number; intensity: number };
   layerEffects: PerLayerEffectInstance[];
   adjustmentStrength?: number;
+  coverLayersOnTopLanes?: boolean;
   adjustmentEffects?: PostEffectNode[];
+  constraints?: {
+    horizontal: 'Left' | 'Right' | 'Left & right' | 'Center' | 'Scale';
+    vertical: 'Top' | 'Bottom' | 'Top & bottom' | 'Center' | 'Scale';
+  };
   animations: AnimationBlock[];
   entrance?: PresetAnimation | null;
   exit?: PresetAnimation | null;
@@ -349,6 +354,7 @@ export interface LightActor {
   id: string;
   type: LightType;
   name: string;
+  isKeyLight?: boolean;
   visible: boolean;
   position: { x: number; y: number; z: number };
   angle: number;
@@ -359,6 +365,7 @@ export interface LightActor {
   coneAngle: number;
   coneSoft: number;
   reach: number;
+  size?: { w: number; h: number };
   shadows: { enabled: boolean; strength: number; soft: number };
   animations?: AnimationBlock[];
 }
@@ -477,6 +484,12 @@ export interface VersionSnapshot {
   document: ProjectDocument;
 }
 
+export interface SavedEffectStyle {
+  id: string;
+  name: string;
+  effects: PostEffectNode[];
+}
+
 export interface ProjectDocument {
   id: string;
   schemaVersion: number;
@@ -496,4 +509,5 @@ export interface ProjectDocument {
   };
   assets: Record<string, MediaAsset>;
   comments: CommentThread[];
+  effectStyles?: SavedEffectStyle[];
 }

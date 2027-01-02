@@ -8,6 +8,7 @@ import { RoomLightInspector } from '@/components/inspector/RoomLightInspector';
 import { AppearanceSection } from '@/components/inspector/sections/AppearanceSection';
 import { DeviceFrameSection } from '@/components/inspector/sections/DeviceFrameSection';
 import { FillSection } from '@/components/inspector/sections/FillSection';
+import { LayerExportSection } from '@/components/inspector/sections/LayerExportSection';
 import { LayoutSection } from '@/components/inspector/sections/LayoutSection';
 import { MaskSection } from '@/components/inspector/sections/MaskSection';
 import { PositionSection } from '@/components/inspector/sections/PositionSection';
@@ -382,7 +383,11 @@ export function InspectorRouter({
         onUpdateLayer={updateLayer}
       />
 
-      {isShotLevelSelection ? (
+      {!showKeyframes ? (
+        <LayerExportSection layer={foundLayer} onOpenExport={onOpenExport} />
+      ) : null}
+
+      {isShotLevelSelection && showKeyframes ? (
         <ShotFooterSections
           comp={comp}
           shot={foundShot}

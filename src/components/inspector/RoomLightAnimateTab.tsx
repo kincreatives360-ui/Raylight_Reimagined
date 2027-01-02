@@ -19,6 +19,8 @@ import type {
   ShotNode,
 } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
+import { useEditorUIStore } from '@/stores/editor-ui-store';
+import { usePlaybackStore } from '@/stores/playback-store';
 
 const ALL_17_EASINGS: readonly EasingPresetName[] = [
   'Hold', 'Linear', 'Ease in', 'Ease out', 'Ease in and out', 'Ease in expo', 'Ease out expo',
@@ -84,12 +86,25 @@ export function RoomLightAnimateTab({ compId, shot, mode, light }: RoomLightAnim
               <DropdownMenuItem
                 key={opt.prop}
                 onSelect={() => {
-                  const block = createAnimationBlock(opt.prop, 0, 1.5);
+                  const localT = Math.max(
+                    0,
+                    Math.round((usePlaybackStore.getState().currentTime - shot.startTime) * 100) / 100,
+                  );
+                  const block = createAnimationBlock(opt.prop, localT, 0.5);
+                  block.direction = 'move-away-from-rest';
+                  block.easing = { kind: 'preset', name: 'Ease in and out' };
                   if (opt.prop === 'ambience') block.values = { ambience: shot.room.ambience };
                   if (opt.prop === 'power') block.values = { power: light?.intensity ?? 2.6 };
                   if (opt.prop === 'temp') block.values = { temp: light?.temperature ?? 6500 };
-                  if (opt.prop === 'position') block.values = { x: 0, y: 0, z: 0 };
+                  if (opt.prop === 'position') {
+                    block.values = {
+                      x: light?.position.x ?? 0,
+                      y: light?.position.y ?? 0,
+                      z: light?.position.z ?? 0,
+                    };
+                  }
                   updateAnimations(`Add ${opt.label} animation`, (list) => [...list, block]);
+                  useEditorUIStore.getState().selectBlock(block.id);
                 }}
               >
                 {opt.label}
@@ -160,7 +175,7 @@ export function RoomLightAnimateTab({ compId, shot, mode, light }: RoomLightAnim
                 prefix="Power"
                 value={Number(block.values.power ?? 2.6)}
                 min={0}
-                max={20}
+                max={8}
                 step={0.1}
                 onChange={(v) => patchBlock('Power value', (b) => { b.values.power = v; })}
               />
@@ -169,8 +184,8 @@ export function RoomLightAnimateTab({ compId, shot, mode, light }: RoomLightAnim
                 prefix="Temp"
                 unit="K"
                 value={Number(block.values.temp ?? 6500)}
-                min={1000}
-                max={15000}
+                min={2000}
+                max={10000}
                 step={100}
                 onChange={(v) => patchBlock('Temp value', (b) => { b.values.temp = v; })}
               />

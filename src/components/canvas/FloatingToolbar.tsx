@@ -9,7 +9,7 @@ import { useWebGLStore } from '@/stores/webgl-store';
 
 export interface FloatingToolbarProps {
   inComp: boolean;
-  onAddLight?: (type: 'Room' | 'Spot' | 'Point' | 'Area' | 'Sun') => void;
+  onAddLight?: (type: 'Room' | 'Spot' | 'Point' | 'Area' | 'Sun' | 'Key light') => void;
   onAddEffectsLayer?: () => void;
   onAddLayer?: (type: LayerType) => void;
   onOpenCommandMenu?: () => void;
@@ -236,15 +236,21 @@ export function FloatingToolbar({
               primaryDataUi="toolbar.add.effects-layer"
               menuLabel="Effects layer and light tools"
               menuDataUi="toolbar.add.effects-layer.menu"
-              active={activeTool === 'effects-layer'}
+              active={
+                activeTool === 'effects-layer' ||
+                activeTool === 'place-spot' ||
+                activeTool === 'place-point' ||
+                activeTool === 'place-area' ||
+                activeTool === 'place-sun'
+              }
               onPrimaryClick={() => onAddEffectsLayer?.()}
               items={[
                 { id: 'fx', label: 'Effects layer', shortcut: 'E', icon: 'effects', dataUi: 'toolbar.add.effects-layer', onSelect: () => onAddEffectsLayer?.() },
-                { id: 'room', label: 'Room', icon: 'room-lamp', dataUi: 'toolbar.light.room', onSelect: () => onAddLight?.('Room') },
-                { id: 'spot', label: 'Spot', icon: 'light-spot', dataUi: 'toolbar.light.spot', onSelect: () => onAddLight?.('Spot') },
-                { id: 'point', label: 'Point', icon: 'light-point', dataUi: 'toolbar.light.point', onSelect: () => onAddLight?.('Point') },
-                { id: 'area', label: 'Area', icon: 'light-area', dataUi: 'toolbar.light.area', onSelect: () => onAddLight?.('Area') },
-                { id: 'sun', label: 'Sun', icon: 'sun', dataUi: 'toolbar.light.directional', onSelect: () => onAddLight?.('Sun') },
+                { id: 'spot', label: 'Spot', icon: 'light-spot', dataUi: 'toolbar.light.spot', active: activeTool === 'place-spot', onSelect: () => setActiveTool('place-spot') },
+                { id: 'point', label: 'Point', icon: 'light-point', dataUi: 'toolbar.light.point', active: activeTool === 'place-point', onSelect: () => setActiveTool('place-point') },
+                { id: 'area', label: 'Area', icon: 'light-area', dataUi: 'toolbar.light.area', active: activeTool === 'place-area', onSelect: () => setActiveTool('place-area') },
+                { id: 'sun', label: 'Sun', icon: 'sun', dataUi: 'toolbar.light.directional', active: activeTool === 'place-sun', onSelect: () => setActiveTool('place-sun') },
+                { id: 'key-light', label: 'Key light', icon: 'light-bulb', dataUi: 'toolbar.light.key', onSelect: () => onAddLight?.('Key light') },
               ]}
             />
           </>

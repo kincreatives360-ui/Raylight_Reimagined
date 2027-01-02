@@ -61,6 +61,41 @@ export function TypographySection({
         />
       </div>
 
+      {/* Constraints */}
+      <div className="space-y-1.5">
+        <span className="text-[11px] font-semibold text-foreground">Constraints</span>
+        <div className="grid grid-cols-2 gap-1.5">
+          <Select
+            ariaLabel="Horizontal constraint"
+            value={layer.constraints?.horizontal ?? 'Left'}
+            options={['Left', 'Right', 'Left & right', 'Center', 'Scale']}
+            onValueChange={(horizontal) =>
+              onUpdateLayer('Horizontal constraint', (l) => {
+                l.constraints = {
+                  horizontal: horizontal as NonNullable<LayerNode['constraints']>['horizontal'],
+                  vertical: l.constraints?.vertical ?? 'Top',
+                };
+              })
+            }
+            className="h-6 text-[11px]"
+          />
+          <Select
+            ariaLabel="Vertical constraint"
+            value={layer.constraints?.vertical ?? 'Top'}
+            options={['Top', 'Bottom', 'Top & bottom', 'Center', 'Scale']}
+            onValueChange={(vertical) =>
+              onUpdateLayer('Vertical constraint', (l) => {
+                l.constraints = {
+                  horizontal: l.constraints?.horizontal ?? 'Left',
+                  vertical: vertical as NonNullable<LayerNode['constraints']>['vertical'],
+                };
+              })
+            }
+            className="h-6 text-[11px]"
+          />
+        </div>
+      </div>
+
       {/* Typography Header + Type Settings */}
       <div className="flex items-center justify-between">
         <span className="text-[11px] font-semibold text-foreground">Typography</span>

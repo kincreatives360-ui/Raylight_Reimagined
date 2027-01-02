@@ -22,21 +22,43 @@ export function createId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${seq}_${rand}`;
 }
 
-export function createDefaultLight(type: LightType = 'Spot'): LightActor {
+export function createDefaultLight(type: LightType | 'Key light' = 'Spot'): LightActor {
+  if (type === 'Key light') {
+    return {
+      id: createId('light'),
+      type: 'Sun',
+      name: 'Light',
+      isKeyLight: true,
+      visible: true,
+      position: { x: 5.3, y: 12.1, z: 4.7 },
+      angle: 49,
+      aimAt: { x: 0, y: 0, z: 0 },
+      intensity: 2.6,
+      temperature: 6500,
+      color: 'FFFFFF',
+      coneAngle: 30,
+      coneSoft: 60,
+      reach: 0,
+      shadows: { enabled: true, strength: 70, soft: 50 },
+    };
+  }
+  const defaultZ = type === 'Spot' ? 4 : type === 'Point' ? 3 : type === 'Area' ? 5 : -6;
+  const defaultIntensity = type === 'Sun' ? 1 : 1.2;
   return {
     id: createId('light'),
     type,
     name: type,
     visible: true,
-    position: { x: 1.4, y: -5.7, z: 0.8 },
+    position: { x: 1.4, y: -5.7, z: defaultZ },
     angle: -98,
-    aimAt: { x: -1.76, y: 0.56, z: 0.8 },
-    intensity: 4.9,
+    aimAt: { x: 0, y: 0, z: 0 },
+    intensity: defaultIntensity,
     temperature: 6500,
     color: 'FFFFFF',
     coneAngle: 30,
     coneSoft: 60,
     reach: 0,
+    size: { w: 4, h: 6 },
     shadows: { enabled: true, strength: 70, soft: 50 },
   };
 }

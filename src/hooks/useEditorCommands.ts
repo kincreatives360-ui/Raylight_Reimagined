@@ -1,5 +1,6 @@
 import { toast } from 'sonner';
 import { deleteShot, rippleShotStartTimes, splitShotAtTime } from '@/engine/timeline/timeline-ops';
+import { removeLightFromShot } from '@/engine/lighting/LightActor';
 import { resolveTargetShot } from '@/engine/webgl/SceneGraphBuilder';
 import { duplicateLayerInShot, removeLayerById } from '@/lib/layer-tree-ops';
 import { createEmptyShot, createLayer, createProjectDocument } from '@/model/factories';
@@ -129,7 +130,7 @@ export function useEditorCommands(opts: UseEditorCommandsOptions): (commandId: s
             docStore.mutate('Delete light', (draft) => {
               const comp = draft.canvas.comps.find((c) => c.id === activeCompId);
               const shot = getShot(comp);
-              if (shot) shot.lights = shot.lights.filter((l) => l.id !== targetLightId);
+              if (shot) removeLightFromShot(shot, targetLightId);
             });
             uiStore.clearSelection();
           } else if (uiStore.selectedRoom) {

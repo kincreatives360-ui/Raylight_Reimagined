@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import { deleteShot } from '@/engine/timeline/timeline-ops';
+import { removeLightFromShot } from '@/engine/lighting/LightActor';
 import { resolveTargetShot } from '@/engine/webgl/SceneGraphBuilder';
 import {
   duplicateLayerInShot,
@@ -120,7 +121,7 @@ export function useEditorHotkeys(opts: UseEditorHotkeysOptions): void {
             const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
             const shot = getShot(comp);
             if (!shot) return;
-            shot.lights = shot.lights.filter((l) => l.id !== targetLightId);
+            removeLightFromShot(shot, targetLightId);
           });
           uiStore.clearSelection();
           return;

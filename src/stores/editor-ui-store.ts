@@ -24,6 +24,10 @@ export type ActiveTool =
   | 'comp'
   | 'screen'
   | 'effects-layer'
+  | 'place-spot'
+  | 'place-point'
+  | 'place-area'
+  | 'place-sun'
   | 'eyedropper';
 
 export type SidebarTab = 'file' | 'assets' | 'agent' | 'insert';
