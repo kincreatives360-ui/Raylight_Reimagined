@@ -130,10 +130,11 @@ export function applyPerLayerEffects(
   const screenFx = visibleFx.find((fx) => fx.effectId === 'Screen');
   const spectrumFx = visibleFx.find((fx) => fx.effectId === 'Spectrum');
   const backdropBlurFx = visibleFx.find((fx) => fx.effectId === 'Backdrop blur');
+  const hasLiquidGlass = visibleFx.some((fx) => fx.effectId === 'Liquid glass');
   let activeQuadW = w;
   let activeQuadH = h;
 
-  if (blurFx || filtersFx || gradeFx || screenFx || spectrumFx || backdropBlurFx || hasGpuMask) {
+  if (!hasLiquidGlass && (blurFx || filtersFx || gradeFx || screenFx || spectrumFx || backdropBlurFx || hasGpuMask)) {
     const blurPx = blurFx ? Number(blurFx.params.radius ?? 16) : 0;
     const blurModeStr = blurFx ? String(blurFx.params.mode ?? 'Uniform') : 'Uniform';
     const blurMode =

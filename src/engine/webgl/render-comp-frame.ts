@@ -124,6 +124,36 @@ export function renderCompFrame(opts: RenderCompFrameOptions): void {
       if (url) getCachedImageTexture(url);
     }
 
+    // Collect visible Liquid glass meshes so we can capture the backdrop (background + behind-glass layers)
+    const liquidGlassMeshes: Array<{ mesh: THREE.Mesh; mat: THREE.ShaderMaterial }> = [];
+    scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.visible) return;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of mats) {
+        if (mat instanceof THREE.ShaderMaterial && mat.userData?.isLiquidGlass) {
+          liquidGlassMeshes.push({ mesh, mat });
+        }
+      }
+    });
+
+    if (liquidGlassMeshes.length > 0) {
+      const backdropTarget = postFX.getLiquidGlassBackdropTarget(width, height, renderer.getPixelRatio());
+      for (const entry of liquidGlassMeshes) {
+        entry.mesh.visible = false;
+      }
+      renderer.setRenderTarget(backdropTarget);
+      backgroundHost.render(renderer, effectiveBackground, backgroundTime, width, height, assets);
+      renderer.autoClear = false;
+      renderer.render(scene, camera);
+      for (const entry of liquidGlassMeshes) {
+        entry.mesh.visible = true;
+        entry.mat.uniforms.tBackdrop.value = backdropTarget.texture;
+        entry.mat.uniforms.uHasBackdrop.value = 1;
+        entry.mat.uniforms.uResolution.value.set(backdropTarget.width, backdropTarget.height);
+      }
+    }
+
     if (needsPostFX) {
       const inputTarget = postFX.getInputTarget(width, height, renderer.getPixelRatio());
       renderer.setRenderTarget(inputTarget);

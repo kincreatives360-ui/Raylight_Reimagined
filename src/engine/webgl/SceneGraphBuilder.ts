@@ -199,6 +199,40 @@ function applyNeutralFallbackLighting(scene: THREE.Scene): void {
   scene.add(hemi);
 }
 
+function applyGroupClipPlanes(obj: THREE.Object3D, layer: LayerNode): void {
+  if (layer.type !== 'group') return;
+  const hasGroupMask = Boolean(layer.mask.enabled && layer.mask.visible);
+  if (!hasGroupMask) {
+    obj.traverse((node) => {
+      const m = (node as THREE.Mesh).material;
+      if (!m) return;
+      const mats = Array.isArray(m) ? m : [m];
+      for (const mat of mats) mat.clippingPlanes = null;
+    });
+    return;
+  }
+  const halfW = Math.max(8, layer.transform.width / 2 + layer.mask.grow);
+  const halfH = Math.max(8, layer.transform.height / 2 + layer.mask.grow);
+  obj.updateMatrixWorld(true);
+  const planes = [
+    new THREE.Plane(new THREE.Vector3(1, 0, 0), halfW).applyMatrix4(obj.matrixWorld),
+    new THREE.Plane(new THREE.Vector3(-1, 0, 0), halfW).applyMatrix4(obj.matrixWorld),
+    new THREE.Plane(new THREE.Vector3(0, 1, 0), halfH).applyMatrix4(obj.matrixWorld),
+    new THREE.Plane(new THREE.Vector3(0, -1, 0), halfH).applyMatrix4(obj.matrixWorld),
+  ];
+  for (const childObj of obj.children) {
+    childObj.traverse((node) => {
+      const m = (node as THREE.Mesh).material;
+      if (!m) return;
+      const mats = Array.isArray(m) ? m : [m];
+      for (const mat of mats) {
+        mat.clippingPlanes = planes;
+        mat.clipShadows = true;
+      }
+    });
+  }
+}
+
 /**
  * Builds a deterministic Three.js Scene for the active Shot at timeSec using all
  * Stage S04 actors (Shapes, Text, Media, 8 Device Frames, Staging, Room 6 HDRIs, 4 Lights, 3D Models).
@@ -251,6 +285,7 @@ export function buildShotScene(
     const obj = buildLayerObject(evaluated, assets, localTimeSec, hasCustomLighting);
     applyLayerTransform(obj, evaluated, idx);
     scene.add(obj);
+    applyGroupClipPlanes(obj, evaluated);
   });
 
   return scene;
@@ -279,6 +314,7 @@ function updateLayerListInPlace(
 
     if (evaluated.type === 'group') {
       applyLayerTransform(existing, evaluated, idx);
+      applyGroupClipPlanes(existing, evaluated);
       if (evaluated.children && !updateLayerListInPlace(existing, evaluated.children, assets, localTimeSec, useLitMaterials)) {
         return false;
       }

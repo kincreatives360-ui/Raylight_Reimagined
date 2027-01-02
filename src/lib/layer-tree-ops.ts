@@ -70,7 +70,34 @@ export function groupLayersInShot(shot: ShotNode, selectedIds: string[]): LayerN
     if (removed) extracted.push(removed);
   }
   if (extracted.length === 0) return null;
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const child of extracted) {
+    const s = (child.transform.scale ?? 100) / 100;
+    const hw = (child.transform.width * s) / 2;
+    const hh = (child.transform.height * s) / 2;
+    minX = Math.min(minX, child.transform.x - hw);
+    maxX = Math.max(maxX, child.transform.x + hw);
+    minY = Math.min(minY, child.transform.y - hh);
+    maxY = Math.max(maxY, child.transform.y + hh);
+  }
+
+  const cx = Math.round(((minX + maxX) / 2) * 100) / 100;
+  const cy = Math.round(((minY + maxY) / 2) * 100) / 100;
   const group = createLayer('group', 'Group');
+  group.transform.x = cx;
+  group.transform.y = cy;
+  group.transform.width = Math.max(16, Math.round(maxX - minX));
+  group.transform.height = Math.max(16, Math.round(maxY - minY));
+
+  for (const child of extracted) {
+    child.transform.x = Math.round((child.transform.x - cx) * 100) / 100;
+    child.transform.y = Math.round((child.transform.y - cy) * 100) / 100;
+  }
+
   group.children = extracted;
   shot.layers.unshift(group);
   return group;
@@ -80,7 +107,25 @@ export function ungroupLayerInShot(shot: ShotNode, groupId: string): boolean {
   const ungroupInList = (list: LayerNode[]): boolean => {
     const idx = list.findIndex((layer) => layer.id === groupId && layer.type === 'group');
     if (idx >= 0) {
-      const children = list[idx].children ?? [];
+      const grp = list[idx];
+      const children = grp.children ?? [];
+      const rad = (grp.transform.rotation * Math.PI) / 180;
+      const cosR = Math.cos(rad);
+      const sinR = Math.sin(rad);
+      const gScale = (grp.transform.scale ?? 100) / 100;
+
+      for (const child of children) {
+        const sx = child.transform.x * gScale;
+        const sy = child.transform.y * gScale;
+        const rx = sx * cosR - sy * sinR;
+        const ry = sx * sinR + sy * cosR;
+        child.transform.x = Math.round((grp.transform.x + rx) * 100) / 100;
+        child.transform.y = Math.round((grp.transform.y + ry) * 100) / 100;
+        child.transform.z = Math.round((grp.transform.z + child.transform.z) * 100) / 100;
+        child.transform.rotation = Math.round((grp.transform.rotation + child.transform.rotation) * 100) / 100;
+        child.transform.scale = Math.round(((child.transform.scale ?? 100) * gScale) * 100) / 100;
+      }
+
       list.splice(idx, 1, ...children);
       return true;
     }

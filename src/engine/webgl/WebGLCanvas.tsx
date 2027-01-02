@@ -91,6 +91,8 @@ export function WebGLCanvas({
 
   const {
     cursor,
+    marqueeRect,
+    snapGuides,
     handlePointerDown,
     handlePointerMove,
     handlePointerUp,
@@ -190,6 +192,39 @@ export function WebGLCanvas({
           />
         );
       })() : null}
+      {interactive && snapGuides && (snapGuides.horizontal || snapGuides.vertical) && viewportSize.width > 0 && viewportSize.height > 0 ? (() => {
+        const m = fullBleedMatte
+          ? computeCompMatteRect(viewportSize.width, viewportSize.height, comp.width, comp.height, 12)
+          : { left: 0, top: 0, width: viewportSize.width, height: viewportSize.height };
+        return (
+          <div data-ui="canvas.center-snap-guides" className="pointer-events-none absolute inset-0 z-25">
+            {snapGuides.horizontal ? (
+              <div
+                style={{ left: m.left, top: m.top + m.height / 2, width: m.width, height: 1, backgroundColor: '#ff2e93' }}
+                className="absolute"
+              />
+            ) : null}
+            {snapGuides.vertical ? (
+              <div
+                style={{ left: m.left + m.width / 2, top: m.top, width: 1, height: m.height, backgroundColor: '#ff2e93' }}
+                className="absolute"
+              />
+            ) : null}
+          </div>
+        );
+      })() : null}
+      {interactive && marqueeRect && marqueeRect.width > 1 && marqueeRect.height > 1 ? (
+        <div
+          data-ui="canvas.marquee-box"
+          style={{
+            left: marqueeRect.left,
+            top: marqueeRect.top,
+            width: marqueeRect.width,
+            height: marqueeRect.height,
+          }}
+          className="pointer-events-none absolute z-25 border border-primary bg-primary/15"
+        />
+      ) : null}
       {interactive ? (
         <SelectionOverlay
           comp={comp}

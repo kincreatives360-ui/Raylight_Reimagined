@@ -28,6 +28,13 @@ import { TimelineDock } from '@/components/timeline/TimelineDock';
 import { TrackGutter } from '@/components/timeline/TrackGutter';
 import { Button } from '@/components/ui/Button';
 import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@/components/ui/ContextMenu';
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -45,6 +52,7 @@ import { findLayerById } from '@/lib/layer-tree-ops';
 import { createDefaultComp, createEmptyComp } from '@/model/factories';
 import { useEditorRouteActions } from '@/hooks/useEditorRouteActions';
 import { useTheme } from '@/providers/ThemeProvider';
+import { createId } from '@/model/factories';
 import { useRouter, type WorkspaceId } from '@/router';
 import { startAutosaveService } from '@/services/autosave';
 import {
@@ -362,31 +370,84 @@ export function EditorRoute({
                       : comp.name.toLowerCase().includes(overviewSearch.trim().toLowerCase()),
                   )
                   .map((comp) => (
-                  <div
-                    key={comp.id}
-                    data-ui="layers.comp-row"
-                    onClick={() => setOverviewSelectedCompId(comp.id)}
-                    onDoubleClick={() => setActiveComp(comp.id)}
-                    className="group flex h-7 cursor-pointer items-center justify-between rounded-sm px-2 hover:bg-sidebar-accent"
-                  >
-                    <span className="flex items-center gap-1.5 truncate">
-                      <Icon name="shot" size={13} style={{ color: 'var(--color-shot)' }} />
-                      <span>{comp.name}</span>
-                    </span>
-                    <Button
-                      data-ui="layers.comp-row.open"
-                      variant="ghost"
-                      size="xs"
-                      aria-label={`Open ${comp.name}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setActiveComp(comp.id);
-                      }}
-                      className="h-5 px-1.5 text-[10px] opacity-0 group-hover:opacity-100"
-                    >
-                      Open
-                    </Button>
-                  </div>
+                  <ContextMenu key={comp.id}>
+                    <ContextMenuTrigger asChild>
+                      <div
+                        data-ui="layers.comp-row"
+                        onClick={() => setOverviewSelectedCompId(comp.id)}
+                        onDoubleClick={() => setActiveComp(comp.id)}
+                        className="group flex h-7 cursor-pointer items-center justify-between rounded-sm px-2 hover:bg-sidebar-accent"
+                      >
+                        <span className="flex items-center gap-1.5 truncate">
+                          <Icon name="shot" size={13} style={{ color: 'var(--color-shot)' }} />
+                          <span>{comp.name}</span>
+                        </span>
+                        <Button
+                          data-ui="layers.comp-row.open"
+                          variant="ghost"
+                          size="xs"
+                          aria-label={`Open ${comp.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setActiveComp(comp.id);
+                          }}
+                          className="h-5 px-1.5 text-[10px] opacity-0 group-hover:opacity-100"
+                        >
+                          Open
+                        </Button>
+                      </div>
+                    </ContextMenuTrigger>
+                    <ContextMenuContent className="w-44">
+                      <ContextMenuItem onSelect={() => setActiveComp(comp.id)}>
+                        <span>Open comp</span>
+                        <span className="font-mono text-[10px] text-muted-foreground">↵</span>
+                      </ContextMenuItem>
+                      <ContextMenuItem
+                        onSelect={() => {
+                          const next = window.prompt('Rename comp', comp.name)?.trim();
+                          if (!next) return;
+                          mutate('Rename comp', (d) => {
+                            const target = d.canvas.comps.find((c) => c.id === comp.id);
+                            if (target) target.name = next;
+                          });
+                        }}
+                      >
+                        Rename
+                      </ContextMenuItem>
+                      <ContextMenuItem
+                        onSelect={() => {
+                          const copy = structuredClone(comp);
+                          copy.id = createId('comp');
+                          copy.name = `${comp.name} copy`;
+                          copy.canvasPosition = { x: comp.canvasPosition.x + comp.width + 120, y: comp.canvasPosition.y };
+                          mutate('Duplicate comp', (d) => {
+                            d.canvas.comps.push(copy);
+                          });
+                          setOverviewSelectedCompId(copy.id);
+                        }}
+                      >
+                        <span>Duplicate</span>
+                        <span className="font-mono text-[10px] text-muted-foreground">⌘D</span>
+                      </ContextMenuItem>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem
+                        className="text-destructive"
+                        onSelect={() => {
+                          if (document.canvas.comps.length <= 1) {
+                            toast.info('Cannot delete the only comp');
+                            return;
+                          }
+                          mutate('Delete comp', (d) => {
+                            d.canvas.comps = d.canvas.comps.filter((c) => c.id !== comp.id);
+                          });
+                          setOverviewSelectedCompId(null);
+                        }}
+                      >
+                        <span>Delete comp</span>
+                        <span className="font-mono text-[10px]">⌫</span>
+                      </ContextMenuItem>
+                    </ContextMenuContent>
+                  </ContextMenu>
                 ))}
               </div>
             )}

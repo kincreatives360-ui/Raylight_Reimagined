@@ -1,10 +1,19 @@
 import { useRef, type PointerEvent } from 'react';
+import { toast } from 'sonner';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@/components/ui/ContextMenu';
 import { cn } from '@/lib/cn';
 import { splitShotAtTime } from '@/engine/timeline/timeline-ops';
-import { updateLayerById } from '@/lib/layer-tree-ops';
+import { duplicateLayerInShot, moveLayerOrder, removeLayerById, updateLayerById } from '@/lib/layer-tree-ops';
 import type { LayerNode } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
+import { usePlaybackStore } from '@/stores/playback-store';
 
 export interface ClipBlockProps {
   compId: string;
@@ -20,6 +29,9 @@ export function ClipBlock({ compId, shotId, layer, pixelsPerSecond }: ClipBlockP
   const abortTransaction = useDocumentStore((s) => s.abortTransaction);
   const selectedLayerIds = useEditorUIStore((s) => s.selectedLayerIds);
   const selectLayer = useEditorUIStore((s) => s.selectLayer);
+  const clearSelection = useEditorUIStore((s) => s.clearSelection);
+  const setInspectorTab = useEditorUIStore((s) => s.setInspectorTab);
+  const setSidebarTab = useEditorUIStore((s) => s.setSidebarTab);
   const activeTool = useEditorUIStore((s) => s.activeTool);
 
   const dragRef = useRef<{
@@ -98,48 +110,142 @@ export function ClipBlock({ compId, shotId, layer, pixelsPerSecond }: ClipBlockP
           : 'var(--color-asset-layer)';
 
   const isSelected = selectedLayerIds.includes(layer.id);
+  const isMedia = layer.type === 'image' || layer.type === 'video';
 
   return (
     <div className="relative mt-1 h-[30px] w-full">
-      <div
-        data-ui={layer.type === 'group' ? 'timeline.group-clip-block' : 'timeline.clip-block'}
-        onPointerDown={onDown('move')}
-        onPointerMove={onMove}
-        onPointerUp={onUp(false)}
-        onPointerCancel={onUp(true)}
-        style={{
-          left: layer.clipStart * pixelsPerSecond,
-          width: Math.max(24, layer.clipDuration * pixelsPerSecond),
-          '--layer-color': colorVar,
-        } as React.CSSProperties}
-        className={cn(
-          'group absolute inset-y-0 flex cursor-grab active:cursor-grabbing items-center overflow-hidden rounded-md border-2 border-(--layer-color)/60 bg-gradient-to-b from-(--layer-color)/20 to-transparent px-2 text-[10px] text-foreground/85 transition-colors duration-200 hover:border-(--layer-color) hover:from-(--layer-color)/60 hover:to-(--layer-color)/10 select-none',
-          isSelected && 'border-(--layer-color)',
-        )}
-      >
-        <div
-          data-ui="timeline.block.resize-start"
-          title="Drag to resize"
-          onPointerDown={onDown('start')}
-          onPointerMove={onMove}
-          onPointerUp={onUp(false)}
-          onPointerCancel={onUp(true)}
-          className="absolute bottom-0 left-0 top-0 z-20 flex w-3 cursor-ew-resize items-center justify-center"
-        >
-          <span className="h-6 w-1 rounded-full border border-black/20 bg-white/70 opacity-0 transition-opacity group-hover:opacity-100" />
-        </div>
-        <div
-          data-ui="timeline.block.resize-end"
-          title="Drag to resize"
-          onPointerDown={onDown('end')}
-          onPointerMove={onMove}
-          onPointerUp={onUp(false)}
-          onPointerCancel={onUp(true)}
-          className="absolute bottom-0 right-0 top-0 z-20 flex w-3 cursor-ew-resize items-center justify-center"
-        >
-          <span className="h-6 w-1 rounded-full border border-black/20 bg-white/70 opacity-0 transition-opacity group-hover:opacity-100" />
-        </div>
-      </div>
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          <div
+            data-ui={layer.type === 'group' ? 'timeline.group-clip-block' : 'timeline.clip-block'}
+            onPointerDown={onDown('move')}
+            onPointerMove={onMove}
+            onPointerUp={onUp(false)}
+            onPointerCancel={onUp(true)}
+            style={{
+              left: layer.clipStart * pixelsPerSecond,
+              width: Math.max(24, layer.clipDuration * pixelsPerSecond),
+              '--layer-color': colorVar,
+            } as React.CSSProperties}
+            className={cn(
+              'group absolute inset-y-0 flex cursor-grab active:cursor-grabbing items-center overflow-hidden rounded-md border-2 border-(--layer-color)/60 bg-gradient-to-b from-(--layer-color)/20 to-transparent px-2 text-[10px] text-foreground/85 transition-colors duration-200 hover:border-(--layer-color) hover:from-(--layer-color)/60 hover:to-(--layer-color)/10 select-none',
+              isSelected && 'border-(--layer-color)',
+            )}
+          >
+            <div
+              data-ui="timeline.block.resize-start"
+              title="Drag to resize"
+              onPointerDown={onDown('start')}
+              onPointerMove={onMove}
+              onPointerUp={onUp(false)}
+              onPointerCancel={onUp(true)}
+              className="absolute bottom-0 left-0 top-0 z-20 flex w-3 cursor-ew-resize items-center justify-center"
+            >
+              <span className="h-6 w-1 rounded-full border border-black/20 bg-white/70 opacity-0 transition-opacity group-hover:opacity-100" />
+            </div>
+            <div
+              data-ui="timeline.block.resize-end"
+              title="Drag to resize"
+              onPointerDown={onDown('end')}
+              onPointerMove={onMove}
+              onPointerUp={onUp(false)}
+              onPointerCancel={onUp(true)}
+              className="absolute bottom-0 right-0 top-0 z-20 flex w-3 cursor-ew-resize items-center justify-center"
+            >
+              <span className="h-6 w-1 rounded-full border border-black/20 bg-white/70 opacity-0 transition-opacity group-hover:opacity-100" />
+            </div>
+          </div>
+        </ContextMenuTrigger>
+
+        <ContextMenuContent className="w-48">
+          <ContextMenuItem
+            onSelect={() => {
+              mutate(`Duplicate ${layer.name}`, (draft) => {
+                const shot = draft.canvas.comps.find((c) => c.id === compId)?.shots.find((s) => s.id === shotId);
+                if (shot) duplicateLayerInShot(shot, layer.id);
+              });
+            }}
+          >
+            <span>Duplicate</span>
+            <span className="font-mono text-[10px] text-muted-foreground">⌘D</span>
+          </ContextMenuItem>
+          <ContextMenuItem
+            onSelect={() => {
+              const t = usePlaybackStore.getState().currentTime;
+              mutate('Split at playhead', (draft) => {
+                const comp = draft.canvas.comps.find((c) => c.id === compId);
+                if (comp) splitShotAtTime(comp, shotId, t);
+              });
+            }}
+          >
+            Split at playhead
+          </ContextMenuItem>
+          <ContextMenuItem
+            onSelect={() => {
+              selectLayer(layer.id);
+              setInspectorTab('animate');
+            }}
+          >
+            Animate
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            onSelect={() =>
+              mutate('Bring to front', (draft) => {
+                const shot = draft.canvas.comps.find((c) => c.id === compId)?.shots.find((s) => s.id === shotId);
+                if (shot) moveLayerOrder(shot.layers, layer.id, 'front');
+              })
+            }
+          >
+            Bring to front
+          </ContextMenuItem>
+          <ContextMenuItem
+            onSelect={() =>
+              mutate('Send to back', (draft) => {
+                const shot = draft.canvas.comps.find((c) => c.id === compId)?.shots.find((s) => s.id === shotId);
+                if (shot) moveLayerOrder(shot.layers, layer.id, 'back');
+              })
+            }
+          >
+            Send to back
+          </ContextMenuItem>
+          {isMedia ? (
+            <>
+              <ContextMenuItem onSelect={() => setSidebarTab('assets')}>Swap source</ContextMenuItem>
+              <ContextMenuItem
+                onSelect={() => {
+                  mutate('Toggle crop', (draft) => {
+                    const shot = draft.canvas.comps.find((c) => c.id === compId)?.shots.find((s) => s.id === shotId);
+                    if (shot) {
+                      updateLayerById(shot.layers, layer.id, (l) => {
+                        l.mask.enabled = !l.mask.enabled;
+                        l.mask.visible = true;
+                      });
+                    }
+                  });
+                  toast.success('Toggled crop mask');
+                }}
+              >
+                Crop
+              </ContextMenuItem>
+            </>
+          ) : null}
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            className="text-destructive"
+            onSelect={() => {
+              mutate(`Delete ${layer.name}`, (draft) => {
+                const shot = draft.canvas.comps.find((c) => c.id === compId)?.shots.find((s) => s.id === shotId);
+                if (shot) removeLayerById(shot.layers, layer.id);
+              });
+              clearSelection();
+            }}
+          >
+            <span>Delete</span>
+            <span className="font-mono text-[10px]">⌫</span>
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
     </div>
   );
 }

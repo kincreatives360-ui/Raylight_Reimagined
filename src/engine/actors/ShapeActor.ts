@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { buildShapeGeometry } from '@/engine/actors/shape-geometry';
 import { applyPerLayerEffects } from '@/engine/shaders/layer-effects/LayerEffectsApplier';
-import { createLiquidGlassMaterial } from '@/engine/shaders/layer-effects/LiquidGlass';
+import { createLiquidGlassShaderMaterial } from '@/engine/shaders/layer-effects/LiquidGlass';
 import { applyBlendMode } from '@/engine/webgl/BlendModes';
 import { createLayerMaskTexture } from '@/engine/webgl/MaskRenderer';
 import { createStrokeMesh } from '@/engine/webgl/StrokeRenderer';
@@ -38,17 +38,22 @@ export function createShapeActor(layer: LayerNode, useLitMaterial = true, timeSe
 
   let material: THREE.Material;
   if (liquidGlassFx) {
-    const mat = createLiquidGlassMaterial(
-      {
+    material = createLiquidGlassShaderMaterial({
+      params: {
         frost: Number(liquidGlassFx.params.frost ?? 27),
         refract: Number(liquidGlassFx.params.refract ?? 50),
         disperse: Number(liquidGlassFx.params.disperse ?? 40),
         shine: Number(liquidGlassFx.params.shine ?? 100),
       },
-      layer.opacity / 100,
-    );
-    if (alphaMap) mat.alphaMap = alphaMap;
-    material = mat;
+      opacity: layer.opacity / 100,
+      width: layer.transform.width,
+      height: layer.transform.height,
+      cornerRadius: layer.cornerRadius,
+      shapeKind: shapeType === 'ellipse' ? 'ellipse' : shapeType === 'polygon' ? 'polygon' : 'rectangle',
+      tintColor: layer.fill.enabled ? layer.fill.color : undefined,
+      tintMix: layer.fill.enabled ? (layer.fill.opacity / 100) * 0.12 : 0,
+      alphaMap,
+    });
   } else {
     const glowFx = layer.layerEffects.find(
       (fx) => (fx.effectId === 'Glow' || fx.effectId === 'Agent glow') && fx.visible,

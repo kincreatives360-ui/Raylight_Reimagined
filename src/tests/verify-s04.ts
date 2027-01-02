@@ -6,12 +6,13 @@ import { ALL_STAGING_PRESETS, createStagingActor } from '@/engine/actors/Staging
 import { ALL_DEVICE_FRAME_MODELS } from '@/engine/assets/devices/device-specs';
 import { createThreeLight, evaluateLightAtTime, kelvinToColor, removeLightFromShot } from '@/engine/lighting/LightActor';
 import { ALL_ROOM_ENVIRONMENTS, evaluateRoomAtTime } from '@/engine/lighting/RoomEnvironment';
-import { createLiquidGlassMaterial } from '@/engine/shaders/layer-effects/LiquidGlass';
+import { createLiquidGlassMaterial, createLiquidGlassShaderMaterial } from '@/engine/shaders/layer-effects/LiquidGlass';
 import { PER_LAYER_EFFECTS } from '@/engine/shaders/layer-effects/registry';
 import { formatTypographyText } from '@/engine/text/TextLayoutEngine';
 import { ALL_BLEND_MODES, applyBlendMode } from '@/engine/webgl/BlendModes';
 import { buildShotTrackRows } from '@/components/timeline/TrackGutter';
 import { buildShotScene, updateShotScene } from '@/engine/webgl/SceneGraphBuilder';
+import { groupLayersInShot, ungroupLayerInShot } from '@/lib/layer-tree-ops';
 import { nativeEffect } from '@/engine/webgpu/native-effects';
 import { createNativeBlur } from '@/engine/webgpu/native-blur';
 import { nativeGrade } from '@/engine/webgpu/native-grade';
@@ -92,6 +93,19 @@ export function runStageS04Verification() {
   assert.equal(PER_LAYER_EFFECTS.length, 15);
   const lg = createLiquidGlassMaterial({ frost: 27, refract: 50, disperse: 40, shine: 100 });
   assert.ok(lg.transmission > 0.7 && lg.dispersion > 1, 'Liquid glass physical transmission & dispersion configured');
+  const lgShader = createLiquidGlassShaderMaterial({
+    params: { frost: 27, refract: 50, disperse: 40, shine: 100 },
+    width: 320,
+    height: 180,
+    cornerRadius: 24,
+  });
+  assert.equal(lgShader.userData.isLiquidGlass, true);
+  assert.equal(lgShader.uniforms.uFrost.value, 27);
+  assert.equal(lgShader.uniforms.uRefract.value, 50);
+  assert.equal(lgShader.uniforms.uDisperse.value, 40);
+  assert.equal(lgShader.uniforms.uShine.value, 100);
+  lgShader.dispose();
+  lg.dispose();
 
   // 6. Full Shot 1 Scene Graph (iPhone + Liquid Glass + Spot Light + Room Studio)
   const comp = createDefaultComp('Comp 1');
@@ -179,6 +193,40 @@ export function runStageS04Verification() {
   removeLightFromShot(animShot, spotLight.id);
   assert.equal(animShot.lights.length, 0);
   assert.equal(animShot.room.enabled, false, 'Room auto-disables when last light is removed');
+
+  // 6c. Grouping bounds, ungrouping transform preservation & Group clip masking
+  const rectA = createLayer('rectangle', 'Rect A');
+  rectA.transform.x = 100;
+  rectA.transform.y = 50;
+  rectA.transform.width = 100;
+  rectA.transform.height = 100;
+  const rectB = createLayer('rectangle', 'Rect B');
+  rectB.transform.x = 300;
+  rectB.transform.y = 50;
+  rectB.transform.width = 100;
+  rectB.transform.height = 100;
+  animShot.layers.push(rectA, rectB);
+  const grouped = groupLayersInShot(animShot, [rectA.id, rectB.id]);
+  assert.ok(grouped, 'groupLayersInShot creates Group');
+  assert.equal(grouped!.transform.x, 200);
+  assert.equal(grouped!.transform.width, 300);
+  assert.equal(rectA.transform.x, -100);
+  assert.equal(rectB.transform.x, 100);
+  grouped!.mask.enabled = true;
+  grouped!.mask.visible = true;
+  const maskedGroupScene = buildShotScene(animComp, 0, emptyAssets);
+  const builtGroup = maskedGroupScene.children.find((c) => c.userData.layerId === grouped!.id);
+  let hasClipPlanes = false;
+  builtGroup?.traverse((node) => {
+    const m = (node as THREE.Mesh).material;
+    if (m && !Array.isArray(m) && m.clippingPlanes && m.clippingPlanes.length === 4) {
+      hasClipPlanes = true;
+    }
+  });
+  assert.equal(hasClipPlanes, true, 'Masked Group applies 4 clipping planes to children');
+  grouped!.transform.x = 250;
+  assert.equal(ungroupLayerInShot(animShot, grouped!.id), true);
+  assert.equal(rectA.transform.x, 150, 'ungroupLayerInShot preserves parent group offset');
 
   // Every authored effect must be able to construct its native node graph.
   const input = vec4(0.4, 0.5, 0.6, 1);

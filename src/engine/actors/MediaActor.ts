@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { buildShapeGeometry } from '@/engine/actors/shape-geometry';
 import { getCachedImageTexture, getCachedVideoTexture } from '@/engine/media/VideoTexturePool';
 import { applyPerLayerEffects } from '@/engine/shaders/layer-effects/LayerEffectsApplier';
+import { createLiquidGlassShaderMaterial } from '@/engine/shaders/layer-effects/LiquidGlass';
 import { applyBlendMode } from '@/engine/webgl/BlendModes';
+import { createLayerMaskTexture } from '@/engine/webgl/MaskRenderer';
 import { createStrokeMesh } from '@/engine/webgl/StrokeRenderer';
 import type { LayerNode, MediaAsset } from '@/model/project-document';
 
@@ -30,23 +32,43 @@ export function createMediaActor(
       ? buildShapeGeometry('rectangle', w, h, layer.cornerRadius, 0)
       : new THREE.PlaneGeometry(w, h);
 
-  const mat = useLitMaterial
-    ? new THREE.MeshStandardMaterial({
-        map: texture ?? null,
-        color: texture ? new THREE.Color('#ffffff') : new THREE.Color('#182030'),
-        roughness: 0.35,
-        metalness: 0.1,
-        transparent: layer.opacity < 100,
+  const liquidGlassFx = layer.layerEffects.find((fx) => fx.effectId === 'Liquid glass' && fx.visible);
+  const alphaMap = liquidGlassFx ? createLayerMaskTexture(w, h, layer.mask) : null;
+
+  const mat = liquidGlassFx
+    ? createLiquidGlassShaderMaterial({
+        params: {
+          frost: Number(liquidGlassFx.params.frost ?? 27),
+          refract: Number(liquidGlassFx.params.refract ?? 50),
+          disperse: Number(liquidGlassFx.params.disperse ?? 40),
+          shine: Number(liquidGlassFx.params.shine ?? 100),
+        },
         opacity: layer.opacity / 100,
-        side: THREE.DoubleSide,
+        width: w,
+        height: h,
+        cornerRadius: layer.cornerRadius,
+        shapeKind: 'rectangle',
+        layerMap: texture ?? null,
+        layerMapMix: texture ? 0.35 : 0,
+        alphaMap,
       })
-    : new THREE.MeshBasicMaterial({
-        map: texture ?? null,
-        color: texture ? new THREE.Color('#ffffff') : new THREE.Color('#182030'),
-        transparent: layer.opacity < 100,
-        opacity: layer.opacity / 100,
-        side: THREE.DoubleSide,
-      });
+    : useLitMaterial
+      ? new THREE.MeshStandardMaterial({
+          map: texture ?? null,
+          color: texture ? new THREE.Color('#ffffff') : new THREE.Color('#182030'),
+          roughness: 0.35,
+          metalness: 0.1,
+          transparent: layer.opacity < 100,
+          opacity: layer.opacity / 100,
+          side: THREE.DoubleSide,
+        })
+      : new THREE.MeshBasicMaterial({
+          map: texture ?? null,
+          color: texture ? new THREE.Color('#ffffff') : new THREE.Color('#182030'),
+          transparent: layer.opacity < 100,
+          opacity: layer.opacity / 100,
+          side: THREE.DoubleSide,
+        });
 
   applyBlendMode(mat, layer.blendMode);
 

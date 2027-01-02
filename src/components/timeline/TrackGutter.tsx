@@ -3,10 +3,17 @@ import {
   emitTimelineScrollTop,
   subscribeTimelineScrollTop,
 } from '@/components/timeline/timeline-scroll-sync';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@/components/ui/ContextMenu';
 import { Icon } from '@/components/ui/Icon';
 import { removeLightFromShot } from '@/engine/lighting/LightActor';
 import { cn } from '@/lib/cn';
-import { updateLayerById } from '@/lib/layer-tree-ops';
+import { duplicateLayerInShot, removeLayerById, updateLayerById } from '@/lib/layer-tree-ops';
 import type { LayerNode, ShotNode } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
@@ -181,7 +188,7 @@ export function TrackGutter({ compId, shot }: TrackGutterProps) {
         const isEffects = row.kind === 'layer' && row.layer?.type === 'effects';
         const isText = row.kind === 'layer' && row.layer?.type === 'text';
 
-        return (
+        const rowContent = (
           <div
             key={`${row.kind}-${row.id}`}
             role={hasCameraMove ? 'button' : undefined}
@@ -352,6 +359,67 @@ export function TrackGutter({ compId, shot }: TrackGutterProps) {
             ) : null}
           </div>
         );
+
+        if (row.kind === 'layer' && row.layer) {
+          const targetLayer = row.layer;
+          return (
+            <ContextMenu key={`${row.kind}-${row.id}`}>
+              <ContextMenuTrigger asChild>{rowContent}</ContextMenuTrigger>
+              <ContextMenuContent className="w-48">
+                <ContextMenuItem
+                  onSelect={() => {
+                    const next = window.prompt('Rename layer', targetLayer.name)?.trim();
+                    if (!next) return;
+                    mutate('Rename layer', (draft) => {
+                      const s = draft.canvas.comps.find((c) => c.id === compId)?.shots.find((sh) => sh.id === shot.id);
+                      if (s) updateLayerById(s.layers, targetLayer.id, (l) => { l.name = next; });
+                    });
+                  }}
+                >
+                  Rename
+                </ContextMenuItem>
+                <ContextMenuItem onSelect={() => toggleVisibility(targetLayer.id)}>
+                  {targetLayer.visible ? 'Hide layer' : 'Show layer'}
+                </ContextMenuItem>
+                <ContextMenuItem
+                  onSelect={() =>
+                    mutate(`Duplicate ${targetLayer.name}`, (draft) => {
+                      const s = draft.canvas.comps.find((c) => c.id === compId)?.shots.find((sh) => sh.id === shot.id);
+                      if (s) duplicateLayerInShot(s, targetLayer.id);
+                    })
+                  }
+                >
+                  <span>Duplicate</span>
+                  <span className="font-mono text-[10px] text-muted-foreground">⌘D</span>
+                </ContextMenuItem>
+                <ContextMenuItem
+                  onSelect={() => {
+                    selectLayer(targetLayer.id);
+                    setInspectorTab('animate');
+                  }}
+                >
+                  Animate
+                </ContextMenuItem>
+                <ContextMenuSeparator />
+                <ContextMenuItem
+                  className="text-destructive"
+                  onSelect={() => {
+                    mutate(`Delete ${targetLayer.name}`, (draft) => {
+                      const s = draft.canvas.comps.find((c) => c.id === compId)?.shots.find((sh) => sh.id === shot.id);
+                      if (s) removeLayerById(s.layers, targetLayer.id);
+                    });
+                    clearSelection();
+                  }}
+                >
+                  <span>Delete layer</span>
+                  <span className="font-mono text-[10px]">⌫</span>
+                </ContextMenuItem>
+              </ContextMenuContent>
+            </ContextMenu>
+          );
+        }
+
+        return rowContent;
       })}
     </div>
   );

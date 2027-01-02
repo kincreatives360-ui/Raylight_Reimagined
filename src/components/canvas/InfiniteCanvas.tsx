@@ -3,13 +3,20 @@ import { toast } from 'sonner';
 import { ArtboardCard } from '@/components/canvas/ArtboardCard';
 import { ViewportOverlays } from '@/components/canvas/ViewportOverlays';
 import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@/components/ui/ContextMenu';
+import {
   fitBoundsToViewport,
   screenToWorld,
   snapValue,
   zoomAtPoint,
   type CanvasCamera,
 } from '@/lib/canvas-camera';
-import { createEmptyComp } from '@/model/factories';
+import { createEmptyComp, createId } from '@/model/factories';
 import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
 import { useWebGLStore } from '@/stores/webgl-store';
@@ -41,7 +48,7 @@ export function InfiniteCanvas({
   const snapToPixelGrid = useWebGLStore((s) => s.snapToPixelGrid);
   const showLayoutGuides = useWebGLStore((s) => s.showLayoutGuides);
   const layoutGridSize = useWebGLStore((s) => s.layoutGridSize);
-  const showRulers = useWebGLStore((s) => s.showRulers);
+  const toggleFlag = useWebGLStore((s) => s.toggleFlag);
 
   const camera: CanvasCamera = { zoom: canvasZoom, pan: canvasPan };
   const [spacePressed, setSpacePressed] = useState(false);
@@ -262,9 +269,11 @@ export function InfiniteCanvas({
   const gridSpacingPx = Math.max(8, document.canvas.layoutGridSize * camera.zoom);
 
   return (
-    <div
-      ref={containerRef}
-      data-ui="canvas.infinite-viewport"
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <div
+          ref={containerRef}
+          data-ui="canvas.infinite-viewport"
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -300,6 +309,47 @@ export function InfiniteCanvas({
             onAskSidekick={() => {
               onSelectComp(comp.id);
               useEditorUIStore.getState().setSidebarTab('agent');
+            }}
+            onRename={() => {
+              const next = window.prompt('Rename comp', comp.name)?.trim();
+              if (!next) return;
+              mutate('Rename comp', (d) => {
+                const target = d.canvas.comps.find((c) => c.id === comp.id);
+                if (target) target.name = next;
+              });
+            }}
+            onDuplicate={() => {
+              const copy = structuredClone(comp);
+              copy.id = createId('comp');
+              copy.name = `${comp.name} copy`;
+              copy.canvasPosition = { x: comp.canvasPosition.x + comp.width + 120, y: comp.canvasPosition.y };
+              mutate('Duplicate comp', (d) => {
+                d.canvas.comps.push(copy);
+              });
+              onSelectComp(copy.id);
+              toast.success(`Duplicated "${comp.name}"`);
+            }}
+            onZoomToSelection={() => {
+              const rect = containerRef.current?.getBoundingClientRect();
+              if (!rect) return;
+              updateCamera(
+                fitBoundsToViewport(
+                  [{ x: comp.canvasPosition.x, y: comp.canvasPosition.y, width: comp.width, height: comp.height }],
+                  rect.width,
+                  rect.height,
+                  96,
+                ),
+              );
+            }}
+            onDelete={() => {
+              if (document.canvas.comps.length <= 1) {
+                toast.info('Cannot delete the only comp');
+                return;
+              }
+              mutate('Delete comp', (d) => {
+                d.canvas.comps = d.canvas.comps.filter((c) => c.id !== comp.id);
+              });
+              onSelectComp(null);
             }}
             onDragStart={() => beginTransaction(`Move ${comp.name}`)}
             onDragDelta={(dx, dy) => {
@@ -360,13 +410,66 @@ export function InfiniteCanvas({
 
       <ViewportOverlays
         camera={camera}
-        showRulers={showRulers}
+        showRulers={useWebGLStore.getState().showRulers}
         showSafeZones={false}
         showPixelGrid={showPixelGrid}
         showLayoutGuides={showLayoutGuides}
         layoutGridSize={layoutGridSize}
         zoomPercent={Math.round(camera.zoom * 100)}
       />
-    </div>
+        </div>
+      </ContextMenuTrigger>
+
+      <ContextMenuContent className="w-52">
+        <ContextMenuItem
+          onSelect={() => {
+            const next = createEmptyComp(`Comp ${document.canvas.comps.length + 1}`);
+            next.canvasPosition = { x: document.canvas.comps.length * 2200, y: 0 };
+            mutate('New comp', (d) => {
+              d.canvas.comps.push(next);
+            });
+            onSelectComp(next.id);
+          }}
+        >
+          New comp
+        </ContextMenuItem>
+        <ContextMenuSeparator />
+        <ContextMenuItem
+          onSelect={() => {
+            const rect = containerRef.current?.getBoundingClientRect();
+            if (!rect) return;
+            const rects = document.canvas.comps.map((c) => ({
+              x: c.canvasPosition.x,
+              y: c.canvasPosition.y,
+              width: c.width,
+              height: c.height,
+            }));
+            updateCamera(fitBoundsToViewport(rects, rect.width, rect.height, 96));
+          }}
+        >
+          <span>Zoom to fit</span>
+          <span className="font-mono text-[10px] text-muted-foreground">⇧1</span>
+        </ContextMenuItem>
+        <ContextMenuItem
+          onSelect={() => {
+            const rect = containerRef.current?.getBoundingClientRect();
+            if (!rect) return;
+            updateCamera(zoomAtPoint(camera, 1, rect.width / 2, rect.height / 2));
+          }}
+        >
+          <span>Zoom to 100%</span>
+          <span className="font-mono text-[10px] text-muted-foreground">⌘0</span>
+        </ContextMenuItem>
+        <ContextMenuSeparator />
+        <ContextMenuItem onSelect={() => toggleFlag('showPixelGrid')}>
+          <span>{showPixelGrid ? '✓ ' : ''}Pixel grid</span>
+          <span className="font-mono text-[10px] text-muted-foreground">⇧&apos;</span>
+        </ContextMenuItem>
+        <ContextMenuItem onSelect={() => toggleFlag('showLayoutGuides')}>
+          <span>{showLayoutGuides ? '✓ ' : ''}Layout guides</span>
+          <span className="font-mono text-[10px] text-muted-foreground">⇧G</span>
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }

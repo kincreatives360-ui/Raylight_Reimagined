@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, type PointerEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import { toast } from 'sonner';
 import * as THREE from 'three';
-import { configureCompCamera, type OrbitOffset } from '@/engine/webgl/CameraController';
+import { configureCompCamera, projectTransformBounds, type OrbitOffset } from '@/engine/webgl/CameraController';
 import { resolveCameraFrame } from '@/engine/webgl/camera-frame';
 import { layerDragPlane, resolveProjectedLayer, worldDeltaToParent } from '@/engine/webgl/layer-projection';
 import {
@@ -29,10 +29,22 @@ function resolveHitLayerId(obj: THREE.Object3D | null): string | null {
   return null;
 }
 
+export interface MarqueeRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export interface SnapGuides {
+  horizontal: boolean;
+  vertical: boolean;
+}
+
 interface ViewportDragState {
   pointerId: number;
   captureTarget: HTMLCanvasElement;
-  mode: 'orbit' | 'hand' | 'gizmo';
+  mode: 'orbit' | 'hand' | 'gizmo' | 'marquee';
   tool: ActiveTool;
   startX: number;
   startY: number;
@@ -41,6 +53,9 @@ interface ViewportDragState {
   hasTransaction?: boolean;
   layerId?: string;
   initialTransform?: Transform3D;
+  multiInitialTransforms?: Record<string, Transform3D>;
+  marqueeStart?: { x: number; y: number };
+  initialSelectedIds?: string[];
   planeOrigin?: THREE.Vector3;
   planeStartHit?: THREE.Vector3 | null;
   plane?: THREE.Plane;
@@ -73,6 +88,8 @@ export interface UseViewportPointerInteractionOptions {
 
 export interface ViewportPointerHandlers {
   cursor: string;
+  marqueeRect: MarqueeRect | null;
+  snapGuides: SnapGuides | null;
   handlePointerDown: (e: PointerEvent<HTMLCanvasElement>) => void;
   handlePointerMove: (e: PointerEvent<HTMLCanvasElement>) => void;
   handlePointerUp: (e: PointerEvent<HTMLCanvasElement>) => void;
@@ -94,6 +111,8 @@ export function useViewportPointerInteraction({
   setPan,
 }: UseViewportPointerInteractionOptions): ViewportPointerHandlers {
   const dragRef = useRef<ViewportDragState | null>(null);
+  const [marqueeRect, setMarqueeRect] = useState<MarqueeRect | null>(null);
+  const [snapGuides, setSnapGuides] = useState<SnapGuides | null>(null);
   const setFreeOrbit = useEditorUIStore((s) => s.setFreeOrbit);
 
   const getTargetShot = (comp: CompNode | undefined | null) => {
@@ -105,8 +124,13 @@ export function useViewportPointerInteraction({
     const drag = dragRef.current;
     if (!drag) return;
     dragRef.current = null;
+    setMarqueeRect(null);
+    setSnapGuides(null);
     if (drag.captureTarget.hasPointerCapture(drag.pointerId)) drag.captureTarget.releasePointerCapture(drag.pointerId);
     if (drag.hasTransaction) useDocumentStore.getState().abortTransaction();
+    if (drag.mode === 'marquee' && drag.initialSelectedIds) {
+      useEditorUIStore.setState({ selectedLayerIds: drag.initialSelectedIds });
+    }
     if (drag.freeGesture) {
       const restored = cancelFreeOrbitGesture(drag.freeGesture, drag.pointerId);
       if (restored) useEditorUIStore.setState(restored);
@@ -234,10 +258,32 @@ export function useViewportPointerInteraction({
     }
 
     const ui = useEditorUIStore.getState();
+    const additive = e.shiftKey || e.metaKey || e.ctrlKey;
     if (targetLayerId) {
-      ui.selectLayer(targetLayerId, { additive: e.metaKey || e.ctrlKey });
+      if (!additive && ui.selectedLayerIds.includes(targetLayerId) && ui.selectedLayerIds.length > 1) {
+        // Keep multi-selection intact when dragging one of the selected layers
+      } else {
+        ui.selectLayer(targetLayerId, { additive });
+      }
     } else if (activeTool === 'select') {
-      ui.clearSelection();
+      const initialSelectedIds = additive ? [...ui.selectedLayerIds] : [];
+      if (!additive) ui.clearSelection();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      setMarqueeRect({ left: sx, top: sy, width: 0, height: 0 });
+      dragRef.current = {
+        pointerId: e.pointerId,
+        captureTarget: e.currentTarget,
+        mode: 'marquee',
+        tool: 'select',
+        startX: e.clientX,
+        startY: e.clientY,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        marqueeStart: { x: sx, y: sy },
+        initialSelectedIds,
+      };
       return;
     } else {
       targetLayerId = ui.selectedLayerIds[0] ?? null;
@@ -274,6 +320,19 @@ export function useViewportPointerInteraction({
     const plane = layerDragPlane(projectedLayer?.layer.transform ?? initialTransform, parent);
     const planeStartHit = hitPlane(ndc, camera, plane);
 
+    const currentSelectedIds = useEditorUIStore.getState().selectedLayerIds;
+    const multiInitialTransforms: Record<string, Transform3D> = {};
+    if (
+      activeShot &&
+      currentSelectedIds.length > 1 &&
+      (activeTool === 'select' || activeTool === 'move' || activeTool === 'animate')
+    ) {
+      for (const sid of currentSelectedIds) {
+        const l = findLayerById(activeShot.layers, sid);
+        if (l && !l.locked) multiInitialTransforms[sid] = { ...l.transform };
+      }
+    }
+
     e.currentTarget.setPointerCapture(e.pointerId);
     useDocumentStore.getState().beginTransaction(`Transform ${layer.name}`);
     dragRef.current = {
@@ -288,6 +347,7 @@ export function useViewportPointerInteraction({
       hasTransaction: true,
       layerId: targetLayerId,
       initialTransform,
+      multiInitialTransforms: Object.keys(multiInitialTransforms).length > 1 ? multiInitialTransforms : undefined,
       plane,
       parentWorld: parent,
       shotId: activeShot?.id,
@@ -350,6 +410,61 @@ export function useViewportPointerInteraction({
       return;
     }
 
+    if (drag.mode === 'marquee' && drag.marqueeStart) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const curX = e.clientX - rect.left;
+      const curY = e.clientY - rect.top;
+      const box: MarqueeRect = {
+        left: Math.min(drag.marqueeStart.x, curX),
+        top: Math.min(drag.marqueeStart.y, curY),
+        width: Math.abs(curX - drag.marqueeStart.x),
+        height: Math.abs(curY - drag.marqueeStart.y),
+      };
+      setMarqueeRect(box);
+
+      const camera = cameraRef.current;
+      const activeShot = getTargetShot(compRef.current);
+      if (camera && activeShot && rect.width > 0 && rect.height > 0) {
+        const previewTime = usePlaybackStore.getState().getPreviewTime();
+        const frame = resolveCameraFrame(compRef.current, previewTime);
+        configureCompCamera(
+          camera,
+          compRef.current.width,
+          compRef.current.height,
+          compRef.current.lensMm,
+          orbitRef.current,
+          frame.camera,
+          fullBleedMatteRef.current ? { width: rect.width, height: rect.height, paddingPx: 12 } : undefined,
+        );
+        camera.updateMatrixWorld();
+
+        const hits: string[] = [...(drag.initialSelectedIds ?? [])];
+        for (const candidate of activeShot.layers) {
+          if (!candidate.visible || candidate.type === 'effects' || candidate.type === 'audio') continue;
+          const resolved = resolveProjectedLayer(activeShot.layers, candidate.id, frame.localTimeSec);
+          if (!resolved || !resolved.visible) continue;
+          const bounds = projectTransformBounds(
+            resolved.layer.transform,
+            camera,
+            rect.width,
+            rect.height,
+            resolved.parentWorld,
+          );
+          if (!bounds) continue;
+          const intersects =
+            bounds.left <= box.left + box.width &&
+            bounds.left + bounds.width >= box.left &&
+            bounds.top <= box.top + box.height &&
+            bounds.top + bounds.height >= box.top;
+          if (intersects && !hits.includes(candidate.id)) {
+            hits.push(candidate.id);
+          }
+        }
+        useEditorUIStore.setState({ selectedLayerIds: hits });
+      }
+      return;
+    }
+
     if (!drag.layerId || !drag.initialTransform) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const screenDx = e.clientX - drag.startX;
@@ -381,14 +496,48 @@ export function useViewportPointerInteraction({
         : computeGizmoDragDelta(drag.tool, drag.initialTransform, screenDx, screenDy, planeDelta);
     if (Object.keys(patch).length === 0) return;
 
+    // Horizontal & Vertical Center Snapping (snaps to X=0 / Y=0 within 10 comp units unless Alt is held)
+    const canSnapCenter =
+      !e.altKey &&
+      (drag.tool === 'select' || drag.tool === 'move' || drag.tool === 'animate') &&
+      typeof patch.x === 'number' &&
+      typeof patch.y === 'number';
+    if (canSnapCenter) {
+      const SNAP_THRESHOLD = 10;
+      const snapV = Math.abs(patch.x!) <= SNAP_THRESHOLD;
+      const snapH = Math.abs(patch.y!) <= SNAP_THRESHOLD;
+      if (snapV) patch.x = 0;
+      if (snapH) patch.y = 0;
+      setSnapGuides(snapV || snapH ? { horizontal: snapH, vertical: snapV } : null);
+    } else {
+      setSnapGuides(null);
+    }
+
     const compId = compRef.current.id;
     const layerId = drag.layerId;
+    const multi = drag.multiInitialTransforms;
+    const initBase = drag.initialTransform;
     useDocumentStore.getState().mutate('Gizmo transform', (draft) => {
       const c = draft.canvas.comps.find((item) => item.id === compId);
       const shot = c?.shots.find((s) => s.id === drag.shotId);
-      const target = shot ? findLayerById(shot.layers, layerId) : null;
-      if (target) {
-        Object.assign(target.transform, patch);
+      if (!shot) return;
+      if (multi && (patch.x !== undefined || patch.y !== undefined || patch.z !== undefined)) {
+        const dx = (patch.x ?? initBase.x) - initBase.x;
+        const dy = (patch.y ?? initBase.y) - initBase.y;
+        const dz = (patch.z ?? initBase.z) - initBase.z;
+        for (const [sid, initT] of Object.entries(multi)) {
+          const target = findLayerById(shot.layers, sid);
+          if (target) {
+            target.transform.x = Math.round((initT.x + dx) * 10) / 10;
+            target.transform.y = Math.round((initT.y + dy) * 10) / 10;
+            target.transform.z = Math.round((initT.z + dz) * 10) / 10;
+          }
+        }
+      } else {
+        const target = findLayerById(shot.layers, layerId);
+        if (target) {
+          Object.assign(target.transform, patch);
+        }
       }
     });
   };
@@ -397,6 +546,8 @@ export function useViewportPointerInteraction({
     const drag = dragRef.current;
     if (!drag || !isDragPointer(drag.pointerId, e.pointerId)) return;
     dragRef.current = null;
+    if (drag.mode === 'marquee') setMarqueeRect(null);
+    setSnapGuides(null);
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
@@ -444,6 +595,8 @@ export function useViewportPointerInteraction({
 
   return {
     cursor,
+    marqueeRect,
+    snapGuides,
     handlePointerDown,
     handlePointerMove,
     handlePointerUp,
