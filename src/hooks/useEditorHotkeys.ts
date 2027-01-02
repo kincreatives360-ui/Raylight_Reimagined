@@ -4,13 +4,16 @@ import { deleteShot } from '@/engine/timeline/timeline-ops';
 import { removeLightFromShot } from '@/engine/lighting/LightActor';
 import { resolveTargetShot } from '@/engine/webgl/SceneGraphBuilder';
 import {
+  cloneLayerWithFreshIds,
   duplicateLayerInShot,
+  findLayerById,
   groupLayersInShot,
   moveLayerOrder,
   removeLayerById,
   ungroupLayerInShot,
   updateLayerById,
 } from '@/lib/layer-tree-ops';
+import { createId } from '@/model/factories';
 import type { CompNode } from '@/model/project-document';
 import type { WorkspaceId } from '@/router';
 import { saveSnapshotToIDB } from '@/services/storage-idb';
@@ -200,6 +203,23 @@ export function useEditorHotkeys(opts: UseEditorHotkeysOptions): void {
           return;
         }
       }
+      if ((e.metaKey || e.ctrlKey) && e.altKey && e.key.toLowerCase() === 'k' && activeComp) {
+        const targetId = uiStore.selectedLayerIds[0];
+        if (targetId) {
+          e.preventDefault();
+          const shot = getShot(activeComp);
+          const source = shot ? findLayerById(shot.layers, targetId) : null;
+          if (source) {
+            const cloned = cloneLayerWithFreshIds(source, new Map(), 0, false);
+            docStore.mutate('Create component', (draft) => {
+              if (!draft.savedComponents) draft.savedComponents = [];
+              draft.savedComponents.push({ id: createId('cmp'), name: source.name, layer: cloned });
+            });
+            toast.success(`Saved "${source.name}" as component`);
+          }
+          return;
+        }
+      }
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'l' && activeComp) {
         const selectedIds = uiStore.selectedLayerIds;
         if (selectedIds.length > 0) {
@@ -359,9 +379,10 @@ export function useEditorHotkeys(opts: UseEditorHotkeysOptions): void {
       }
       if (!e.altKey) return;
       if (e.key === '1') onSwitchWorkspace('canvas');
-      else if (e.key === '2') onSwitchWorkspace('generate');
-      else if (e.key === '3') onSwitchWorkspace('audio');
-      else if (e.key === '4') onSwitchWorkspace('footage');
+      else if (e.key === '2') onSwitchWorkspace('agents');
+      else if (e.key === '3') onSwitchWorkspace('generate');
+      else if (e.key === '4') onSwitchWorkspace('audio');
+      else if (e.key === '5') onSwitchWorkspace('footage');
     };
 
     window.addEventListener('keydown', onKeyDown);

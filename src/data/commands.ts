@@ -61,6 +61,7 @@ export const RAYLIGHT_COMMANDS: readonly CommandDefinition[] = [
   { id: 'command.toggle-comments', group: 'View', label: 'Hide comments', shortcut: '⌥C' },
   { id: 'command.toggle-preview-mode', group: 'View', label: 'Enter preview mode' },
   { id: 'command.toggle-agent-view', group: 'View', label: 'Enter agent view' },
+  { id: 'command.ws-agents', group: 'View', label: 'Go to Agents', shortcut: '⌥2' },
   // Theme (3)
   { id: 'command.theme.light', group: 'Theme', label: 'Light theme' },
   { id: 'command.theme.dark', group: 'Theme', label: 'Dark theme' },

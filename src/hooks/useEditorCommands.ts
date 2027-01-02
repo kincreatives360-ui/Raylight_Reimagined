@@ -239,6 +239,9 @@ export function useEditorCommands(opts: UseEditorCommandsOptions): (commandId: s
       case 'command.toggle-agent-view':
         uiStore.setSidebarTab(uiStore.sidebarTab === 'agent' ? 'file' : 'agent');
         break;
+      case 'command.ws-agents':
+        uiStore.setActiveWorkspace('agents');
+        break;
       case 'command.theme.light':
         opts.setTheme('light');
         break;

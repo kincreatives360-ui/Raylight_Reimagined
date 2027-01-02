@@ -30,6 +30,7 @@ export interface ProjectMenuProps {
 
 const WORKSPACE_LABEL: Record<WorkspaceId, string> = {
   canvas: 'Canvas',
+  agents: 'Agents',
   generate: 'Create',
   audio: 'Audio',
   footage: 'Video',
@@ -83,12 +84,20 @@ export function ProjectMenu({
           <span className="font-mono text-[10px] text-muted-foreground">⌥1</span>
         </DropdownMenuItem>
         <DropdownMenuItem
+          data-ui="topbar.workspace.agents"
+          disabled={workspace === 'agents'}
+          onSelect={() => onSwitchWorkspace('agents')}
+        >
+          <span>Agents</span>
+          <span className="font-mono text-[10px] text-muted-foreground">⌥2</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem
           data-ui="topbar.workspace.generate"
           disabled={workspace === 'generate'}
           onSelect={() => onSwitchWorkspace('generate')}
         >
           <span>Create</span>
-          <span className="font-mono text-[10px] text-muted-foreground">⌥2</span>
+          <span className="font-mono text-[10px] text-muted-foreground">⌥3</span>
         </DropdownMenuItem>
         <DropdownMenuItem
           data-ui="topbar.workspace.audio"
@@ -96,7 +105,7 @@ export function ProjectMenu({
           onSelect={() => onSwitchWorkspace('audio')}
         >
           <span>Audio</span>
-          <span className="font-mono text-[10px] text-muted-foreground">⌥3</span>
+          <span className="font-mono text-[10px] text-muted-foreground">⌥4</span>
         </DropdownMenuItem>
         <DropdownMenuItem
           data-ui="topbar.workspace.footage"
@@ -104,7 +113,7 @@ export function ProjectMenu({
           onSelect={() => onSwitchWorkspace('footage')}
         >
           <span>Video</span>
-          <span className="font-mono text-[10px] text-muted-foreground">⌥4</span>
+          <span className="font-mono text-[10px] text-muted-foreground">⌥5</span>
         </DropdownMenuItem>
 
         <DropdownMenuSeparator />

@@ -2,6 +2,9 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { ColorRow } from '@/components/ui/ColorRow';
+import { Input } from '@/components/ui/Input';
+import { Select } from '@/components/ui/Select';
 import {
   ELEMENT_CATEGORIES,
   ICON_PACKS,
@@ -10,8 +13,9 @@ import {
 } from '@/data/element-catalog';
 import { ALL_BACKGROUND_SHADERS } from '@/engine/shaders/backgrounds';
 import { resolveTargetShot } from '@/engine/webgl/SceneGraphBuilder';
-import { createLayer } from '@/model/factories';
-import type { BackgroundShaderId, LayerType } from '@/model/project-document';
+import { cloneLayerWithFreshIds, findLayerById } from '@/lib/layer-tree-ops';
+import { createId, createLayer } from '@/model/factories';
+import type { BackgroundShaderId, BrandKit, LayerType } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
 import { usePlaybackStore } from '@/stores/playback-store';
@@ -20,11 +24,25 @@ export interface InsertElementBrowserProps {
   compId: string | null;
 }
 
+const DEFAULT_BRAND_KIT: BrandKit = {
+  name: 'My Brand',
+  primaryColor: '3B82F6',
+  secondaryColor: '0A0A0C',
+  fontFamily: 'Manrope Variable',
+};
+
+const EMPTY_SAVED_COMPONENTS: ReadonlyArray<NonNullable<ReturnType<typeof useDocumentStore.getState>['document']['savedComponents']>[number]> = [];
+
 export function InsertElementBrowser({ compId }: InsertElementBrowserProps) {
   const [activeCat, setActiveCat] = useState<ElementCategoryId>('Icons');
+  const document = useDocumentStore((s) => s.document);
   const mutate = useDocumentStore((s) => s.mutate);
   const selectLayer = useEditorUIStore((s) => s.selectLayer);
+  const selectedLayerIds = useEditorUIStore((s) => s.selectedLayerIds);
   const setSidebarTab = useEditorUIStore((s) => s.setSidebarTab);
+
+  const savedComponents = document.savedComponents ?? EMPTY_SAVED_COMPONENTS;
+  const brandKit = document.brandKit ?? DEFAULT_BRAND_KIT;
 
   const insertLayerIntoShot = (type: LayerType, name: string) => {
     if (!compId) {
@@ -52,6 +70,41 @@ export function InsertElementBrowser({ compId }: InsertElementBrowserProps) {
       if (comp) comp.background = { type: 'shader', shaderId, params: { speed: 1 } };
     });
     toast.success(`Applied ${shaderId} background shader`);
+  };
+
+  const saveSelectedAsComponent = () => {
+    const targetId = selectedLayerIds[0];
+    if (!compId || !targetId) {
+      toast.info('Select a layer on the canvas first');
+      return;
+    }
+    const comp = document.canvas.comps.find((c) => c.id === compId);
+    let sourceLayer = null;
+    for (const shot of comp?.shots ?? []) {
+      const hit = findLayerById(shot.layers, targetId);
+      if (hit) {
+        sourceLayer = hit;
+        break;
+      }
+    }
+    if (!sourceLayer) return;
+    const savedName = sourceLayer.name;
+    const cloned = cloneLayerWithFreshIds(sourceLayer, new Map(), 0, false);
+    mutate('Create component', (draft) => {
+      if (!draft.savedComponents) draft.savedComponents = [];
+      draft.savedComponents.push({
+        id: createId('cmp'),
+        name: savedName,
+        layer: cloned,
+      });
+    });
+    toast.success(`Saved "${savedName}" as component`);
+  };
+
+  const updateBrand = (patch: Partial<BrandKit>) => {
+    mutate('Update brand kit', (draft) => {
+      draft.brandKit = { ...(draft.brandKit ?? DEFAULT_BRAND_KIT), ...patch };
+    });
   };
 
   return (
@@ -123,6 +176,122 @@ export function InsertElementBrowser({ compId }: InsertElementBrowserProps) {
                 <Badge variant="muted">Shader</Badge>
               </button>
             ))}
+          </div>
+        ) : activeCat === 'Components' ? (
+          <div className="space-y-2">
+            {savedComponents.length === 0 ? (
+              <div className="space-y-2 py-4 text-center text-muted-foreground">
+                <p className="text-[11px] leading-relaxed">
+                  Select layers on the canvas and press ⌥⌘K to turn them into a component of your own.
+                </p>
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  disabled={selectedLayerIds.length === 0}
+                  onClick={saveSelectedAsComponent}
+                >
+                  Create component
+                </Button>
+              </div>
+            ) : (
+              <div className="space-y-1">
+                {savedComponents.map((cmp) => (
+                  <button
+                    key={cmp.id}
+                    type="button"
+                    onClick={() => {
+                      if (!compId) return;
+                      const clone = cloneLayerWithFreshIds(cmp.layer, new Map(), 0, false);
+                      mutate(`Insert ${cmp.name}`, (draft) => {
+                        const comp = draft.canvas.comps.find((c) => c.id === compId);
+                        const ui = useEditorUIStore.getState();
+                        const targetShot = resolveTargetShot(comp, ui.activeShotId, ui.selectedShotId, usePlaybackStore.getState().currentTime);
+                        if (!targetShot) return;
+                        clone.clipDuration = targetShot.duration;
+                        targetShot.layers.push(clone);
+                      });
+                      selectLayer(clone.id);
+                      setSidebarTab('file');
+                      toast.success(`Inserted ${cmp.name}`);
+                    }}
+                    className="flex h-7 w-full cursor-pointer items-center justify-between rounded-sm px-2 text-left hover:bg-sidebar-accent"
+                  >
+                    <span className="truncate">{cmp.name}</span>
+                    <Badge variant="muted">Component</Badge>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : activeCat === 'Brand' ? (
+          <div className="space-y-2.5">
+            <div className="space-y-1">
+              <label className="text-[11px] text-muted-foreground">Brand name</label>
+              <Input
+                aria-label="Brand name"
+                value={brandKit.name}
+                onChange={(e) => updateBrand({ name: e.target.value })}
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] text-muted-foreground">Primary color</label>
+              <ColorRow hex={brandKit.primaryColor} onChangeHex={(primaryColor) => updateBrand({ primaryColor })} />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] text-muted-foreground">Secondary color</label>
+              <ColorRow hex={brandKit.secondaryColor} onChangeHex={(secondaryColor) => updateBrand({ secondaryColor })} />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] text-muted-foreground">Brand font</label>
+              <Select
+                ariaLabel="Brand font"
+                value={brandKit.fontFamily}
+                options={['Manrope Variable', 'Montserrat Variable', 'Poppins', 'Inter', 'Space Grotesk']}
+                onValueChange={(fontFamily) => updateBrand({ fontFamily })}
+                className="h-6"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 pt-1">
+              <Button
+                size="xs"
+                variant="secondary"
+                onClick={() => {
+                  if (!compId) return;
+                  const txt = createLayer('text', brandKit.name);
+                  if (txt.typography) {
+                    txt.typography.text = brandKit.name;
+                    txt.typography.fontFamily = brandKit.fontFamily;
+                  }
+                  txt.fill.color = brandKit.primaryColor;
+                  mutate('Insert brand heading', (draft) => {
+                    const comp = draft.canvas.comps.find((c) => c.id === compId);
+                    const ui = useEditorUIStore.getState();
+                    const targetShot = resolveTargetShot(comp, ui.activeShotId, ui.selectedShotId, usePlaybackStore.getState().currentTime);
+                    if (!targetShot) return;
+                    txt.clipDuration = targetShot.duration;
+                    targetShot.layers.push(txt);
+                  });
+                  selectLayer(txt.id);
+                  setSidebarTab('file');
+                }}
+              >
+                Insert heading
+              </Button>
+              <Button
+                size="xs"
+                variant="secondary"
+                onClick={() => {
+                  if (!compId) return;
+                  mutate('Apply brand background', (draft) => {
+                    const comp = draft.canvas.comps.find((c) => c.id === compId);
+                    if (comp) comp.background = { type: 'color', hex: brandKit.secondaryColor };
+                  });
+                  toast.success('Applied brand background');
+                }}
+              >
+                Apply backdrop
+              </Button>
+            </div>
           </div>
         ) : (
           <div className="space-y-2 py-4 text-center text-muted-foreground">

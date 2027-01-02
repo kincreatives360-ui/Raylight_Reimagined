@@ -25,6 +25,8 @@ export function runStageS00Verification(): string {
   assert(roundTrip.length === 6, `RGB->HSV->RGB round-trip failed: ${roundTrip}`);
 
   // 3. Client router parsing
+  const r0 = parseRoute('/editor/abc-123', '?view=agents');
+  assert(r0.kind === 'editor' && r0.initialView === 'agents', 'agents view parse failed');
   const r1 = parseRoute('/editor/abc-123', '?view=generate');
   assert(r1.kind === 'editor' && r1.projectId === 'abc-123' && r1.initialView === 'generate', 'generate view parse failed');
   const r2 = parseRoute('/editor/abc-123', '?view=audio');

@@ -26,7 +26,6 @@ import { ProjectMenu } from '@/components/sidebar/ProjectMenu';
 import { VersionHistoryPanel } from '@/components/sidebar/VersionHistoryPanel';
 import { TimelineDock } from '@/components/timeline/TimelineDock';
 import { TrackGutter } from '@/components/timeline/TrackGutter';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import {
   DropdownMenu,
@@ -59,7 +58,11 @@ import { useEyedropperStore } from '@/stores/eyedropper-store';
 import { usePlaybackStore } from '@/stores/playback-store';
 import { useDawStore } from '@/stores/daw-store';
 import { useWebGLStore } from '@/stores/webgl-store';
+import { IrisChatPanel } from '@/workspaces/agents/IrisChatPanel';
 
+const AgentsWorkspace = lazy(() =>
+  import('@/workspaces/agents/AgentsWorkspace').then((m) => ({ default: m.AgentsWorkspace })),
+);
 const CreateWorkspace = lazy(() =>
   import('@/workspaces/create/CreateWorkspace').then((m) => ({ default: m.CreateWorkspace })),
 );
@@ -314,10 +317,7 @@ export function EditorRoute({
       ) : sidebarTab === 'assets' ? (
         <AssetsLibraryTab compId={activeComp?.id ?? null} />
       ) : sidebarTab === 'agent' ? (
-        <div className="flex flex-1 flex-col items-center justify-center p-4 text-center text-xs text-muted-foreground">
-          <Badge variant="primary" className="mb-2">Iris AI Agent</Badge>
-          <p>Full Iris conversational sidebar is built in Stage S15.</p>
-        </div>
+        <IrisChatPanel activeComp={activeComp} compact />
       ) : (
         <>
           {inComp && activeComp ? (
@@ -624,7 +624,17 @@ export function EditorRoute({
             </div>
           }
         >
-          {workspace === 'generate' ? (
+          {workspace === 'agents' ? (
+            <AgentsWorkspace
+              activeComp={activeComp}
+              onSwitchWorkspace={switchWorkspace}
+              onNavigateProjects={() => navigate('/projects')}
+              onNewProject={handleNewProject}
+              onDuplicateProject={handleDuplicateProject}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenAepImport={() => setAepOpen(true)}
+            />
+          ) : workspace === 'generate' ? (
             <CreateWorkspace
               activeComp={activeComp}
               onSwitchWorkspace={switchWorkspace}

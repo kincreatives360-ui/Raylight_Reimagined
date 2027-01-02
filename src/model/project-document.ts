@@ -5,7 +5,7 @@
 
 export const CURRENT_SCHEMA_VERSION = 2;
 
-export type WorkspaceId = 'canvas' | 'generate' | 'audio' | 'footage';
+export type WorkspaceId = 'canvas' | 'agents' | 'generate' | 'audio' | 'footage';
 export type CanvasMode = 'design' | 'animate';
 export type BottomPanelMode = 'timeline' | 'node-view';
 
@@ -457,6 +457,7 @@ export interface MediaAsset {
   kind: 'image' | 'video' | 'audio' | 'model';
   url: string;
   createdAt: string;
+  folderId?: string | null;
   width?: number;
   height?: number;
   duration?: number;
@@ -490,6 +491,19 @@ export interface SavedEffectStyle {
   effects: PostEffectNode[];
 }
 
+export interface SavedComponent {
+  id: string;
+  name: string;
+  layer: LayerNode;
+}
+
+export interface BrandKit {
+  name: string;
+  primaryColor: string;
+  secondaryColor: string;
+  fontFamily: string;
+}
+
 export interface ProjectDocument {
   id: string;
   schemaVersion: number;
@@ -508,6 +522,9 @@ export interface ProjectDocument {
     comps: CompNode[];
   };
   assets: Record<string, MediaAsset>;
+  assetFolders?: Array<{ id: string; name: string }>;
   comments: CommentThread[];
   effectStyles?: SavedEffectStyle[];
+  savedComponents?: SavedComponent[];
+  brandKit?: BrandKit;
 }

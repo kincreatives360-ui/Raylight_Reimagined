@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 
-export type WorkspaceId = 'canvas' | 'generate' | 'audio' | 'footage';
+export type WorkspaceId = 'canvas' | 'agents' | 'generate' | 'audio' | 'footage';
 
 export type AppRoute =
   | { kind: 'projects' }
@@ -27,7 +27,9 @@ export function parseRoute(pathname: string, search: string): AppRoute {
     const params = new URLSearchParams(search);
     const view = params.get('view');
     const initialView: WorkspaceId | undefined =
-      view === 'generate' || view === 'audio' || view === 'footage' ? view : undefined;
+      view === 'agents' || view === 'generate' || view === 'audio' || view === 'footage'
+        ? view
+        : undefined;
     return { kind: 'editor', projectId: editorMatch[1], initialView };
   }
   if (clean === '/projects') return { kind: 'projects' };
