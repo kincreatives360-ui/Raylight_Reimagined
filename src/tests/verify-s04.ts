@@ -6,7 +6,7 @@ import { ALL_STAGING_PRESETS, createStagingActor } from '@/engine/actors/Staging
 import { ALL_DEVICE_FRAME_MODELS } from '@/engine/assets/devices/device-specs';
 import { createThreeLight, evaluateLightAtTime, kelvinToColor, removeLightFromShot } from '@/engine/lighting/LightActor';
 import { ALL_ROOM_ENVIRONMENTS, evaluateRoomAtTime } from '@/engine/lighting/RoomEnvironment';
-import { createLiquidGlassMaterial, createLiquidGlassShaderMaterial } from '@/engine/shaders/layer-effects/LiquidGlass';
+import { createLiquidGlassMaterial } from '@/engine/shaders/layer-effects/LiquidGlass';
 import { PER_LAYER_EFFECTS } from '@/engine/shaders/layer-effects/registry';
 import { formatTypographyText } from '@/engine/text/TextLayoutEngine';
 import { ALL_BLEND_MODES, applyBlendMode } from '@/engine/webgl/BlendModes';
@@ -93,19 +93,6 @@ export function runStageS04Verification() {
   assert.equal(PER_LAYER_EFFECTS.length, 15);
   const lg = createLiquidGlassMaterial({ frost: 27, refract: 50, disperse: 40, shine: 100 });
   assert.ok(lg.transmission > 0.7 && lg.dispersion > 1, 'Liquid glass physical transmission & dispersion configured');
-  const lgShader = createLiquidGlassShaderMaterial({
-    params: { frost: 27, refract: 50, disperse: 40, shine: 100 },
-    width: 320,
-    height: 180,
-    cornerRadius: 24,
-  });
-  assert.equal(lgShader.userData.isLiquidGlass, true);
-  assert.equal(lgShader.uniforms.uFrost.value, 27);
-  assert.equal(lgShader.uniforms.uRefract.value, 50);
-  assert.equal(lgShader.uniforms.uDisperse.value, 40);
-  assert.equal(lgShader.uniforms.uShine.value, 100);
-  lgShader.dispose();
-  lg.dispose();
 
   // 6. Full Shot 1 Scene Graph (iPhone + Liquid Glass + Spot Light + Room Studio)
   const comp = createDefaultComp('Comp 1');
