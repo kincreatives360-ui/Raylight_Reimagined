@@ -186,6 +186,26 @@ export function ensureLayerFills(layer: LayerNode): FillPaint[] {
 }
 
 /**
+ * Sets the topmost enabled solid fill color on a layer (initializing `layer.fills` if needed)
+ * and keeps legacy `layer.fill` synchronized.
+ */
+export function setTopSolidFillColor(layer: LayerNode, rawHex: string): void {
+  const hex = normalizeHex(rawHex);
+  if (!hex) return;
+  const fills = ensureLayerFills(layer);
+  for (let i = fills.length - 1; i >= 0; i--) {
+    const f = fills[i];
+    if (f.enabled && f.type === 'solid') {
+      f.color = hex;
+      syncLegacyFill(layer);
+      return;
+    }
+  }
+  fills.push(createSolidFillPaint(hex, 100, true));
+  syncLegacyFill(layer);
+}
+
+/**
  * Ensures `layer.strokes` is initialized from legacy `layer.stroke` before multi-stroke edits.
  */
 export function ensureLayerStrokes(layer: LayerNode): StrokePaint[] {

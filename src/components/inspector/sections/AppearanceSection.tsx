@@ -24,8 +24,15 @@ export function AppearanceSection({
   onAnimateProperty,
 }: AppearanceSectionProps) {
   const isGroup = layer.type === 'group';
+  const isPolygon = layer.type === 'polygon';
   const blendDisabled = Boolean(layer.deviceFrame?.enabled);
-  const showRadius = !isGroup && layer.type !== 'text';
+  const showRadius =
+    !isGroup &&
+    layer.type !== 'text' &&
+    layer.type !== 'ellipse' &&
+    layer.type !== 'line' &&
+    layer.type !== 'arrow';
+  const showIndividualCorners = showRadius && !isPolygon;
   const hasOpacityAnim = layer.animations.some((a) => a.property === 'opacity');
   const hasRadiusAnim = layer.animations.some((a) => a.property === 'appearance');
   const individual = Boolean(layer.individualCorners);
@@ -95,7 +102,7 @@ export function AppearanceSection({
           ) : null}
         </div>
 
-        {showRadius ? (
+        {showIndividualCorners ? (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
@@ -126,7 +133,7 @@ export function AppearanceSection({
         ) : null}
       </div>
 
-      {showRadius && individual ? (
+      {showIndividualCorners && individual ? (
         <div className="grid grid-cols-2 gap-1.5">
           {(
             [
@@ -161,6 +168,22 @@ export function AppearanceSection({
             />
           ))}
         </div>
+      ) : null}
+      {isPolygon ? (
+        <NumberField
+          prefix="Count"
+          value={layer.polygonSides ?? 3}
+          min={3}
+          max={64}
+          step={1}
+          onScrubStart={() => onBeginTx('Polygon sides')}
+          onScrubEnd={onEndTx}
+          onChange={(count) =>
+            onUpdateLayer('Polygon sides', (l) => {
+              l.polygonSides = Math.max(3, Math.min(64, Math.round(count)));
+            })
+          }
+        />
       ) : null}
     </div>
   );

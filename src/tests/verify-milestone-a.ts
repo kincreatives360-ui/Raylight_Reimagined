@@ -18,8 +18,9 @@ import {
   scaleLayerProportionally,
   tidySmartSelectionInShot,
 } from '@/engine/tools/selection-ops';
+import { createStrokePaint } from '@/engine/paint/paint-model';
 import { getToolCursor, getToolDefinition, isShapeDrawTool, TOOL_DEFINITIONS } from '@/engine/tools/tool-registry';
-import { createEmptyShot, createLayer, createProjectDocument } from '@/model/factories';
+import { createDefaultAutoLayoutConfig, createEmptyShot, createLayer, createProjectDocument } from '@/model/factories';
 import { useDocumentStore } from '@/stores/document-store';
 
 export function verifyMilestoneAToolReliability(): void {
@@ -198,4 +199,84 @@ export function verifyMilestoneAToolReliability(): void {
   useDocumentStore.getState().undo();
   assert.equal(useDocumentStore.getState().document.canvas.comps[0].shots[0].layers[0].transform.x, -100, 'Single undo reverts both layers');
   assert.equal(useDocumentStore.getState().document.canvas.comps[0].shots[0].layers[1].transform.x, 100, 'Single undo reverts both layers');
+
+  // 11. Regression: scaleLayerProportionally scales multi-strokes, dash arrays, vectorGeometry,
+  //     individual padding, grid gaps, and Auto Layout frame children without clobbering flow child x/y
+  const alFrame = createLayer('frame', 'Scaled AL Frame');
+  alFrame.transform.width = 200;
+  alFrame.transform.height = 100;
+  alFrame.strokes = [createStrokePaint({ color: 'FFFFFF', width: 2, style: 'Dashed', dash: [6, 4] })];
+  alFrame.autoLayout = {
+    ...createDefaultAutoLayoutConfig(true),
+    individualPadding: true,
+    paddingTop: 10,
+    paddingRight: 20,
+    paddingBottom: 30,
+    paddingLeft: 40,
+    gap: 12,
+    grid: { columns: 2, rows: 1, columnGap: 16, rowGap: 8 },
+  };
+  const alChildText = createLayer('text', 'Flow Title');
+  alChildText.transform.x = 7;
+  alChildText.transform.y = 9;
+  alChildText.transform.width = 100;
+  alChildText.transform.height = 40;
+  if (alChildText.typography) alChildText.typography.fontSize = 20;
+  const vecChild = createLayer('rectangle', 'Vector Child');
+  vecChild.autoLayoutChild = { placement: 'ignore' };
+  vecChild.transform.x = 10;
+  vecChild.transform.y = 20;
+  vecChild.vectorGeometry = {
+    version: 1,
+    fillRule: 'nonzero',
+    subpaths: [
+      {
+        id: 'sp_scale',
+        closed: false,
+        points: [
+          { id: 'p1', x: -10, y: 0, kind: 'smooth', handleOut: { x: 4, y: -6 } },
+          { id: 'p2', x: 10, y: 0, kind: 'smooth', handleIn: { x: -4, y: 6 } },
+        ],
+      },
+    ],
+  };
+  alFrame.children = [alChildText, vecChild];
+
+  scaleLayerProportionally(alFrame, 2);
+  assert.equal(alFrame.strokes?.[0].width, 4, 'Multi-stroke width scales');
+  assert.deepEqual(alFrame.strokes?.[0].dash, [12, 8], 'Multi-stroke dash array scales');
+  assert.equal(alFrame.stroke.width, 4, 'Legacy stroke stays synced');
+  assert.equal(alFrame.autoLayout.paddingTop, 20, 'Individual paddingTop scales');
+  assert.equal(alFrame.autoLayout.paddingLeft, 80, 'Individual paddingLeft scales');
+  assert.equal(alFrame.autoLayout.grid?.columnGap, 32, 'Grid columnGap scales');
+  assert.equal(alFrame.autoLayout.grid?.rowGap, 16, 'Grid rowGap scales');
+  assert.equal(alChildText.typography?.fontSize, 40, 'Auto Layout child text fontSize scales');
+  assert.equal(alChildText.transform.x, 7, 'Auto Layout flow child authored x is not clobbered');
+  assert.equal(vecChild.transform.x, 20, 'Absolute child x scales proportionally');
+  assert.equal(vecChild.vectorGeometry?.subpaths[0].points[0].x, -20, 'VectorGeometry anchor scales');
+  assert.equal(vecChild.vectorGeometry?.subpaths[0].points[0].handleOut?.x, 8, 'VectorGeometry handle scales');
+
+  // 12. Regression: Auto Layout flow children are protected from direct nudge/align/smart-selection mutations,
+  //     and cross-parent selections do not mix incompatible coordinate spaces
+  const guardShot = createEmptyShot('Guard Shot');
+  const flowParent = createLayer('frame', 'Flow Parent');
+  flowParent.autoLayout = createDefaultAutoLayoutConfig(true);
+  const fc1 = createLayer('rectangle', 'FC1');
+  fc1.transform.x = 15;
+  const fc2 = createLayer('rectangle', 'FC2');
+  fc2.transform.x = 45;
+  flowParent.children = [fc1, fc2];
+  const rootSibling = createLayer('rectangle', 'Root Sibling');
+  rootSibling.transform.x = 300;
+  const nonAlFrame = createLayer('frame', 'Manual Frame');
+  const nestedManual = createLayer('rectangle', 'Nested Manual');
+  nestedManual.transform.x = 20;
+  nonAlFrame.children = [nestedManual];
+  guardShot.layers = [flowParent, rootSibling, nonAlFrame];
+
+  assert.equal(nudgeSelectedLayersInShot(guardShot, [fc1.id, fc2.id], 10, 0), 0, 'Nudge skips Auto Layout flow children');
+  assert.equal(fc1.transform.x, 15);
+  assert.equal(applySmartSelectionGapInShot(guardShot, [fc1.id, fc2.id], 50), 0, 'Smart selection skips flow children');
+  alignSelectedLayersInShot(guardShot, [rootSibling.id, nestedManual.id], 'left', { width: 1920, height: 1080 }, 'selection');
+  assert.equal(nestedManual.transform.x, 20, 'Cross-parent selection align does not corrupt nested child in another frame');
 }

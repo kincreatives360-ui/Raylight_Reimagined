@@ -637,8 +637,107 @@ export interface VectorGeometry {
   fillRule: 'nonzero' | 'evenodd';
 }
 
+export type ComponentPropertyType = 'boolean' | 'text' | 'variant' | 'number';
+
+export interface ComponentPropertyDef {
+  id: string;
+  name: string;
+  type: ComponentPropertyType;
+  defaultValue: string | boolean | number;
+  options?: string[];
+}
+
+export interface InstanceNodeOverride {
+  visible?: boolean;
+  opacity?: number;
+  text?: string;
+  fillColor?: string;
+  fills?: FillPaint[];
+  strokes?: StrokePaint[];
+  cornerRadius?: number;
+  assetId?: string;
+  componentId?: string;
+}
+
+export interface ComponentInstanceRef {
+  componentId: string;
+  componentSetId?: string | null;
+  variantSelection?: Record<string, string>;
+  propertyValues?: Record<string, string | boolean | number>;
+  /** Overrides keyed by stable source node ID ('__root__' for instance root, or child sourceNodeId). */
+  overrides?: Record<string, InstanceNodeOverride>;
+}
+
+export interface ComponentDefinition {
+  id: string;
+  name: string;
+  description?: string;
+  componentSetId?: string | null;
+  variantValues?: Record<string, string>;
+  source: LayerNode;
+  properties?: ComponentPropertyDef[];
+}
+
+export interface ComponentSetDefinition {
+  id: string;
+  name: string;
+  variantAxes: Record<string, string[]>;
+  defaultComponentId: string;
+  componentIds: string[];
+}
+
+export interface SharedPaintStyle {
+  id: string;
+  name: string;
+  fills: FillPaint[];
+}
+
+export interface SharedTextStyle {
+  id: string;
+  name: string;
+  fontFamily: string;
+  weight: string;
+  fontSize: number;
+  letterSpacing: number;
+  lineHeight: number;
+  textCase?: TypographyConfig['textCase'];
+  decoration?: TypographyConfig['decoration'];
+  variableAxes?: Record<string, number>;
+  openTypeFeatures?: Record<string, boolean>;
+}
+
+export type DesignVariableType = 'color' | 'number' | 'string' | 'boolean';
+
+export interface DesignVariableCollection {
+  id: string;
+  name: string;
+  modes: string[];
+  activeMode: string;
+}
+
+export interface DesignVariable {
+  id: string;
+  name: string;
+  collectionId: string;
+  type: DesignVariableType;
+  valuesByMode: Record<string, string | number | boolean>;
+}
+
+export interface LayerVariableBindings {
+  fillColor?: string;
+  strokeColor?: string;
+  opacity?: string;
+  cornerRadius?: string;
+  gap?: string;
+  paddingX?: string;
+  paddingY?: string;
+  text?: string;
+}
+
 export interface LayerNode {
   id: string;
+  /** Stable ID of the originating source node when this layer was generated inside a ComponentInstance. */
+  sourceNodeId?: string;
   type: LayerType;
   name: string;
   visible: boolean;
@@ -688,6 +787,14 @@ export interface LayerNode {
   animations: AnimationBlock[];
   entrance?: PresetAnimation | null;
   exit?: PresetAnimation | null;
+  /** First-class component instance binding (resolved non-destructively against ProjectDocument.components). */
+  componentInstance?: ComponentInstanceRef;
+  /** Shared paint style binding (ProjectDocument.paintStyles). */
+  fillStyleId?: string | null;
+  /** Shared text style binding (ProjectDocument.textStyles). */
+  textStyleId?: string | null;
+  /** Design variable bindings (ProjectDocument.variables). */
+  variableBindings?: LayerVariableBindings;
   children?: LayerNode[];
 }
 
@@ -839,12 +946,6 @@ export interface SavedEffectStyle {
   effects: PostEffectNode[];
 }
 
-export interface SavedComponent {
-  id: string;
-  name: string;
-  layer: LayerNode;
-}
-
 export interface BrandKit {
   name: string;
   primaryColor: string;
@@ -873,6 +974,11 @@ export interface ProjectDocument {
   assetFolders?: Array<{ id: string; name: string }>;
   comments: CommentThread[];
   effectStyles?: SavedEffectStyle[];
-  savedComponents?: SavedComponent[];
+  components?: ComponentDefinition[];
+  componentSets?: ComponentSetDefinition[];
+  paintStyles?: SharedPaintStyle[];
+  textStyles?: SharedTextStyle[];
+  variableCollections?: DesignVariableCollection[];
+  variables?: DesignVariable[];
   brandKit?: BrandKit;
 }

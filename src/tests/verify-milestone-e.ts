@@ -198,11 +198,12 @@ export function verifyMilestoneELayoutEngine(): void {
   const longPill = resolveAutoLayoutFrame(pill);
   assert.ok(longPill.width > shortPill.width + 150, 'Longer text content automatically expands hugging parent frame');
 
-  // 6. Memoization cache stability & zero jitter on repeated calls
+  // 6. Memoization cache stability, defensive immutability & zero jitter on repeated calls
   const beforeHits = getLayoutCacheStats().hits;
   const repeat1 = resolveAutoLayoutFrame(pill);
+  repeat1.width = 999999; // Mutating caller return value must NOT poison cached entry
   const repeat2 = resolveAutoLayoutFrame(pill);
-  assert.deepEqual(repeat1, repeat2, 'Repeated layout calculation is bit-identical');
+  assert.equal(repeat2.width, longPill.width, 'Layout cache returns defensive clone immune to caller mutation');
   assert.ok(getLayoutCacheStats().hits >= beforeHits + 2, 'Layout cache serves repeated queries in O(1)');
 
   // 7. Render (SceneGraphBuilder), Selection (resolveProjectedLayer) & Evaluation consistency

@@ -13,6 +13,7 @@ import { NumberField } from '@/components/ui/NumberField';
 import { cn } from '@/lib/cn';
 import { buildNormalizedEasingPath } from '@/engine/animation/easing';
 import { updateLayerById } from '@/lib/layer-tree-ops';
+import { clonePlain } from '@/lib/clone-plain';
 import { createId } from '@/model/factories';
 import type { AnimationBlock, ShotNode } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
@@ -287,7 +288,7 @@ export function AnimationLane({
                   if (!target) return list;
                   const origEnd = target.startTime + target.duration;
                   target.duration = Math.round((localT - target.startTime) * 100) / 100;
-                  const second = structuredClone(target);
+                  const second = clonePlain(target);
                   second.id = createId('anim');
                   second.startTime = Math.round(localT * 100) / 100;
                   second.duration = Math.round((origEnd - localT) * 100) / 100;

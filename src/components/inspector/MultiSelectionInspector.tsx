@@ -19,11 +19,22 @@ import {
   applySmartSelectionGapInShot,
   distributeSelectedLayersInShot,
   flipSelectedLayersInShot,
+  isAutoLayoutFlowChild,
   tidySmartSelectionInShot,
 } from '@/engine/tools/selection-ops';
+import {
+  findOwningComponentInstance,
+  recordInstanceEditsAsOverrides,
+} from '@/engine/design-system/components';
 import { ALL_BLEND_MODES } from '@/engine/webgl/BlendModes';
-import { createSolidFillPaint, ensureLayerFills, syncLegacyFill } from '@/engine/paint/paint-model';
-import { findLayerById, isArrangeActive } from '@/lib/layer-tree-ops';
+import {
+  createSolidFillPaint,
+  ensureLayerFills,
+  setTopSolidFillColor,
+  syncLegacyFill,
+} from '@/engine/paint/paint-model';
+import { clonePlain } from '@/lib/clone-plain';
+import { findLayerById, findParentLayerById, isArrangeActive } from '@/lib/layer-tree-ops';
 import type { BlendMode, CompNode, LayerNode, ShotNode } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
 
@@ -58,7 +69,17 @@ export function MultiSelectionInspector({
   const lockedCount = selectedLayers.filter((l) => l.locked).length;
   const editableIds = editable.map((l) => l.id);
   const effectiveKeyId = editable.some((l) => l.id === keyLayerId) ? keyLayerId : (editable[0]?.id ?? '');
-  const smartRun = detectSmartSelection(editable);
+  const smartEligible = (() => {
+    if (editable.length < 2) return [];
+    const firstParentId = findParentLayerById(shot.layers, editable[0].id)?.id ?? null;
+    const sameParent = editable.every(
+      (l) => (findParentLayerById(shot.layers, l.id)?.id ?? null) === firstParentId,
+    );
+    if (!sameParent) return [];
+    if (editable.some((l) => isAutoLayoutFlowChild(shot, l))) return [];
+    return editable;
+  })();
+  const smartRun = smartEligible.length >= 2 ? detectSmartSelection(smartEligible) : null;
 
   const onEndTx = (ok: boolean) => (ok ? commitTransaction() : abortTransaction());
 
@@ -71,7 +92,14 @@ export function MultiSelectionInspector({
       if (!targetShot) return;
       for (const id of editableIds) {
         const layer = findLayerById(targetShot.layers, id);
-        if (layer && !layer.locked && layer.visible) fn(layer);
+        if (layer && !layer.locked && layer.visible) {
+          const trackOverride = Boolean(findOwningComponentInstance(targetShot.layers, layer.id));
+          const before = trackOverride ? clonePlain(layer) : null;
+          fn(layer);
+          if (before) {
+            recordInstanceEditsAsOverrides(targetShot.layers, layer.id, before, layer);
+          }
+        }
       }
     });
   };
@@ -486,18 +514,7 @@ export function MultiSelectionInspector({
             opacity={fillOpVal.mixed ? 100 : Math.round(fillOpVal.value)}
             onChangeHex={(hex) =>
               mutateEditable('Change selection fill color', (l) => {
-                const fills = ensureLayerFills(l);
-                let updated = false;
-                for (let i = fills.length - 1; i >= 0; i--) {
-                  const f = fills[i];
-                  if (f.enabled && f.type === 'solid') {
-                    f.color = hex;
-                    updated = true;
-                    break;
-                  }
-                }
-                if (!updated) fills.push(createSolidFillPaint(hex, 100, true));
-                syncLegacyFill(l);
+                setTopSolidFillColor(l, hex);
               })
             }
             onChangeOpacity={(opacity) =>

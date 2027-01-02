@@ -42,14 +42,37 @@ export function buildShapeGeometry(
     const sides = Math.max(3, Math.round(polygonSides));
     const rx = w / 2;
     const ry = h / 2;
+    const verts: Array<{ x: number; y: number }> = [];
     for (let i = 0; i < sides; i++) {
       const a = (i / sides) * Math.PI * 2 + Math.PI / 2;
-      const x = Math.cos(a) * rx;
-      const y = Math.sin(a) * ry;
-      if (i === 0) shape.moveTo(x, y);
-      else shape.lineTo(x, y);
+      verts.push({ x: Math.cos(a) * rx, y: Math.sin(a) * ry });
     }
-    shape.closePath();
+    const roundFrac = Math.min(1, Math.max(0, cornerRadiusPct / 100)) * 0.45;
+    if (roundFrac <= 1e-4) {
+      verts.forEach((v, i) => {
+        if (i === 0) shape.moveTo(v.x, v.y);
+        else shape.lineTo(v.x, v.y);
+      });
+      shape.closePath();
+    } else {
+      for (let i = 0; i < sides; i++) {
+        const prev = verts[(i - 1 + sides) % sides];
+        const curr = verts[i];
+        const next = verts[(i + 1) % sides];
+        const pIn = {
+          x: curr.x + (prev.x - curr.x) * roundFrac,
+          y: curr.y + (prev.y - curr.y) * roundFrac,
+        };
+        const pOut = {
+          x: curr.x + (next.x - curr.x) * roundFrac,
+          y: curr.y + (next.y - curr.y) * roundFrac,
+        };
+        if (i === 0) shape.moveTo(pIn.x, pIn.y);
+        else shape.lineTo(pIn.x, pIn.y);
+        shape.quadraticCurveTo(curr.x, curr.y, pOut.x, pOut.y);
+      }
+      shape.closePath();
+    }
   } else if (type === 'line') {
     const thick = Math.max(3, Math.min(h, 8));
     shape.moveTo(-w / 2, -thick / 2);

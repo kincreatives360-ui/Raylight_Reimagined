@@ -308,6 +308,20 @@ export function useWebGLCanvasLifecycle({
           scheduleRender();
         }
       });
+      const unsubDesignSystem = useDocumentStore.subscribe((state, prev) => {
+        const d = state.document;
+        const p = prev.document;
+        if (
+          d.components !== p.components ||
+          d.componentSets !== p.componentSets ||
+          d.paintStyles !== p.paintStyles ||
+          d.textStyles !== p.textStyles ||
+          d.variableCollections !== p.variableCollections ||
+          d.variables !== p.variables
+        ) {
+          scheduleRender();
+        }
+      });
       const unsubMedia = subscribeMediaTextureReady(() => scheduleRender());
 
       return () => {
@@ -319,6 +333,7 @@ export function useWebGLCanvasLifecycle({
         unsubPlayback();
         unsubGrade();
         unsubUi();
+        unsubDesignSystem();
         unsubMedia();
         unpublishDiagnostics?.();
         ro.disconnect();
@@ -588,6 +603,20 @@ export function useWebGLCanvasLifecycle({
         scheduleRender();
       }
     });
+    const unsubDesignSystem = useDocumentStore.subscribe((state, prev) => {
+      const d = state.document;
+      const p = prev.document;
+      if (
+        d.components !== p.components ||
+        d.componentSets !== p.componentSets ||
+        d.paintStyles !== p.paintStyles ||
+        d.textStyles !== p.textStyles ||
+        d.variableCollections !== p.variableCollections ||
+        d.variables !== p.variables
+      ) {
+        scheduleRender();
+      }
+    });
     const unsubMedia = subscribeMediaTextureReady(() => scheduleRender());
 
     return () => {
@@ -600,6 +629,7 @@ export function useWebGLCanvasLifecycle({
       unsubPlayback();
       unsubGrade();
       unsubUi();
+      unsubDesignSystem();
       unsubMedia();
       ro.disconnect();
       document.removeEventListener('visibilitychange', handleVisibilityChange);

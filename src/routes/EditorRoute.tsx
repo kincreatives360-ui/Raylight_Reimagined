@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { CommentPinsOverlay } from '@/components/canvas/CommentPinsOverlay';
 import { EmptyOnboarding } from '@/components/canvas/EmptyOnboarding';
@@ -49,6 +49,7 @@ import { getToolCursor } from '@/engine/tools/tool-registry';
 import { dawAudioEngine } from '@/engine/audio/DawAudioEngine';
 import { disposeMediaTexturePool } from '@/engine/media/VideoTexturePool';
 import { useDawPlaybackScheduler } from '@/hooks/useDawPlaybackScheduler';
+import { importFigmaDocument, mergeFigmaImportIntoDocument, type FigmaDocumentInput, type FigmaNodeInput } from '@/importers/figma-importer';
 import { findLayerById } from '@/lib/layer-tree-ops';
 import { createDefaultComp, createEmptyComp } from '@/model/factories';
 import { useEditorRouteActions } from '@/hooks/useEditorRouteActions';
@@ -100,6 +101,7 @@ export function EditorRoute({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [aepOpen, setAepOpen] = useState(false);
+  const figmaFileInputRef = useRef<HTMLInputElement>(null);
 
   const document = useDocumentStore((s) => s.getEffectiveDocument());
   const mutate = useDocumentStore((s) => s.mutate);
@@ -557,14 +559,7 @@ export function EditorRoute({
             setActiveComp(screen.id);
           }}
           onImportFigma={() => {
-            const screen = createEmptyComp('Figma Frame 1');
-            screen.kind = 'screen';
-            screen.width = 1440;
-            screen.height = 900;
-            mutate('Import Figma Frame', (draft) => {
-              draft.canvas.comps.push(screen);
-            });
-            setActiveComp(screen.id);
+            figmaFileInputRef.current?.click();
           }}
           onSetupAgents={() => {
             navigate('/projects?area=api');
@@ -749,6 +744,36 @@ export function EditorRoute({
       <EditorSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
       <KeyboardShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <AepImportDialog open={aepOpen} onOpenChange={setAepOpen} />
+      <input
+        ref={figmaFileInputRef}
+        type="file"
+        accept=".json,application/json"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return;
+          void file.text().then((rawText) => {
+            try {
+              const parsed = JSON.parse(rawText) as FigmaNodeInput | FigmaDocumentInput;
+              const result = importFigmaDocument(parsed);
+              mutate(`Import Figma "${result.comp.name}"`, (draft) => {
+                mergeFigmaImportIntoDocument(draft, result);
+              });
+              setActiveComp(result.comp.id);
+              if (result.warnings.length > 0) {
+                toast.warning(
+                  `Imported "${result.comp.name}" with ${result.warnings.length} unsupported node warning(s)`,
+                );
+              } else {
+                toast.success(`Imported Figma screen "${result.comp.name}"`);
+              }
+            } catch {
+              toast.error('Invalid Figma JSON file');
+            }
+          });
+        }}
+      />
     </div>
   );
 }

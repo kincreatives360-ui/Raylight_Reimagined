@@ -10,6 +10,7 @@ import {
   type ResolvedChildLayout,
   type ResolvedFrameLayout,
 } from '@/engine/layout/layout-types';
+import { createLayer } from '@/model/factories';
 import type { LayerNode, LayoutSizingConfig } from '@/model/project-document';
 
 function runLayoutPass(
@@ -179,43 +180,13 @@ export function resolveAutoLayoutFrame(
  * without mutating any `LayerNode`.
  */
 export function resolveAutoLayout(input: LayoutInput): ResolvedChildLayout[] {
-  const virtualFrame = {
-    id: '__resolve__',
-    type: 'frame',
-    name: '__resolve__',
-    visible: true,
-    locked: false,
-    pinnedToTop: false,
-    clipStart: 0,
-    clipDuration: 1,
-    transform: {
-      x: 0,
-      y: 0,
-      z: 0,
-      rotation: 0,
-      tiltX: 0,
-      tiltY: 0,
-      scale: 100,
-      width: input.parentWidth,
-      height: input.parentHeight,
-      depth: 0,
-      aspectLocked: false,
-      pivot: { x: 0.5, y: 0.5 },
-      stacking: 'flat',
-      lockToPlane: true,
-    },
-    blendMode: 'Normal',
-    opacity: 100,
-    cornerRadius: 0,
-    fill: { enabled: false, color: '000000', opacity: 0 },
-    stroke: { enabled: false, color: '000000', opacity: 0, alignment: 'Inside', width: 0, style: 'Solid', join: 'Round' },
-    mask: { enabled: false, visible: true, shape: 'rectangle', invert: false, feather: 0, opacity: 100, grow: 0 },
-    layerEffects: [],
-    animations: [],
-    autoLayout: input.config,
-    layoutSizing: input.parentSizing ?? { widthMode: 'fixed', heightMode: 'fixed' },
-    children: [...input.children],
-  } as LayerNode;
+  const virtualFrame = createLayer('frame', '__resolve__');
+  virtualFrame.id = '__resolve__';
+  virtualFrame.transform.width = input.parentWidth;
+  virtualFrame.transform.height = input.parentHeight;
+  virtualFrame.autoLayout = input.config;
+  virtualFrame.layoutSizing = input.parentSizing ?? { widthMode: 'fixed', heightMode: 'fixed' };
+  virtualFrame.children = [...input.children];
 
   return resolveAutoLayoutFrame(virtualFrame).children;
 }

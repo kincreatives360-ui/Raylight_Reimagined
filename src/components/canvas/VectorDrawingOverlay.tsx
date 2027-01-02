@@ -812,11 +812,11 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
     const finalW = isClick ? 200 : Math.max(16, Math.round(box.width));
     const finalH = isClick
       ? activeTool === 'line'
-        ? 4
+        ? 2
         : activeTool === 'arrow'
-          ? 24
+          ? 12
           : 200
-      : Math.max(activeTool === 'line' ? 4 : 16, Math.round(box.height));
+      : Math.max(activeTool === 'line' ? 2 : activeTool === 'arrow' ? 12 : 16, Math.round(box.height));
     const cx = isClick ? Math.round(box.left) : Math.round(box.left + box.width / 2);
     const cy = isClick ? Math.round(box.top) : Math.round(box.top + box.height / 2);
 
@@ -833,11 +833,13 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
       const len = Math.max(24, Math.round(Math.hypot(box.x2 - box.x1, box.y2 - box.y1)));
       if (!isClick) {
         created.transform.width = len;
-        created.transform.height = layerType === 'line' ? 4 : 24;
+        created.transform.height = layerType === 'line' ? 2 : 12;
         created.transform.rotation = Math.round((Math.atan2(box.y2 - box.y1, box.x2 - box.x1) * 180) / Math.PI);
       }
+      created.fill.enabled = false;
       created.stroke.enabled = true;
       created.stroke.color = 'FFFFFF';
+      created.stroke.alignment = 'Center';
       created.stroke.width = 2;
     } else if (layerType !== 'group' && layerType !== 'frame') {
       created.fill.color = 'D9D9D9';
@@ -885,6 +887,20 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
             cy={toSvgY(preview.top + preview.height / 2)}
             rx={Math.max(1, preview.width / 2)}
             ry={Math.max(1, preview.height / 2)}
+            fill="rgba(59, 130, 246, 0.14)"
+            stroke="var(--primary)"
+            strokeWidth="1.5"
+          />
+        ) : activeTool === 'polygon' ? (
+          <polygon
+            points={[0, 1, 2]
+              .map((i) => {
+                const a = (i / 3) * Math.PI * 2 - Math.PI / 2;
+                const px = toSvgX(preview.left + preview.width / 2 + Math.cos(a) * (preview.width / 2));
+                const py = toSvgY(preview.top + preview.height / 2 + Math.sin(a) * (preview.height / 2));
+                return `${px.toFixed(1)},${py.toFixed(1)}`;
+              })
+              .join(' ')}
             fill="rgba(59, 130, 246, 0.14)"
             stroke="var(--primary)"
             strokeWidth="1.5"

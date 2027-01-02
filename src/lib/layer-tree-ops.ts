@@ -1,4 +1,5 @@
 import { syncAutoLayoutPositions } from '@/engine/layout/auto-layout';
+import { clonePlain } from '@/lib/clone-plain';
 import { createId, createLayer } from '@/model/factories';
 import type { LayerNode, ShotNode } from '@/model/project-document';
 
@@ -269,7 +270,7 @@ export function cloneLayerWithFreshIds(
   offset = 24,
   rename = true,
 ): LayerNode {
-  const copy = structuredClone(layer);
+  const copy = clonePlain(layer);
   const oldId = copy.id;
   copy.id = createId('layer');
   layerIds?.set(oldId, copy.id);

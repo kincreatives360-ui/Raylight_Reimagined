@@ -7,6 +7,11 @@ import { createStagingActor } from '@/engine/actors/StagingActor';
 import { createTextActor } from '@/engine/actors/TextActor';
 import { evaluateLayerAtTime } from '@/engine/animation/evaluator';
 import { computeClonerInstances } from '@/engine/cloner/cloner-layout';
+import { resolveLayerDesignSystem } from '@/engine/design-system/components';
+import {
+  computeDesignSystemRevision,
+  type DesignSystemContext,
+} from '@/engine/design-system/styles-and-variables';
 import { hashImageCrop } from '@/engine/media/image-crop';
 import { hashLayerPaints, resolveLayerFills, resolveLayerStrokes } from '@/engine/paint/paint-model';
 import { resolveLayerVectorGeometry } from '@/engine/vector/normalize-vector-geometry';
@@ -27,6 +32,7 @@ import {
 import { applyLayerTransform } from '@/engine/webgl/TransformEngine';
 import { getMaterialSource } from '@/engine/webgl/native-material-source';
 import type { CompNode, LayerNode, MediaAsset, ShotNode } from '@/model/project-document';
+import { useDocumentStore } from '@/stores/document-store';
 import { useVideoGradeStore } from '@/stores/video-grade-store';
 
 import { findActiveShot } from '@/engine/webgl/camera-frame';
@@ -103,7 +109,8 @@ function computeLayerStructuralKey(
     layer.type === 'image' || layer.type === 'video'
       ? `|cr:${layer.assetId ?? ''}:${hashImageCrop(layer.imageCrop)}`
       : '';
-  return `${t.width.toFixed(1)}|${t.height.toFixed(1)}|${t.depth.toFixed(1)}|${cornerKey}|${typoKey}${textPathKey}|shimmer:${layer.textShimmer ? 1 : 0}${deformTick}${clonerKey}${frameKey}${vectorKey}${paintKey}${cropKey}`;
+  const polyKey = layer.type === 'polygon' ? `|ps:${layer.polygonSides ?? 3}` : '';
+  return `${t.width.toFixed(1)}|${t.height.toFixed(1)}|${t.depth.toFixed(1)}|${cornerKey}${polyKey}|${typoKey}${textPathKey}|shimmer:${layer.textShimmer ? 1 : 0}${deformTick}${clonerKey}${frameKey}${vectorKey}${paintKey}${cropKey}`;
 }
 
 function snapshotInitialOpacity(root: THREE.Object3D, layerOpacityPct: number): void {
@@ -421,13 +428,18 @@ function buildLayerObject(
  * preventing PBR meshes from rendering pitch black while remaining invisible to the UI.
  */
 function applyNeutralFallbackLighting(scene: THREE.Scene): void {
-  const ambient = new THREE.AmbientLight(0xffffff, 1.15);
+  const ambient = new THREE.AmbientLight(0xffffff, 0.85);
   ambient.userData.isNeutralFallback = true;
   scene.add(ambient);
 
-  const hemi = new THREE.HemisphereLight(0xffffff, 0xe4e4e7, 0.35);
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x9ca3af, 0.55);
   hemi.userData.isNeutralFallback = true;
   scene.add(hemi);
+
+  const key = new THREE.DirectionalLight(0xffffff, 0.5);
+  key.position.set(600, 900, 1200);
+  key.userData.isNeutralFallback = true;
+  scene.add(key);
 }
 
 function applyGroupClipPlanes(obj: THREE.Object3D, layer: LayerNode): void {
@@ -476,10 +488,14 @@ export function buildShotScene(
   timeSec: number,
   assets: Record<string, MediaAsset> = {},
   renderer?: THREE.WebGLRenderer,
+  designSystem?: DesignSystemContext | null,
 ): THREE.Scene {
   const scene = new THREE.Scene();
   const shot = findActiveShot(comp, timeSec);
   if (!shot) return scene;
+
+  const dsCtx = designSystem === undefined ? useDocumentStore.getState().document : designSystem;
+  const dsRev = computeDesignSystemRevision(dsCtx);
 
   const localTimeSec = Math.max(0, timeSec - shot.startTime);
   const hasActiveRoom = Boolean(
@@ -493,6 +509,7 @@ export function buildShotScene(
   scene.userData.compRef = comp;
   scene.userData.shotId = shot.id;
   scene.userData.assetsRef = assets;
+  scene.userData.designSystemRev = dsRev;
   scene.userData.useLitMaterials = hasCustomLighting;
   scene.userData.bypassGrade = useVideoGradeStore.getState().bypassGrade;
   scene.userData.lastTimeSec = timeSec;
@@ -513,10 +530,11 @@ export function buildShotScene(
     applyNeutralFallbackLighting(scene);
   }
 
-  // Layer hierarchy (evaluated declaratively at shot-local time)
-  shot.layers.forEach((layer, idx) => {
-    const evaluated = evaluateLayerAtTime(layer, localTimeSec, shot.layers);
-    const obj = buildLayerObject(evaluated, assets, localTimeSec, hasCustomLighting, shot.layers);
+  // Layer hierarchy (resolve components/styles/variables, then evaluate declaratively at shot-local time)
+  const resolvedShotLayers = shot.layers.map((layer) => resolveLayerDesignSystem(layer, dsCtx));
+  resolvedShotLayers.forEach((layer, idx) => {
+    const evaluated = evaluateLayerAtTime(layer, localTimeSec, resolvedShotLayers);
+    const obj = buildLayerObject(evaluated, assets, localTimeSec, hasCustomLighting, resolvedShotLayers);
     applyLayerTransform(obj, evaluated, idx);
     scene.add(obj);
     applyGroupClipPlanes(obj, evaluated);
@@ -593,14 +611,19 @@ export function updateShotScene(
   comp: CompNode,
   timeSec: number,
   assets: Record<string, MediaAsset> = {},
+  designSystem?: DesignSystemContext | null,
 ): boolean {
   const shot = findActiveShot(comp, timeSec);
   if (!shot) return false;
+
+  const dsCtx = designSystem === undefined ? useDocumentStore.getState().document : designSystem;
+  const dsRev = computeDesignSystemRevision(dsCtx);
 
   if (
     scene.userData.compRef !== comp ||
     scene.userData.shotId !== shot.id ||
     scene.userData.assetsRef !== assets ||
+    scene.userData.designSystemRev !== dsRev ||
     scene.userData.bypassGrade !== useVideoGradeStore.getState().bypassGrade
   ) {
     return false;
@@ -613,7 +636,8 @@ export function updateShotScene(
 
   const localTimeSec = Math.max(0, timeSec - shot.startTime);
   const useLitMaterials = Boolean(scene.userData.useLitMaterials);
-  const updated = updateLayerListInPlace(scene, shot.layers, assets, localTimeSec, useLitMaterials, shot.layers);
+  const resolvedShotLayers = shot.layers.map((layer) => resolveLayerDesignSystem(layer, dsCtx));
+  const updated = updateLayerListInPlace(scene, resolvedShotLayers, assets, localTimeSec, useLitMaterials, resolvedShotLayers);
   if (!updated) return false;
 
   if (useLitMaterials) {

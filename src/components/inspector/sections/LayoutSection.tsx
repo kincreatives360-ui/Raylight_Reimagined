@@ -49,6 +49,7 @@ export function LayoutSection({
   const t = layer.transform;
   const isScaledAnim = layer.animations.some((a) => a.property === 'scale');
   const isSizeAnim = layer.animations.some((a) => a.property === 'size');
+  const isLineOrArrow = layer.type === 'line' || layer.type === 'arrow';
   const hasDepth =
     layer.type === 'rectangle' ||
     layer.type === 'ellipse' ||
@@ -166,16 +167,18 @@ export function LayoutSection({
     <div className="space-y-2 border-b border-border pb-3">
       <div className="flex items-center justify-between">
         <span className="text-[11px] font-semibold text-foreground">Layout</span>
-        <Button
-          size="icon-sm"
-          variant={t.aspectLocked ? 'primary' : 'ghost'}
-          aria-label="Lock aspect ratio"
-          aria-pressed={t.aspectLocked}
-          disabled={arrangeActive}
-          onClick={() => onPatchTransform({ aspectLocked: !t.aspectLocked }, 'Toggle aspect lock')}
-        >
-          <Icon name="link" size={12} />
-        </Button>
+        {!isLineOrArrow ? (
+          <Button
+            size="icon-sm"
+            variant={t.aspectLocked ? 'primary' : 'ghost'}
+            aria-label="Lock aspect ratio"
+            aria-pressed={t.aspectLocked}
+            disabled={arrangeActive}
+            onClick={() => onPatchTransform({ aspectLocked: !t.aspectLocked }, 'Toggle aspect lock')}
+          >
+            <Icon name="link" size={12} />
+          </Button>
+        ) : null}
       </div>
 
       <div className="space-y-1">

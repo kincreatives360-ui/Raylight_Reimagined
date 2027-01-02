@@ -1,9 +1,10 @@
 import { createId } from '@/model/factories';
+import { clonePlain } from '@/lib/clone-plain';
 import { cloneLayerWithFreshIds } from '@/lib/layer-tree-ops';
 import type { CompNode, LayerNode, ShotNode } from '@/model/project-document';
 
 function cloneShotWithFreshIds(source: ShotNode): ShotNode {
-  const clone = structuredClone(source);
+  const clone = clonePlain(source);
   const layerIds = new Map<string, string>();
   clone.id = createId('shot');
   clone.layers = clone.layers.map((layer) => cloneLayerWithFreshIds(layer, layerIds, 0, false));

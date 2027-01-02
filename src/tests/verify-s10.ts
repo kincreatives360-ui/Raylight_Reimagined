@@ -3,6 +3,7 @@ import { resolveExportDimensions } from '@/engine/export/video-exporter';
 import { importFigmaFrame } from '@/importers/figma-importer';
 import { createDefaultComp } from '@/model/factories';
 import { isCloudProCodec } from '@/services/cloud-render';
+import { verifyMilestoneFReusableSystemsAndImport } from '@/tests/verify-milestone-f';
 
 function assert(cond: unknown, msg: string): void {
   if (!cond) throw new Error(`Stage S10 Verification Failed: ${msg}`);
@@ -96,6 +97,9 @@ export function runStageS10Verification(): string {
   assert(imported.shots[0].layers[1].transform.x === -420, 'Text is centered from its Figma top-left position');
   assert(imported.shots[0].layers[2].type === 'group', 'Nested Figma frame imports as a group');
   assert(imported.shots[0].layers[2].children?.[0].name === 'Nested card', 'Nested frame children are retained');
+
+  // 5. Milestone F — Components, Variants, Shared Styles, Variables & Expanded Figma Parity
+  verifyMilestoneFReusableSystemsAndImport();
 
   return `Stage S10 PASS: ${RAYLIGHT_COMMANDS.length} commands, 720p/1080p/4K export dimensions, cloud/browser codec routing, and Figma frame importer verified.`;
 }

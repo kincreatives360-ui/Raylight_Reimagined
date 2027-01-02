@@ -11,6 +11,7 @@ import { ArrangeSection } from '@/components/inspector/sections/ArrangeSection';
 import { AutoLayoutChildSection } from '@/components/inspector/sections/AutoLayoutChildSection';
 import { AutoLayoutSection } from '@/components/inspector/sections/AutoLayoutSection';
 import { ConstraintsSection } from '@/components/inspector/sections/ConstraintsSection';
+import { DesignSystemSection } from '@/components/inspector/sections/DesignSystemSection';
 import { DeviceFrameSection } from '@/components/inspector/sections/DeviceFrameSection';
 import { FillSection } from '@/components/inspector/sections/FillSection';
 import { ImageCropSection } from '@/components/inspector/sections/ImageCropSection';
@@ -25,6 +26,11 @@ import { TiltSection } from '@/components/inspector/sections/TiltSection';
 import { TypographySection } from '@/components/inspector/sections/TypographySection';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
+import {
+  findOwningComponentInstance,
+  recordInstanceEditsAsOverrides,
+} from '@/engine/design-system/components';
+import { clonePlain } from '@/lib/clone-plain';
 import { findLayerById, findParentLayerById, updateLayerById } from '@/lib/layer-tree-ops';
 import { createAnimationBlock } from '@/model/factories';
 import type {
@@ -281,7 +287,17 @@ export function InspectorRouter({
       const targetShot = draft.canvas.comps
         .find((c) => c.id === comp.id)
         ?.shots.find((s) => s.id === shotId);
-      if (targetShot) updateLayerById(targetShot.layers, layerId, fn);
+      if (!targetShot) return;
+      const trackInstanceOverride = Boolean(findOwningComponentInstance(targetShot.layers, layerId));
+      const beforeNode = trackInstanceOverride ? findLayerById(targetShot.layers, layerId) : null;
+      const beforeSnapshot = beforeNode ? clonePlain(beforeNode) : null;
+      updateLayerById(targetShot.layers, layerId, fn);
+      if (beforeSnapshot) {
+        const afterNode = findLayerById(targetShot.layers, layerId);
+        if (afterNode) {
+          recordInstanceEditsAsOverrides(targetShot.layers, layerId, beforeSnapshot, afterNode);
+        }
+      }
     });
   };
 
@@ -333,6 +349,13 @@ export function InspectorRouter({
   return (
     <div className="space-y-3 text-xs">
       <div className="font-semibold text-foreground">{foundLayer.name}</div>
+
+      <DesignSystemSection
+        compId={comp.id}
+        shotId={shotId}
+        layer={foundLayer}
+        onUpdateLayer={updateLayer}
+      />
 
       {foundLayer.type === 'text' ? (
         <TypographySection
@@ -445,7 +468,12 @@ export function InspectorRouter({
         </>
       ) : null}
 
-      {!isGroup && !isCloner && foundLayer.type !== 'image' && foundLayer.type !== 'video' ? (
+      {!isGroup &&
+      !isCloner &&
+      foundLayer.type !== 'image' &&
+      foundLayer.type !== 'video' &&
+      foundLayer.type !== 'line' &&
+      foundLayer.type !== 'arrow' ? (
         <FillSection
           layer={foundLayer}
           showKeyframes={showKeyframes}

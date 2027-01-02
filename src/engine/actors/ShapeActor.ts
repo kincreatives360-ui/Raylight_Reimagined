@@ -280,5 +280,24 @@ export function createShapeActor(layer: LayerNode, useLitMaterial = true, timeSe
     group.add(strokeMesh);
   }
 
+  // Thin Line/Arrow shapes get an invisible raycast hit-plane so selecting/dragging/tilting in 3D is effortless
+  if ((shapeType === 'line' || shapeType === 'arrow') && !vectorGeom) {
+    const hitGeo = new THREE.PlaneGeometry(
+      Math.max(16, layer.transform.width),
+      Math.max(20, layer.transform.height),
+    );
+    const hitMat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      colorWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const hitPlane = new THREE.Mesh(hitGeo, hitMat);
+    hitPlane.userData.layerId = layer.id;
+    hitPlane.userData.isFrameHitPlane = true;
+    group.add(hitPlane);
+  }
+
   return group;
 }

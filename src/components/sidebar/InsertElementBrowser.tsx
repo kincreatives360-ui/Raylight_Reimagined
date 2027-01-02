@@ -11,11 +11,15 @@ import {
   SHAPE_ITEMS,
   type ElementCategoryId,
 } from '@/data/element-catalog';
+import {
+  createComponentFromLayer,
+  instantiateComponent,
+} from '@/engine/design-system/components';
 import { ALL_BACKGROUND_SHADERS } from '@/engine/shaders/backgrounds';
 import { resolveTargetShot } from '@/engine/webgl/SceneGraphBuilder';
-import { cloneLayerWithFreshIds, findLayerById } from '@/lib/layer-tree-ops';
-import { createId, createLayer } from '@/model/factories';
-import type { BackgroundShaderId, BrandKit, LayerType } from '@/model/project-document';
+import { findLayerById, updateLayerById } from '@/lib/layer-tree-ops';
+import { createLayer } from '@/model/factories';
+import type { BackgroundShaderId, BrandKit, ComponentDefinition, LayerType } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
 import { usePlaybackStore } from '@/stores/playback-store';
@@ -31,7 +35,7 @@ const DEFAULT_BRAND_KIT: BrandKit = {
   fontFamily: 'Manrope Variable',
 };
 
-const EMPTY_SAVED_COMPONENTS: ReadonlyArray<NonNullable<ReturnType<typeof useDocumentStore.getState>['document']['savedComponents']>[number]> = [];
+const EMPTY_COMPONENTS: ReadonlyArray<ComponentDefinition> = [];
 
 export function InsertElementBrowser({ compId }: InsertElementBrowserProps) {
   const [activeCat, setActiveCat] = useState<ElementCategoryId>('Icons');
@@ -41,7 +45,7 @@ export function InsertElementBrowser({ compId }: InsertElementBrowserProps) {
   const selectedLayerIds = useEditorUIStore((s) => s.selectedLayerIds);
   const setSidebarTab = useEditorUIStore((s) => s.setSidebarTab);
 
-  const savedComponents = document.savedComponents ?? EMPTY_SAVED_COMPONENTS;
+  const components = document.components ?? EMPTY_COMPONENTS;
   const brandKit = document.brandKit ?? DEFAULT_BRAND_KIT;
 
   const insertLayerIntoShot = (type: LayerType, name: string) => {
@@ -80,25 +84,36 @@ export function InsertElementBrowser({ compId }: InsertElementBrowserProps) {
     }
     const comp = document.canvas.comps.find((c) => c.id === compId);
     let sourceLayer = null;
+    let sourceShotId: string | null = null;
     for (const shot of comp?.shots ?? []) {
       const hit = findLayerById(shot.layers, targetId);
       if (hit) {
         sourceLayer = hit;
+        sourceShotId = shot.id;
         break;
       }
     }
     if (!sourceLayer) return;
-    const savedName = sourceLayer.name;
-    const cloned = cloneLayerWithFreshIds(sourceLayer, new Map(), 0, false);
-    mutate('Create component', (draft) => {
-      if (!draft.savedComponents) draft.savedComponents = [];
-      draft.savedComponents.push({
-        id: createId('cmp'),
-        name: savedName,
-        layer: cloned,
-      });
+    const def = createComponentFromLayer(sourceLayer, sourceLayer.name);
+    mutate(`Create component "${def.name}"`, (draft) => {
+      if (!draft.components) draft.components = [];
+      draft.components.push(def);
+      if (sourceShotId) {
+        const draftShot = draft.canvas.comps
+          .find((c) => c.id === compId)
+          ?.shots.find((s) => s.id === sourceShotId);
+        if (draftShot) {
+          updateLayerById(draftShot.layers, targetId, (l) => {
+            l.componentInstance = {
+              componentId: def.id,
+              componentSetId: null,
+              overrides: {},
+            };
+          });
+        }
+      }
     });
-    toast.success(`Saved "${savedName}" as component`);
+    toast.success(`Created component "${def.name}"`);
   };
 
   const updateBrand = (patch: Partial<BrandKit>) => {
@@ -179,7 +194,7 @@ export function InsertElementBrowser({ compId }: InsertElementBrowserProps) {
           </div>
         ) : activeCat === 'Components' ? (
           <div className="space-y-2">
-            {savedComponents.length === 0 ? (
+            {components.length === 0 ? (
               <div className="space-y-2 py-4 text-center text-muted-foreground">
                 <p className="text-[11px] leading-relaxed">
                   Select layers on the canvas and press ⌥⌘K to turn them into a component of your own.
@@ -195,24 +210,25 @@ export function InsertElementBrowser({ compId }: InsertElementBrowserProps) {
               </div>
             ) : (
               <div className="space-y-1">
-                {savedComponents.map((cmp) => (
+                {components.map((cmp) => (
                   <button
                     key={cmp.id}
                     type="button"
                     onClick={() => {
                       if (!compId) return;
-                      const clone = cloneLayerWithFreshIds(cmp.layer, new Map(), 0, false);
-                      mutate(`Insert ${cmp.name}`, (draft) => {
+                      const inst = instantiateComponent(cmp.id, document, { x: 0, y: 0 });
+                      if (!inst) return;
+                      mutate(`Insert instance "${cmp.name}"`, (draft) => {
                         const comp = draft.canvas.comps.find((c) => c.id === compId);
                         const ui = useEditorUIStore.getState();
                         const targetShot = resolveTargetShot(comp, ui.activeShotId, ui.selectedShotId, usePlaybackStore.getState().currentTime);
                         if (!targetShot) return;
-                        clone.clipDuration = targetShot.duration;
-                        targetShot.layers.push(clone);
+                        inst.clipDuration = targetShot.duration;
+                        targetShot.layers.push(inst);
                       });
-                      selectLayer(clone.id);
+                      selectLayer(inst.id);
                       setSidebarTab('file');
-                      toast.success(`Inserted ${cmp.name}`);
+                      toast.success(`Inserted "${cmp.name}" instance`);
                     }}
                     className="flex h-7 w-full cursor-pointer items-center justify-between rounded-sm px-2 text-left hover:bg-sidebar-accent"
                   >

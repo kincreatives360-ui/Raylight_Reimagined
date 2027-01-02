@@ -1,5 +1,6 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import { toast } from 'sonner';
+import { DesignSystemPanel } from '@/components/sidebar/DesignSystemPanel';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import {
@@ -59,6 +60,7 @@ export function AssetsLibraryTab({ compId }: AssetsLibraryTabProps) {
   const setOrderBy = useMediaLibraryViewStore((s) => s.setOrderBy);
 
   const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
+  const [libraryArea, setLibraryArea] = useState<'media' | 'system'>('media');
   const folders = document.assetFolders ?? EMPTY_FOLDERS;
 
   const activeComp = document.canvas.comps.find((c) => c.id === compId) ?? document.canvas.comps[0];
@@ -165,6 +167,30 @@ export function AssetsLibraryTab({ compId }: AssetsLibraryTabProps) {
 
   return (
     <div className="flex h-full flex-col gap-2 p-2 text-xs">
+      <div className="grid grid-cols-2 gap-1 rounded-md bg-secondary/70 p-0.5">
+        <Button
+          size="xs"
+          variant={libraryArea === 'media' ? 'secondary' : 'ghost'}
+          onClick={() => setLibraryArea('media')}
+          className={libraryArea === 'media' ? 'h-5 bg-background text-foreground' : 'h-5 text-muted-foreground'}
+        >
+          Media
+        </Button>
+        <Button
+          data-ui="assets.tab.system"
+          size="xs"
+          variant={libraryArea === 'system' ? 'secondary' : 'ghost'}
+          onClick={() => setLibraryArea('system')}
+          className={libraryArea === 'system' ? 'h-5 bg-background text-foreground' : 'h-5 text-muted-foreground'}
+        >
+          System
+        </Button>
+      </div>
+
+      {libraryArea === 'system' ? (
+        <DesignSystemPanel compId={compId} />
+      ) : (
+        <>
       <Input
         aria-label="Search assets"
         placeholder="Search assets"
@@ -406,6 +432,8 @@ export function AssetsLibraryTab({ compId }: AssetsLibraryTabProps) {
             </ContextMenu>
           ))}
         </div>
+      )}
+        </>
       )}
     </div>
   );

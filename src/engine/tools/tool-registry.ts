@@ -28,7 +28,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
   { id: 'rectangle', label: 'Rectangle', shortcut: 'R', category: 'shape', createsLayer: true, supportsPointerDrag: true, cursor: 'crosshair' },
   { id: 'ellipse', label: 'Ellipse', shortcut: 'O', category: 'shape', createsLayer: true, supportsPointerDrag: true, cursor: 'crosshair' },
   { id: 'polygon', label: 'Polygon', category: 'shape', createsLayer: true, supportsPointerDrag: true, cursor: 'crosshair' },
-  { id: 'line', label: 'Line', shortcut: 'N', category: 'shape', createsLayer: true, supportsPointerDrag: true, cursor: 'crosshair' },
+  { id: 'line', label: 'Line', shortcut: 'L', category: 'shape', createsLayer: true, supportsPointerDrag: true, cursor: 'crosshair' },
   { id: 'arrow', label: 'Arrow', shortcut: '⇧L', category: 'shape', createsLayer: true, supportsPointerDrag: true, cursor: 'crosshair' },
   { id: 'text', label: 'Text', shortcut: 'T', category: 'text', createsLayer: true, supportsPointerDrag: false, cursor: 'crosshair' },
   { id: 'pen', label: 'Pen', shortcut: 'P', category: 'vector', createsLayer: true, supportsPointerDrag: true, cursor: 'crosshair' },

@@ -313,10 +313,17 @@ export function useViewportPointerInteraction({
       return;
     }
 
-    const initialTransform: Transform3D = { ...layer.transform };
     const projectedLayer = activeShot
       ? resolveProjectedLayer(activeShot.layers, layer.id, Math.max(0, usePlaybackStore.getState().currentTime - activeShot.startTime))
       : undefined;
+    const dragParentLayer = activeShot ? findParentLayerById(activeShot.layers, layer.id) : null;
+    const isFlowChild = Boolean(
+      dragParentLayer?.type === 'frame' &&
+        dragParentLayer.autoLayout?.enabled &&
+        layer.autoLayoutChild?.placement !== 'ignore',
+    );
+    const initialTransform: Transform3D =
+      isFlowChild && projectedLayer ? { ...projectedLayer.layer.transform } : { ...layer.transform };
     const parent = projectedLayer?.parentWorld ?? new THREE.Matrix4();
     const plane = layerDragPlane(projectedLayer?.layer.transform ?? initialTransform, parent);
     const planeStartHit = hitPlane(ndc, camera, plane);
@@ -625,7 +632,7 @@ export function useViewportPointerInteraction({
         : activeTool === 'scale'
           ? 'nwse-resize'
           : activeTool === 'tilt'
-            ? 'grab'
+            ? 'default'
             : activeTool === 'cut' || activeTool === 'split'
               ? 'crosshair'
               : 'default';

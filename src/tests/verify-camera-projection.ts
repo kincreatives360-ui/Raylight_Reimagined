@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { buildShapeGeometry } from '@/engine/actors/shape-geometry';
+import { createMultiStrokeMeshes } from '@/engine/paint/stroke-path';
 import { configureCompCamera } from '@/engine/webgl/CameraController';
 import { documentToWorld, viewportToNdc } from '@/engine/webgl/camera-coordinates';
 import { resolveCameraFrame } from '@/engine/webgl/camera-frame';
 import { findCameraMoveAtTime } from '@/engine/webgl/camera-evaluation';
 import { cameraRigParameterDelta, evaluateCameraProjection, projectCameraImagePlane, projectTransformBounds, projectWorldToViewport } from '@/engine/webgl/camera-projection';
 import { layerDragPlane, resolveProjectedLayer, worldDeltaToParent } from '@/engine/webgl/layer-projection';
+import {
+  computeCornerRadiusFromLocalPoint,
+  computeLineEndpointDrag,
+  projectLayerOverlayQuad,
+} from '@/engine/webgl/shape-overlay-projection';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
 import { createCameraMoveBlock, createEffectNode, createEmptyComp, createLayer } from '@/model/factories';
 
@@ -165,4 +172,71 @@ export function verifyCameraProjection() {
   const plane = layerDragPlane(child.transform, parent);
   close(plane.distanceToPoint(documentToWorld(child.transform.x, child.transform.y, child.transform.z).applyMatrix4(parent)), 0);
   assert.ok(projectTransformBounds(resolved.layer.transform, camera, 800, 600, resolved.parentWorld));
+
+  // 3D Perspective Shape Overlay Quad, Line Endpoint Drag, Corner Radius Drag & 3D Shape Strokes
+  const flatCam = new THREE.PerspectiveCamera();
+  configureCompCamera(flatCam, 1920, 1080, 39, { yawDeg: 0, pitchDeg: 0 }, undefined, { width: 1280, height: 720 });
+  const tiltedRect = createLayer('rectangle', 'Tilted Rect');
+  tiltedRect.transform.width = 800;
+  tiltedRect.transform.height = 400;
+  tiltedRect.transform.tiltX = 40;
+  tiltedRect.transform.depth = 40;
+  const tiltedQuad = projectLayerOverlayQuad(tiltedRect.transform, flatCam, 1280, 720, undefined, 25);
+  assert.ok(tiltedQuad, '3D-tilted rectangle projects to a valid perspective quad');
+  const topWidth = Math.hypot(
+    tiltedQuad.corners[1].x - tiltedQuad.corners[0].x,
+    tiltedQuad.corners[1].y - tiltedQuad.corners[0].y,
+  );
+  const bottomWidth = Math.hypot(
+    tiltedQuad.corners[2].x - tiltedQuad.corners[3].x,
+    tiltedQuad.corners[2].y - tiltedQuad.corners[3].y,
+  );
+  assert.ok(
+    topWidth > bottomWidth + 10,
+    `Positive Tilt X produces true 3D perspective foreshortening (top ${topWidth.toFixed(1)} > bottom ${bottomWidth.toFixed(1)}), not 2D skew`,
+  );
+  assert.equal(tiltedQuad.isTiltedOrRotated, true);
+  assert.ok(
+    tiltedQuad.radiusDots[0].x > tiltedQuad.corners[0].x && tiltedQuad.radiusDots[0].y > tiltedQuad.corners[0].y,
+    '3D-projected corner-radius dot sits inside TL corner',
+  );
+
+  // Line endpoint drag keeps opposite endpoint anchored & snaps horizontally within 2 deg
+  const lineLayer = createLayer('line', 'Guide Line');
+  lineLayer.transform.width = 200;
+  lineLayer.transform.x = 0;
+  lineLayer.transform.y = 0;
+  lineLayer.transform.rotation = 0;
+  const draggedEnd = computeLineEndpointDrag(lineLayer.transform, 'end', { x: 200, y: 1 }, false);
+  assert.equal(draggedEnd.snappedHorizontal, true, 'Near-horizontal line endpoint drag snaps horizontally');
+  assert.equal(draggedEnd.rotation, 0);
+  close(draggedEnd.width, 300, 0.5);
+  close(draggedEnd.x, 50, 0.5);
+
+  // Corner radius calculation on local plane
+  const rPct = computeCornerRadiusFromLocalPoint(200, 100, 100, 'tl', -75, 25);
+  assert.equal(rPct, 50, '25px inward from TL corner on 200x100 rect maps to 50% corner radius');
+
+  // Rounded Polygon geometry & 3D-extruded shape-matched contour strokes
+  const hexPoly = createLayer('polygon', 'Rounded Hex');
+  hexPoly.polygonSides = 6;
+  hexPoly.cornerRadius = 25;
+  hexPoly.transform.depth = 40;
+  hexPoly.stroke.enabled = true;
+  hexPoly.stroke.width = 3;
+  const polyGeom = buildShapeGeometry('polygon', 200, 200, 25, 40, 6);
+  assert.ok(polyGeom.attributes.position.count > 24, 'Rounded 3D extruded hexagon generates beveled curve geometry');
+  polyGeom.dispose();
+  const polyStrokes = createMultiStrokeMeshes(hexPoly, null);
+  assert.equal(polyStrokes.length, 1, 'Polygon stroke renders as shape-matched 3D ribbon mesh');
+  assert.ok(polyStrokes[0].position.z > 20, 'Extruded 3D polygon stroke sits in front of depth/2 front face');
+  polyStrokes[0].geometry.dispose();
+  (polyStrokes[0].material as THREE.Material).dispose();
+
+  assert.equal(lineLayer.fill.enabled, false, 'New Line has fill disabled by default');
+  assert.equal(lineLayer.stroke.enabled, true, 'New Line has stroke enabled by default');
+  const lineStrokes = createMultiStrokeMeshes(lineLayer, null);
+  assert.equal(lineStrokes.length, 1, 'Line renders stroke contour mesh');
+  lineStrokes[0].geometry.dispose();
+  (lineStrokes[0].material as THREE.Material).dispose();
 }

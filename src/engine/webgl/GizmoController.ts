@@ -66,9 +66,15 @@ export function computeGizmoDragDelta(
     return { scale: nextScale };
   }
   if (tool === 'tilt') {
+    const wrap180 = (deg: number) => {
+      let a = Math.round(deg) % 360;
+      if (a > 180) a -= 360;
+      if (a <= -180) a += 360;
+      return a;
+    };
     return {
-      tiltY: Math.round(initial.tiltY + screenDx * 0.35),
-      tiltX: Math.round(initial.tiltX + screenDy * 0.35),
+      tiltY: wrap180(initial.tiltY + screenDx * 0.35),
+      tiltX: wrap180(initial.tiltX + screenDy * 0.35),
     };
   }
   return {};

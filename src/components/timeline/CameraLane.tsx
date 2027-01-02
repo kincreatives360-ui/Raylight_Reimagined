@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/ContextMenu';
 import { buildNormalizedEasingPath } from '@/engine/animation/easing';
 import { cn } from '@/lib/cn';
+import { clonePlain } from '@/lib/clone-plain';
 import { createCameraMoveBlock, createId } from '@/model/factories';
 import type { CameraMoveBlock, ShotNode } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
@@ -287,7 +288,7 @@ export function CameraLane({
                     if (localT <= target.startTime + 0.1 || localT >= target.startTime + target.duration - 0.1) return;
                     const origEnd = target.startTime + target.duration;
                     target.duration = Math.round((localT - target.startTime) * 100) / 100;
-                    const second = structuredClone(target);
+                    const second = clonePlain(target);
                     second.id = createId('cammove');
                     second.startTime = Math.round(localT * 100) / 100;
                     second.duration = Math.round((origEnd - localT) * 100) / 100;

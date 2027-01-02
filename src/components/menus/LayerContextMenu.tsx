@@ -7,6 +7,13 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@/components/ui/ContextMenu';
+import {
+  createSolidFillPaint,
+  ensureLayerStrokes,
+  resolveLayerStrokes,
+  syncLegacyFill,
+  syncLegacyStroke,
+} from '@/engine/paint/paint-model';
 import { hasVectorPath } from '@/engine/vector/normalize-vector-geometry';
 import {
   duplicateLayerInShot,
@@ -257,16 +264,22 @@ export function LayerContextMenu({
               Combine
             </ContextMenuItem>
             <ContextMenuItem
-              disabled={!layer.stroke.enabled}
+              disabled={!resolveLayerStrokes(layer).some((s) => s.enabled && s.width > 0)}
               onSelect={() => {
                 runOnShot('Outline stroke', (shot) => {
                   updateLayerById(shot.layers, layer.id, (l) => {
-                    if (!l.stroke.enabled) return;
-                    const expand = Math.max(0, l.stroke.width * 2);
+                    const activeStroke = [...resolveLayerStrokes(l)]
+                      .reverse()
+                      .find((s) => s.enabled && s.width > 0);
+                    if (!activeStroke) return;
+                    const expand = Math.max(0, activeStroke.width * 2);
                     l.transform.width += expand;
                     l.transform.height += expand;
-                    l.fill = { enabled: true, color: l.stroke.color, opacity: l.stroke.opacity };
-                    l.stroke.enabled = false;
+                    l.fills = [createSolidFillPaint(activeStroke.color, activeStroke.opacity, true)];
+                    syncLegacyFill(l);
+                    const strokes = ensureLayerStrokes(l);
+                    for (const s of strokes) s.enabled = false;
+                    syncLegacyStroke(l);
                   });
                 });
                 toast.success(`Outlined stroke on ${layer.name}`);

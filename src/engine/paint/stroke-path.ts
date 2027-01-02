@@ -307,8 +307,163 @@ export function createVectorPathStrokeMesh(
 }
 
 /**
+ * Builds an exact contour `VectorGeometry` (in document Y-down coordinates) for non-rectangular
+ * shape primitives (`ellipse`, `polygon`, `line`, `arrow`) so their strokes follow the true
+ * shape silhouette and transform cleanly through 3D space rather than using a square SDF box.
+ */
+function buildPrimitiveStrokeContour(layer: LayerNode): {
+  subpaths: Array<{ ptsYUp: Vec2[]; closed: boolean }>;
+} | null {
+  const w = Math.max(4, layer.transform.width);
+  const h = Math.max(2, layer.transform.height);
+
+  if (layer.type === 'ellipse') {
+    const rx = w * 0.5;
+    const ry = h * 0.5;
+    const segs = 64;
+    const ptsYUp: Vec2[] = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      ptsYUp.push({ x: Math.cos(a) * rx, y: Math.sin(a) * ry });
+    }
+    return { subpaths: [{ ptsYUp, closed: true }] };
+  }
+
+  if (layer.type === 'polygon') {
+    const sides = Math.max(3, Math.round(layer.polygonSides ?? 3));
+    const rx = w * 0.5;
+    const ry = h * 0.5;
+    const verts: Vec2[] = [];
+    for (let i = 0; i < sides; i++) {
+      const a = (i / sides) * Math.PI * 2 + Math.PI / 2;
+      verts.push({ x: Math.cos(a) * rx, y: Math.sin(a) * ry });
+    }
+    const roundFrac = Math.min(1, Math.max(0, layer.cornerRadius / 100)) * 0.45;
+    if (roundFrac <= 1e-4) {
+      return { subpaths: [{ ptsYUp: verts, closed: true }] };
+    }
+    const ptsYUp: Vec2[] = [];
+    const curveSteps = 6;
+    for (let i = 0; i < sides; i++) {
+      const prev = verts[(i - 1 + sides) % sides];
+      const curr = verts[i];
+      const next = verts[(i + 1) % sides];
+      const pIn = {
+        x: curr.x + (prev.x - curr.x) * roundFrac,
+        y: curr.y + (prev.y - curr.y) * roundFrac,
+      };
+      const pOut = {
+        x: curr.x + (next.x - curr.x) * roundFrac,
+        y: curr.y + (next.y - curr.y) * roundFrac,
+      };
+      for (let s = 0; s <= curveSteps; s++) {
+        const u = s / curveSteps;
+        const inv = 1 - u;
+        ptsYUp.push({
+          x: inv * inv * pIn.x + 2 * inv * u * curr.x + u * u * pOut.x,
+          y: inv * inv * pIn.y + 2 * inv * u * curr.y + u * u * pOut.y,
+        });
+      }
+    }
+    return { subpaths: [{ ptsYUp, closed: true }] };
+  }
+
+  if (layer.type === 'line') {
+    return {
+      subpaths: [
+        {
+          ptsYUp: [
+            { x: -w * 0.5, y: 0 },
+            { x: w * 0.5, y: 0 },
+          ],
+          closed: false,
+        },
+      ],
+    };
+  }
+
+  if (layer.type === 'arrow') {
+    const headLen = Math.min(w * 0.35, Math.max(10, h * 0.9));
+    const headHalfH = Math.max(5, h * 0.5);
+    return {
+      subpaths: [
+        {
+          ptsYUp: [
+            { x: -w * 0.5, y: 0 },
+            { x: w * 0.5, y: 0 },
+          ],
+          closed: false,
+        },
+        {
+          ptsYUp: [
+            { x: w * 0.5 - headLen, y: headHalfH },
+            { x: w * 0.5, y: 0 },
+            { x: w * 0.5 - headLen, y: -headHalfH },
+          ],
+          closed: false,
+        },
+      ],
+    };
+  }
+
+  return null;
+}
+
+function createContourStrokeMesh(
+  subpaths: Array<{ ptsYUp: Vec2[]; closed: boolean }>,
+  stroke: StrokeConfig | StrokePaint,
+  layerOpacityPct = 100,
+): THREE.Mesh | null {
+  if (!stroke.enabled || stroke.width <= 0 || stroke.opacity <= 0) return null;
+
+  const positions: number[] = [];
+  const sw = Math.max(0.5, stroke.width);
+  const cap: StrokeCap = stroke.cap ?? (stroke.join === 'Round' ? 'round' : 'butt');
+  const miterLimit = stroke.miterLimit ?? 4;
+  const customDash = Array.isArray(stroke.dash) ? stroke.dash.filter((d) => Number.isFinite(d) && d > 0) : [];
+  const isDashed = stroke.style === 'Dashed';
+  const dashPattern = customDash.length > 0 ? customDash : [Math.max(4, sw * 3.5), Math.max(3, sw * 2.5)];
+
+  for (const sub of subpaths) {
+    if (sub.ptsYUp.length < 2) continue;
+    if (isDashed) {
+      const dashes = splitPolylineIntoDashes(sub.ptsYUp, sub.closed, dashPattern);
+      for (const dash of dashes) {
+        appendStrokeRibbon(positions, dash, false, sw, 'Center', stroke.join, cap, miterLimit);
+      }
+    } else {
+      appendStrokeRibbon(positions, sub.ptsYUp, sub.closed, sw, stroke.alignment, stroke.join, cap, miterLimit);
+    }
+  }
+
+  if (positions.length === 0) return null;
+
+  const bufferGeom = new THREE.BufferGeometry();
+  bufferGeom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  bufferGeom.computeVertexNormals();
+
+  const opacity = Math.min(1, Math.max(0, (stroke.opacity / 100) * (layerOpacityPct / 100)));
+  const colorHex =
+    'type' in stroke && stroke.type !== 'solid' && stroke.stops && stroke.stops.length > 0
+      ? stroke.stops[0].color
+      : stroke.color;
+  const material = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(`#${colorHex.replace(/^#/, '')}`),
+    transparent: opacity < 0.999,
+    opacity,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
+  const mesh = new THREE.Mesh(bufferGeom, material);
+  mesh.position.z = 0.5;
+  return mesh;
+}
+
+/**
  * Builds all enabled stroke meshes in paint-stack order for a layer (supporting multi-stroke stacks,
- * custom dash arrays, per-side borders on rectangular SDF strokes, and curved Bézier path strokes).
+ * custom dash arrays, per-side borders on rectangular SDF strokes, shape-matched contours for
+ * Ellipse/Polygon/Line/Arrow, and curved Bézier path strokes).
  */
 export function createMultiStrokeMeshes(
   layer: LayerNode,
@@ -316,6 +471,10 @@ export function createMultiStrokeMeshes(
 ): THREE.Mesh[] {
   const strokes = resolveLayerStrokes(layer);
   const meshes: THREE.Mesh[] = [];
+  const primitiveContour = !vectorGeom ? buildPrimitiveStrokeContour(layer) : null;
+  const depth = layer.transform.depth;
+  const bevelZ = depth > 0.5 ? Math.min(4, depth * 0.15) : 0;
+  const frontFaceZ = depth > 0.5 ? depth * 0.5 + bevelZ : 0;
 
   for (let i = 0; i < strokes.length; i++) {
     const sp = strokes[i];
@@ -324,6 +483,8 @@ export function createMultiStrokeMeshes(
     let mesh: THREE.Mesh | null;
     if (vectorGeom) {
       mesh = createVectorPathStrokeMesh(vectorGeom, sp, layer.opacity);
+    } else if (primitiveContour) {
+      mesh = createContourStrokeMesh(primitiveContour.subpaths, sp, layer.opacity);
     } else {
       const dashLen = sp.style === 'Dashed' ? (sp.dash[0] ?? Math.max(4, sp.width * 3.5)) : 0;
       const dashGap = sp.style === 'Dashed' ? (sp.dash[1] ?? sp.dash[0] ?? Math.max(3, sp.width * 2.5)) : 0;
@@ -348,7 +509,7 @@ export function createMultiStrokeMeshes(
     }
 
     if (mesh) {
-      mesh.position.z = 0.5 + i * 0.05;
+      mesh.position.z = frontFaceZ + 0.5 + i * 0.05;
       mesh.userData.layerId = layer.id;
       mesh.userData.isStrokeMesh = true;
       meshes.push(mesh);

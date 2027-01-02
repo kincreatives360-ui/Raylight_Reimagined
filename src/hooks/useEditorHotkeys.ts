@@ -1,13 +1,13 @@
 import { useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import { deleteShot } from '@/engine/timeline/timeline-ops';
+import { createComponentFromLayer } from '@/engine/design-system/components';
 import { removeLightFromShot } from '@/engine/lighting/LightActor';
-import { createSolidFillPaint, ensureLayerFills, syncLegacyFill } from '@/engine/paint/paint-model';
+import { setTopSolidFillColor } from '@/engine/paint/paint-model';
 import { computeNudgeDelta } from '@/engine/tools/selection-geometry';
 import { flipSelectedLayersInShot, nudgeSelectedLayersInShot } from '@/engine/tools/selection-ops';
 import { resolveTargetShot } from '@/engine/webgl/SceneGraphBuilder';
 import {
-  cloneLayerWithFreshIds,
   duplicateLayerInShot,
   findLayerById,
   groupLayersInShot,
@@ -16,7 +16,6 @@ import {
   ungroupLayerInShot,
   updateLayerById,
 } from '@/lib/layer-tree-ops';
-import { createId } from '@/model/factories';
 import type { CompNode } from '@/model/project-document';
 import type { WorkspaceId } from '@/router';
 import { saveSnapshotToIDB } from '@/services/storage-idb';
@@ -213,12 +212,23 @@ export function useEditorHotkeys(opts: UseEditorHotkeysOptions): void {
           const shot = getShot(activeComp);
           const source = shot ? findLayerById(shot.layers, targetId) : null;
           if (source) {
-            const cloned = cloneLayerWithFreshIds(source, new Map(), 0, false);
+            const def = createComponentFromLayer(source, source.name);
             docStore.mutate('Create component', (draft) => {
-              if (!draft.savedComponents) draft.savedComponents = [];
-              draft.savedComponents.push({ id: createId('cmp'), name: source.name, layer: cloned });
+              if (!draft.components) draft.components = [];
+              draft.components.push(def);
+              const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
+              const draftShot = getShot(comp);
+              if (draftShot) {
+                updateLayerById(draftShot.layers, targetId, (l) => {
+                  l.componentInstance = {
+                    componentId: def.id,
+                    componentSetId: null,
+                    overrides: {},
+                  };
+                });
+              }
             });
-            toast.success(`Saved "${source.name}" as component`);
+            toast.success(`Created component "${source.name}"`);
           }
           return;
         }
@@ -318,20 +328,7 @@ export function useEditorHotkeys(opts: UseEditorHotkeysOptions): void {
                 if (!shot) return;
                 for (const id of targetIds) {
                   updateLayerById(shot.layers, id, (l) => {
-                    const fills = ensureLayerFills(l);
-                    let updated = false;
-                    for (let i = fills.length - 1; i >= 0; i--) {
-                      const f = fills[i];
-                      if (f.enabled && f.type === 'solid') {
-                        f.color = hex;
-                        updated = true;
-                        break;
-                      }
-                    }
-                    if (!updated) {
-                      fills.push(createSolidFillPaint(hex, 100, true));
-                    }
-                    syncLegacyFill(l);
+                    setTopSolidFillColor(l, hex);
                   });
                 }
               });
@@ -439,7 +436,7 @@ export function useEditorHotkeys(opts: UseEditorHotkeysOptions): void {
           if (lower === 'y') { uiStore.setActiveTool('tilt'); return; }
           if (lower === 'r') { uiStore.setActiveTool('rectangle'); return; }
           if (lower === 'o') { uiStore.setActiveTool('ellipse'); return; }
-          if (lower === 'n') { uiStore.setActiveTool('line'); return; }
+          if (lower === 'l' || lower === 'n') { uiStore.setActiveTool('line'); return; }
           if (lower === 't') { uiStore.setActiveTool('text'); return; }
           if (lower === 'p') { uiStore.setActiveTool('pen'); return; }
           if (lower === 'c') { uiStore.setActiveTool('comment'); return; }
