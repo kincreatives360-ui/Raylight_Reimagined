@@ -24,6 +24,16 @@ interface AnimationBlockCardProps {
   patchBlock: (label: string, update: (block: AnimationBlock) => void) => void;
 }
 
+const STAGGER_ORDERS = [
+  'In order',
+  'Reverse order',
+  'From center',
+  'From edges',
+  'Left to right',
+  'Top to bottom',
+  'Random',
+] as const;
+
 export function AnimationBlockCard({ block, layer, selected, onSelect, onUpdateLayer, patchBlock }: AnimationBlockCardProps) {
   const comps = useDocumentStore((s) => s.document.canvas.comps);
   const activeCompId = useEditorUIStore((s) => s.activeCompId);
@@ -152,21 +162,90 @@ export function AnimationBlockCard({ block, layer, selected, onSelect, onUpdateL
           </div>
         );
       })() : null}
-      {block.property === 'arrange' ? <div className="space-y-1.5">
-        <div className="grid grid-cols-2 gap-1.5">
-          <Select ariaLabel="Arrange target type" value={String(block.values.toType ?? layer.cloner?.arrange.type ?? 'Columns')} options={['Columns', 'Grid', 'Circle', 'Sphere', 'Path']}
-            onValueChange={(value) => patchBlock('Arrange type', (next) => { next.values.toType = value; })} className="h-6 text-[11px]" />
-          <NumberField prefix="Stag" unit="%" value={Number(block.values.stagger ?? 0)} min={0} max={100} onChange={(value) => patchBlock('Arrange stagger', (next) => { next.values.stagger = value; })} />
-        </div>
-        <div className="grid grid-cols-2 gap-1.5">
-          <NumberField prefix="Gap X" value={Number(block.values.spacingX ?? layer.cloner?.arrange.spacingX ?? 140)} onChange={(value) => patchBlock('Arrange spacing X', (next) => { next.values.spacingX = value; })} />
-          <NumberField prefix="Gap Y" value={Number(block.values.spacingY ?? layer.cloner?.arrange.spacingY ?? 140)} onChange={(value) => patchBlock('Arrange spacing Y', (next) => { next.values.spacingY = value; })} />
-        </div>
-        <div className="grid grid-cols-3 gap-1">
-          <NumberField prefix="R" value={Number(block.values.radius ?? layer.cloner?.arrange.radius ?? 220)} min={0} onChange={(value) => patchBlock('Arrange radius', (next) => { next.values.radius = value; })} />
-          <NumberField prefix="Spr" unit="%" value={Number(block.values.spread ?? layer.cloner?.arrange.spread ?? 100)} min={0} max={100} onChange={(value) => patchBlock('Arrange spread', (next) => { next.values.spread = value; })} />
-          <NumberField prefix="Sld" unit="%" value={Number(block.values.slide ?? layer.cloner?.arrange.slide ?? 0)} min={-200} max={200} onChange={(value) => patchBlock('Arrange slide', (next) => { next.values.slide = value; })} />
-        </div>
+      {block.property === 'arrange' ? (() => {
+        const fromType = layer.cloner?.arrange.type === 'Columns' ? 'Grid' : (layer.cloner?.arrange.type ?? 'Grid');
+        const toType = String(block.values.toType ?? fromType);
+        const staggerOrder = String(block.values.staggerOrder ?? 'In order');
+        const activeEff = layer.cloner?.effectors.find((e) => e.enabled);
+        return (
+          <div className="space-y-2">
+            {/* Live Changes summary matching raylight.app */}
+            <div className="space-y-0.5 rounded-md bg-secondary/45 px-2 py-1.5 text-[10px]">
+              <div className="text-muted-foreground">Changes</div>
+              <div className="flex items-center justify-between text-foreground">
+                <span className="text-muted-foreground">Type</span>
+                <span className="font-medium">{fromType} → {toType}</span>
+              </div>
+              {activeEff ? (
+                <div className="flex items-center justify-between text-foreground">
+                  <span className="text-muted-foreground">{activeEff.type}</span>
+                  <span className="font-mono text-[10px]">
+                    {activeEff.type === 'Scatter'
+                      ? `${activeEff.scatter ?? 0} / Z ${activeEff.z ?? 0} / ${activeEff.rotation ?? 0}°`
+                      : 'Active'}
+                  </span>
+                </div>
+              ) : null}
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              <Select
+                ariaLabel="Arrange target type"
+                value={toType}
+                options={['Grid', 'Circle', 'Sphere', 'Path']}
+                onValueChange={(value) => patchBlock('Arrange type', (next) => { next.values.toType = value; })}
+                className="h-6 text-[11px]"
+              />
+              <NumberField
+                prefix="×"
+                value={Number(block.values.count ?? layer.cloner?.arrange.count ?? 12)}
+                min={1}
+                max={200}
+                onChange={(value) => patchBlock('Arrange count', (next) => { next.values.count = Math.max(1, Math.round(value)); })}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <span className="text-[10px] text-muted-foreground">Stagger</span>
+              <div className="grid grid-cols-2 gap-1.5">
+                <NumberField
+                  prefix="%"
+                  value={Number(block.values.stagger ?? 0)}
+                  min={0}
+                  max={100}
+                  onChange={(value) => patchBlock('Arrange stagger', (next) => { next.values.stagger = value; })}
+                />
+                <Select
+                  ariaLabel="Arrange stagger order"
+                  value={staggerOrder}
+                  options={STAGGER_ORDERS}
+                  onValueChange={(value) => patchBlock('Arrange stagger order', (next) => { next.values.staggerOrder = value; })}
+                  className="h-6 text-[11px]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              <NumberField prefix="Gap X" value={Number(block.values.spacingX ?? layer.cloner?.arrange.spacingX ?? 140)} onChange={(value) => patchBlock('Arrange spacing X', (next) => { next.values.spacingX = value; })} />
+              <NumberField prefix="Gap Y" value={Number(block.values.spacingY ?? layer.cloner?.arrange.spacingY ?? 140)} onChange={(value) => patchBlock('Arrange spacing Y', (next) => { next.values.spacingY = value; })} />
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              <NumberField prefix="R" value={Number(block.values.radius ?? layer.cloner?.arrange.radius ?? 220)} min={0} onChange={(value) => patchBlock('Arrange radius', (next) => { next.values.radius = value; })} />
+              <NumberField prefix="Spr" unit="%" value={Number(block.values.spread ?? layer.cloner?.arrange.spread ?? 100)} min={0} max={100} onChange={(value) => patchBlock('Arrange spread', (next) => { next.values.spread = value; })} />
+              <NumberField prefix="Sld" unit="%" value={Number(block.values.slide ?? layer.cloner?.arrange.slide ?? 0)} min={-200} max={200} onChange={(value) => patchBlock('Arrange slide', (next) => { next.values.slide = value; })} />
+            </div>
+          </div>
+        );
+      })() : null}
+      {block.property === 'effectors' ? <div className="space-y-1.5">
+        <NumberField
+          prefix="Mix"
+          unit="%"
+          value={Number(block.values.mix ?? 0)}
+          min={0}
+          max={200}
+          onChange={(value) => patchBlock('Effectors mix', (next) => { next.values.mix = value; })}
+        />
       </div> : null}
       {block.property === 'sweep' ? <div className="space-y-1.5">
         <div className="grid grid-cols-2 gap-1.5">
@@ -213,10 +292,14 @@ export function AnimationBlockCard({ block, layer, selected, onSelect, onUpdateL
         onChange={(event) => patchBlock('Change text', (next) => { next.values.text = event.target.value; })} /> : null}
 
       {block.property !== 'wiggle' ? <div className="space-y-1">
-        <span className="text-[10px] text-muted-foreground">Direction &amp; mode</span>
+        <span className="text-[10px] text-muted-foreground">{block.property === 'arrange' ? 'Direction' : 'Direction & mode'}</span>
         <div className="grid grid-cols-2 gap-1">
-          <Button size="xs" variant={block.direction === 'settle-into-rest' ? 'primary' : 'secondary'} onClick={() => patchBlock('Direction', (next) => { next.direction = 'settle-into-rest'; })} className="h-6 text-[10px]">Into rest</Button>
-          <Button size="xs" variant={block.direction === 'move-away-from-rest' ? 'primary' : 'secondary'} onClick={() => patchBlock('Direction', (next) => { next.direction = 'move-away-from-rest'; })} className="h-6 text-[10px]">Away</Button>
+          <Button size="xs" variant={block.direction === 'settle-into-rest' ? 'primary' : 'secondary'} aria-label="Settle into rest" onClick={() => patchBlock('Direction', (next) => { next.direction = 'settle-into-rest'; })} className="h-6 text-[10px]">
+            {block.property === 'arrange' ? '←' : 'Into rest'}
+          </Button>
+          <Button size="xs" variant={block.direction === 'move-away-from-rest' ? 'primary' : 'secondary'} aria-label="Move away from rest" onClick={() => patchBlock('Direction', (next) => { next.direction = 'move-away-from-rest'; })} className="h-6 text-[10px]">
+            {block.property === 'arrange' ? '→' : 'Away'}
+          </Button>
         </div>
         {['position', 'tilt', 'rotation', 'scale', 'size'].includes(block.property) ? <div className="grid grid-cols-2 gap-1">
           <Button size="xs" variant={block.mode === 'relative' ? 'primary' : 'secondary'} onClick={() => patchBlock('Mode', (next) => { next.mode = 'relative'; })} className="h-6 text-[10px]">Relative</Button>

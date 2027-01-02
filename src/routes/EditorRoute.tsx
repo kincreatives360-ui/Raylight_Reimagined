@@ -45,6 +45,7 @@ import { Input } from '@/components/ui/Input';
 import { ScrollArea } from '@/components/ui/ScrollArea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/Tooltip';
 import { WebGLCanvas } from '@/engine/webgl/WebGLCanvas';
+import { getToolCursor } from '@/engine/tools/tool-registry';
 import { dawAudioEngine } from '@/engine/audio/DawAudioEngine';
 import { disposeMediaTexturePool } from '@/engine/media/VideoTexturePool';
 import { useDawPlaybackScheduler } from '@/hooks/useDawPlaybackScheduler';
@@ -131,6 +132,8 @@ export function EditorRoute({
   const layoutGridSize = useWebGLStore((s) => s.layoutGridSize);
 
   const eyedropperActive = useEyedropperStore((s) => s.active);
+  const eyedropperSampleSize = useEyedropperStore((s) => s.sampleSize);
+  const setEyedropperSampleSize = useEyedropperStore((s) => s.setSampleSize);
   const cancelSampling = useEyedropperStore((s) => s.cancelSampling);
 
   const setDuration = usePlaybackStore((s) => s.setDuration);
@@ -475,22 +478,7 @@ export function EditorRoute({
             <div
               onClick={handleViewportClick}
               className="relative h-full w-full overflow-hidden"
-              style={{
-                cursor:
-                  activeTool === 'rectangle' ||
-                  activeTool === 'ellipse' ||
-                  activeTool === 'polygon' ||
-                  activeTool === 'line' ||
-                  activeTool === 'arrow' ||
-                  activeTool === 'text' ||
-                  activeTool === 'frame' ||
-                  activeTool === 'place-spot' ||
-                  activeTool === 'place-point' ||
-                  activeTool === 'place-area' ||
-                  activeTool === 'place-sun'
-                    ? 'crosshair'
-                    : undefined,
-              }}
+              style={{ cursor: getToolCursor(activeTool) }}
             >
               <WebGLCanvas comp={activeComp} fullBleedMatte diagnostics showCameraHandles className="h-full w-full" />
               <VectorDrawingOverlay comp={activeComp} shotId={resolveTargetShot(activeComp)?.id ?? null} />
@@ -515,7 +503,24 @@ export function EditorRoute({
                 className="absolute top-3 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-primary/50 bg-popover/95 px-3 py-1.5 text-xs shadow-xl"
               >
                 <Icon name="eyedropper" size={13} className="text-primary" />
-                <span>Eyedropper active — click a swatch or press Esc to cancel</span>
+                <span>Click canvas to sample color</span>
+                <div className="flex items-center gap-0.5 rounded bg-secondary/60 p-0.5">
+                  {([1, 3, 5] as const).map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      data-ui={`canvas.eyedropper.size.${sz}`}
+                      onClick={() => setEyedropperSampleSize(sz)}
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+                        eyedropperSampleSize === sz
+                          ? 'bg-primary text-primary-foreground'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {sz}×{sz}
+                    </button>
+                  ))}
+                </div>
                 <Button size="xs" variant="ghost" onClick={cancelSampling}>
                   Cancel
                 </Button>

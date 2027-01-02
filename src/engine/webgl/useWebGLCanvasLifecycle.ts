@@ -3,6 +3,11 @@ import { toast } from 'sonner';
 import * as THREE from 'three';
 import { disposeRoomEnvironments } from '@/engine/lighting/RoomEnvironment';
 import { subscribeMediaTextureReady } from '@/engine/media/VideoTexturePool';
+import {
+  sampleCanvas2DAtClientPoint,
+  sampleWebGLRendererAtClientPoint,
+  type EyedropperSampleSize,
+} from '@/engine/paint/sample-color';
 import { PostFXComposer } from '@/engine/postfx/PostFXComposer';
 import { BackgroundHost } from '@/engine/shaders/backgrounds/BackgroundHost';
 import { configureCompCamera, type OrbitOffset } from '@/engine/webgl/CameraController';
@@ -52,6 +57,9 @@ interface WebGLCanvasLifecycleOptions {
   setActiveBackend: (backend: 'webgl2' | 'webgpu') => void;
   setWebGLHardwareClass: (hardwareClass: WebGLHardwareClass) => void;
   setGpuProfile: (tier: GpuTierName, deviceClass: GpuDeviceClass) => void;
+  sampleColorAtClientRef?: {
+    current: ((clientX: number, clientY: number, sampleSize: EyedropperSampleSize) => string | null) | null;
+  };
 }
 
 export function useWebGLCanvasLifecycle({
@@ -59,6 +67,7 @@ export function useWebGLCanvasLifecycle({
   interactiveRef, diagnostics, fullBleedMatteRef, previewResRef, rendererEngine, onNativeFailure, preserveDrawingBuffer,
   previewResolution, comp, gradeOverride, freeOrbit, pan, setPreparing, setViewportSize,
   setWebGLAvailable, setContextLost, setActiveBackend, setWebGLHardwareClass, setGpuProfile,
+  sampleColorAtClientRef,
 }: WebGLCanvasLifecycleOptions): void {
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const webgpuHostRef = useRef<WebGPUEngineHost | null>(null);
@@ -209,6 +218,13 @@ export function useWebGLCanvasLifecycle({
         animFrame = requestAnimationFrame(tick);
       };
       scheduleRenderRef.current = scheduleRender;
+      if (sampleColorAtClientRef) {
+        sampleColorAtClientRef.current = (cx, cy, sz) => {
+          if (disposed || !wgpuHost) return null;
+          draw(usePlaybackStore.getState().getPreviewTime());
+          return sampleCanvas2DAtClientPoint(canvas, cx, cy, sz);
+        };
+      }
 
       // Lazy-load WebGPURenderer + three/tsl (0 KB in initial WebGL2 bundle)
       void (async () => {
@@ -297,6 +313,7 @@ export function useWebGLCanvasLifecycle({
       return () => {
         disposed = true;
         scheduleRenderRef.current = null;
+        if (sampleColorAtClientRef) sampleColorAtClientRef.current = null;
         stopLoop();
         unsubTime();
         unsubPlayback();
@@ -492,6 +509,23 @@ export function useWebGLCanvasLifecycle({
       animFrame = requestAnimationFrame(tick);
     };
     scheduleRenderRef.current = scheduleRender;
+    if (sampleColorAtClientRef) {
+      sampleColorAtClientRef.current = (cx, cy, sz) => {
+        if (disposed || isContextLost) return null;
+        return sampleWebGLRendererAtClientPoint(renderer, canvas, cx, cy, sz, () => {
+          const pb = usePlaybackStore.getState();
+          const c = compRef.current;
+          const times = viewportRenderTimes(
+            pb.getPreviewTime(),
+            pb.isPlaying,
+            c.background.type === 'shader',
+            pb.hoverTime,
+            performance.now(),
+          );
+          draw(times.sceneTime, undefined, times.backgroundTime);
+        });
+      };
+    }
 
     // Async shader/scene pre-compilation ("Preparing playback") to eliminate initial black flash & compile hitches
     void (async () => {
@@ -559,6 +593,7 @@ export function useWebGLCanvasLifecycle({
     return () => {
       disposed = true;
       scheduleRenderRef.current = null;
+      if (sampleColorAtClientRef) sampleColorAtClientRef.current = null;
       unpublishDiagnostics?.();
       stopLoop();
       unsubTime();

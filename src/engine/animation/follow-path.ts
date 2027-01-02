@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { resolveLayerVectorGeometry } from '@/engine/vector/normalize-vector-geometry';
+import { sampleSubpathPolyline } from '@/engine/vector/vector-to-shape';
 import { documentToWorld } from '@/engine/webgl/camera-coordinates';
 import { transformToEuler } from '@/engine/webgl/TransformEngine';
 import type { LayerNode } from '@/model/project-document';
@@ -54,11 +56,12 @@ function buildGuidePolyline(guide: LayerNode): { points: Array<{ x: number; y: n
   const w = Math.max(4, guide.transform.width);
   const h = Math.max(4, guide.transform.height);
 
-  if (guide.vectorPoints && guide.vectorPoints.length >= 2) {
-    // vectorPoints are in local centered Y-down coordinates
+  const vectorGeom = resolveLayerVectorGeometry(guide);
+  if (vectorGeom && vectorGeom.subpaths[0]?.points.length >= 2) {
+    const primary = vectorGeom.subpaths[0];
     return {
-      points: guide.vectorPoints.map((p) => ({ x: p.x, y: p.y })),
-      closed: guide.vectorClosed ?? true,
+      points: sampleSubpathPolyline(primary, 32),
+      closed: primary.closed,
     };
   }
 
@@ -185,7 +188,7 @@ export function sampleGuidePath3D(guide: LayerNode, progressPct: number): Follow
   let tx = 1;
   let ty = 0;
 
-  if (guide.type === 'ellipse' && (!guide.vectorPoints || guide.vectorPoints.length < 2)) {
+  if (guide.type === 'ellipse' && !resolveLayerVectorGeometry(guide)) {
     const rx = Math.max(2, guide.transform.width / 2);
     const ry = Math.max(2, guide.transform.height / 2);
     const theta = wrapUnit(u) * Math.PI * 2 - Math.PI / 2;

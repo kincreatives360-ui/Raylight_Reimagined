@@ -1,9 +1,9 @@
 /**
- * Canonical Raylight ProjectDocument Schema (v2)
+ * Canonical Raylight ProjectDocument Schema (v3)
  * Every enum, property, and hierarchy level maps 1-to-1 to empirically observed Raylight UI & bundles.
  */
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 export type WorkspaceId = 'canvas' | 'agents' | 'generate' | 'audio' | 'footage';
 export type CanvasMode = 'design' | 'animate';
@@ -130,6 +130,7 @@ export type LightType = 'Spot' | 'Point' | 'Area' | 'Sun';
 export type LayerType =
   | 'effects'
   | 'group'
+  | 'frame'
   | 'cloner'
   | 'rectangle'
   | 'ellipse'
@@ -150,6 +151,7 @@ export type AnimatableProperty =
   | 'opacity'
   | 'size'
   | 'arrange'
+  | 'effectors'
   | 'sweep'
   | 'followPath'
   | 'wiggle'
@@ -244,6 +246,15 @@ export interface Transform3D {
   lockToPlane: boolean;
 }
 
+export type StrokeCap = 'butt' | 'round' | 'square';
+
+export interface StrokeSides {
+  top: boolean;
+  right: boolean;
+  bottom: boolean;
+  left: boolean;
+}
+
 export interface StrokeConfig {
   enabled: boolean;
   color: string;
@@ -252,6 +263,85 @@ export interface StrokeConfig {
   width: number;
   style: 'Solid' | 'Dashed';
   join: 'Round' | 'Miter' | 'Bevel';
+  cap?: StrokeCap;
+  dash?: number[];
+  miterLimit?: number;
+  sides?: StrokeSides;
+}
+
+export type GradientKind =
+  | 'linear-gradient'
+  | 'radial-gradient'
+  | 'angular-gradient'
+  | 'diamond-gradient';
+
+export interface GradientStop {
+  id: string;
+  /** Normalized stop position in [0, 1]. */
+  position: number;
+  /** 6-char uppercase hex without '#'. */
+  color: string;
+  /** Stop opacity in [0, 100]. */
+  opacity: number;
+}
+
+export interface GradientTransform {
+  /** Center X in normalized UV space (0..1, default 0.5). */
+  x: number;
+  /** Center Y in normalized UV space (0..1, default 0.5). */
+  y: number;
+  /** Rotation in degrees (default 0). */
+  rotation: number;
+  /** Horizontal scale multiplier (default 1). */
+  scaleX: number;
+  /** Vertical scale multiplier (default 1). */
+  scaleY: number;
+}
+
+export type FillPaint =
+  | {
+      id: string;
+      type: 'solid';
+      enabled: boolean;
+      color: string;
+      opacity: number;
+      blendMode: BlendMode;
+    }
+  | {
+      id: string;
+      type: GradientKind;
+      enabled: boolean;
+      opacity: number;
+      blendMode: BlendMode;
+      stops: GradientStop[];
+      transform: GradientTransform;
+    }
+  | {
+      id: string;
+      type: 'image';
+      enabled: boolean;
+      opacity: number;
+      blendMode: BlendMode;
+      assetId: string;
+      fit: 'cover' | 'contain' | 'tile';
+    };
+
+export interface StrokePaint {
+  id: string;
+  enabled: boolean;
+  type: 'solid' | GradientKind;
+  color: string;
+  opacity: number;
+  stops?: GradientStop[];
+  transform?: GradientTransform;
+  alignment: 'Inside' | 'Center' | 'Outside';
+  width: number;
+  style: 'Solid' | 'Dashed';
+  cap: StrokeCap;
+  join: 'Round' | 'Miter' | 'Bevel';
+  dash: number[];
+  miterLimit: number;
+  sides?: StrokeSides;
 }
 
 export interface MaskConfig {
@@ -275,6 +365,16 @@ export interface DeviceFrameConfig {
   reflection: number;
 }
 
+export interface TextPathBinding {
+  layerId: string;
+  /** Normalized start offset along path length in [-1, 1] (default 0). */
+  startOffset: number;
+  side: 'left-to-right' | 'right-to-left';
+  align: 'start' | 'center' | 'end';
+  /** Perpendicular offset from path baseline in px (default 0). */
+  baselineOffset?: number;
+}
+
 export interface TypographyConfig {
   text: string;
   fontFamily: string;
@@ -292,6 +392,27 @@ export interface TypographyConfig {
   paragraphSpacing: number;
   truncate: boolean;
   wrapStyle: 'Auto' | 'Pretty' | 'Balance';
+  /** Optional variable font axis overrides keyed by 4-char OpenType tag (e.g. wght, wdth, slnt, opsz). */
+  variableAxes?: Record<string, number>;
+  /** Optional OpenType feature toggles keyed by 4-char tag (e.g. liga, tnum, smcp, zero). */
+  openTypeFeatures?: Record<string, boolean>;
+  /** Optional binding to a vector layer path for text-on-path layout. */
+  textPath?: TextPathBinding | null;
+}
+
+export type ImageFitMode = 'cover' | 'contain' | 'stretch' | 'native';
+
+export interface ImageCropConfig {
+  enabled: boolean;
+  /** Normalized source-image crop rectangle in [0, 1] (origin top-left). */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  fit: ImageFitMode;
+  /** Normalized focal point in [0, 1] (default 0.5, 0.5). */
+  focalX: number;
+  focalY: number;
 }
 
 export interface PostEffectNode {
@@ -311,16 +432,99 @@ export interface PerLayerEffectInstance {
 }
 
 export type ClonerArrangeType = 'Columns' | 'Grid' | 'Circle' | 'Sphere' | 'Path';
-export type ClonerFacing = 'Point out' | 'Upright' | 'Along path' | 'Face camera';
-export type ClonerOrder = 'Layer order' | 'Reverse order' | 'Random';
+export type ClonerFacing =
+  | 'Upright'
+  | 'Face camera'
+  | 'Face out'
+  | 'Face in'
+  | 'Point out'
+  | 'Along path';
+export type ClonerOrder = 'Layer order' | 'Shuffled' | 'Reverse order' | 'Random';
 export type ClonerPick = 'Sequential' | 'Random';
 export type ClonerFalloff =
   | 'All equally'
   | 'In order'
   | 'Reverse order'
+  | 'From center'
   | 'From edges'
-  | 'Top to bottom';
-export type ClonerEffectorType = 'Scatter' | 'Depth' | 'Scale' | 'Sweep in';
+  | 'Left to right'
+  | 'Top to bottom'
+  | 'Random';
+export type ClonerEffectorType =
+  | 'Twist'
+  | 'Depth'
+  | 'Scale'
+  | 'Fade'
+  | 'Scatter'
+  | 'Wave'
+  | 'Depth wave'
+  | 'Ripple'
+  | 'Wander'
+  | 'Sweep in'
+  | 'Push forward'
+  | 'Follow a layer';
+
+export type AutoLayoutDirection = 'horizontal' | 'vertical' | 'wrap' | 'grid';
+export type AutoLayoutAlign = 'start' | 'center' | 'end';
+export type AutoLayoutAlignSelf = 'auto' | 'start' | 'center' | 'end' | 'stretch';
+export type AutoLayoutDistribution = 'packed' | 'space-between';
+export type LayoutSizingMode = 'fixed' | 'hug' | 'fill' | 'relative';
+
+export interface AutoLayoutGridConfig {
+  columns: number;
+  rows?: number | null;
+  columnGap: number;
+  rowGap: number;
+}
+
+export interface AutoLayoutConfig {
+  enabled: boolean;
+  direction: AutoLayoutDirection;
+  alignX: AutoLayoutAlign;
+  alignY: AutoLayoutAlign;
+  gap: number;
+  crossGap: number;
+  distribution: AutoLayoutDistribution;
+  paddingX: number;
+  paddingY: number;
+  individualPadding: boolean;
+  paddingTop: number;
+  paddingRight: number;
+  paddingBottom: number;
+  paddingLeft: number;
+  grid?: AutoLayoutGridConfig;
+}
+
+export interface AutoLayoutChildConfig {
+  placement: 'flow' | 'ignore';
+  /** Flex grow weight for distributing remaining space among Fill children (default 1). */
+  grow?: number;
+  /** Flex shrink weight when children overflow a fixed main axis (default 0). */
+  shrink?: number;
+  /** Per-child cross-axis alignment override (default 'auto' inherits parent alignment). */
+  alignSelf?: AutoLayoutAlignSelf;
+  /** Grid column span when parent direction is 'grid' (default 1). */
+  colSpan?: number;
+  /** Grid row span when parent direction is 'grid' (default 1). */
+  rowSpan?: number;
+}
+
+export interface LayoutSizingConfig {
+  widthMode: LayoutSizingMode;
+  heightMode: LayoutSizingMode;
+  minWidth?: number | null;
+  maxWidth?: number | null;
+  minHeight?: number | null;
+  maxHeight?: number | null;
+}
+
+export interface LayoutGuideConfig {
+  enabled: boolean;
+  kind: 'Grid' | 'Columns' | 'Rows';
+  size: number;
+  color: string;
+  opacity: number;
+}
 
 export interface ClonerArrangeConfig {
   type: ClonerArrangeType;
@@ -348,15 +552,23 @@ export interface ClonerEffector {
   type: ClonerEffectorType;
   enabled: boolean;
   falloff: ClonerFalloff;
-  /** Scatter XY spread (px) */
+  /** Scatter / Wander XY spread (px) */
   scatter?: number;
-  /** Scatter / Depth Z offset (px) */
+  /** Scatter / Depth / Depth wave / Push forward Z offset (px) */
   z?: number;
-  /** Scatter Z rotation (deg) */
+  /** Scatter / Twist Z rotation (deg) */
   rotation?: number;
-  /** Scale target size (%) */
+  /** Twist X/Y tilt (deg) */
+  tilt?: number;
+  /** Scale / Sweep target size (%) */
   size?: number;
-  /** Sweep in angle (deg) */
+  /** Wave / Ripple / Wander amplitude (px) */
+  amplitude?: number;
+  /** Wave / Ripple / Wander frequency */
+  frequency?: number;
+  /** Wave / Ripple / Wander speed */
+  speed?: number;
+  /** Sweep in / Wave angle (deg) */
   angle?: number;
   /** Sweep in edge softness (%) */
   edge?: number;
@@ -364,8 +576,12 @@ export interface ClonerEffector {
   lag?: number;
   /** Sweep in spring bounce (%) */
   bounce?: number;
-  /** Sweep in opacity (%) */
+  /** Fade / Sweep in opacity (%) */
   opacity?: number;
+  /** Push forward / Follow a layer radius (px) */
+  radius?: number;
+  /** Follow a layer target layer id */
+  targetLayerId?: string | null;
 }
 
 export interface ClonerInstanceTransform {
@@ -382,11 +598,43 @@ export interface ClonerInstanceTransform {
 }
 
 export interface ClonerConfig {
+  /** Whether Arrange is enabled (always true for legacy `cloner`, toggleable on `frame`). */
+  enabled?: boolean;
   membersFollowAnimation: boolean;
   pick: ClonerPick;
   seed: number;
   arrange: ClonerArrangeConfig;
   effectors: ClonerEffector[];
+}
+
+export type VectorPointKind = 'corner' | 'smooth' | 'symmetric';
+
+export interface VectorHandleOffset {
+  x: number;
+  y: number;
+}
+
+export interface VectorPathPoint {
+  id: string;
+  x: number;
+  y: number;
+  kind: VectorPointKind;
+  /** Incoming tangent handle relative to anchor in layer-local coordinates. */
+  handleIn?: VectorHandleOffset;
+  /** Outgoing tangent handle relative to anchor in layer-local coordinates. */
+  handleOut?: VectorHandleOffset;
+}
+
+export interface VectorSubpath {
+  id: string;
+  closed: boolean;
+  points: VectorPathPoint[];
+}
+
+export interface VectorGeometry {
+  version: 1;
+  subpaths: VectorSubpath[];
+  fillRule: 'nonzero' | 'evenodd';
 }
 
 export interface LayerNode {
@@ -402,13 +650,25 @@ export interface LayerNode {
   blendMode: BlendMode;
   opacity: number;
   cornerRadius: number;
+  individualCorners?: boolean;
+  cornerRadii?: { tl: number; tr: number; br: number; bl: number };
+  clipContent?: boolean;
+  membersFollowAnimation?: boolean;
+  autoLayout?: AutoLayoutConfig;
+  autoLayoutChild?: AutoLayoutChildConfig;
+  layoutSizing?: LayoutSizingConfig;
+  layoutGuide?: LayoutGuideConfig;
   polygonSides?: number;
+  vectorGeometry?: VectorGeometry;
   vectorPoints?: Array<{ x: number; y: number }>;
   vectorClosed?: boolean;
   fill: { enabled: boolean; color: string; opacity: number };
+  fills?: FillPaint[];
   stroke: StrokeConfig;
+  strokes?: StrokePaint[];
   mask: MaskConfig;
   assetId?: string;
+  imageCrop?: ImageCropConfig;
   deviceFrame?: DeviceFrameConfig;
   staging?: StagingPreset | null;
   typography?: TypographyConfig;

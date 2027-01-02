@@ -94,22 +94,31 @@ export function LayersTree({ comp, showSearch }: LayersTreeProps) {
       }
     };
 
+    const isSelected = selectedLayerIds.includes(layer.id);
+    const hasExpandedChildren = isExpanded && Boolean(layer.children && layer.children.length > 0);
+    const childAncestorSelected = parentShotSelected || isSelected;
+
     return (
-      <div key={layer.id}>
+      <div
+        key={layer.id}
+        className={cn(
+          isSelected && hasExpandedChildren && 'rounded-sm overflow-hidden',
+        )}
+      >
         <LayerRow
           compId={comp.id}
           shotId={shot.id}
           layer={layer}
           depth={depth}
-          selected={selectedLayerIds.includes(layer.id)}
+          selected={isSelected}
           parentShotSelected={parentShotSelected}
           expanded={isExpanded}
           onToggleExpand={() => toggleCollapse(layer.id)}
           onSelect={handleSelect}
         />
-        {isExpanded && layer.children
-          ? layer.children.map((child) =>
-              renderLayerRecursive(shot, child, depth + 1, orderedIds, parentShotSelected),
+        {hasExpandedChildren
+          ? layer.children!.map((child) =>
+              renderLayerRecursive(shot, child, depth + 1, orderedIds, childAncestorSelected),
             )
           : null}
       </div>

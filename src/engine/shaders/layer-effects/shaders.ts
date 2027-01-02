@@ -73,6 +73,7 @@ precision highp float;
 varying vec2 vUv;
 uniform sampler2D tMap;
 uniform float uHasMap;
+uniform vec4 uUvRect; // (uMin, vMin, uMax, vMax) for non-destructive image crop/fit
 uniform vec3 uFillColor;
 uniform float uOpacity;
 uniform vec2 uQuadSize;
@@ -144,7 +145,8 @@ vec4 sampleLayerAt(vec2 localPos) {
   if (edgeAlpha <= 0.001) return vec4(0.0);
 
   vec2 uv = (localPos / max(vec2(1.0), uContentSize)) + 0.5;
-  vec4 tex = uHasMap > 0.5 ? texture2D(tMap, clamp(uv, 0.001, 0.999)) : vec4(uFillColor, 1.0);
+  vec2 mappedUv = mix(uUvRect.xy, uUvRect.zw, clamp(uv, 0.0, 1.0));
+  vec4 tex = uHasMap > 0.5 ? texture2D(tMap, clamp(mappedUv, 0.001, 0.999)) : vec4(uFillColor, 1.0);
   return vec4(tex.rgb, tex.a * edgeAlpha);
 }
 

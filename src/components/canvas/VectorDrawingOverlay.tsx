@@ -1,23 +1,111 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/Button';
-import { findLayerById, updateLayerById } from '@/lib/layer-tree-ops';
-import { createLayer } from '@/model/factories';
-import type { CompNode, LayerType } from '@/model/project-document';
+import { isShapeDrawTool } from '@/engine/tools/tool-registry';
+import { resolveLayerVectorGeometry } from '@/engine/vector/normalize-vector-geometry';
+import { computeVectorBounds, findClosestSegmentHit } from '@/engine/vector/vector-bounds';
+import {
+  deleteVectorPoints,
+  insertPointOnSegment,
+  recenterVectorGeometry,
+  toggleSubpathClosed,
+} from '@/engine/vector/vector-path-ops';
+import {
+  moveVectorAnchor,
+  moveVectorHandle,
+  setVectorPointKind,
+  toggleVectorPointCornerSmooth,
+} from '@/engine/vector/vector-point-ops';
+import { vectorGeometryToSvgPath } from '@/engine/vector/vector-to-shape';
 import { computeCompMatteRect } from '@/engine/webgl/CameraController';
+import { findLayerById, findParentLayerById, updateLayerById } from '@/lib/layer-tree-ops';
+import { createId, createLayer } from '@/model/factories';
+import type {
+  CompNode,
+  LayerNode,
+  LayerType,
+  VectorGeometry,
+  VectorPathPoint,
+  VectorPointKind,
+} from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
+import { useEyedropperStore } from '@/stores/eyedropper-store';
 
 export interface VectorDrawingOverlayProps {
   comp: CompNode;
   shotId: string | null;
 }
 
-const SHAPE_DRAW_TOOLS = new Set(['rectangle', 'ellipse', 'polygon', 'line', 'arrow', 'frame']);
+type VectorDragTarget =
+  | { kind: 'anchor'; subpathId: string; pointId: string }
+  | { kind: 'handle'; subpathId: string; pointId: string; which: 'in' | 'out' };
+
+function syncLayerVectorBounds(layer: LayerNode): void {
+  if (!layer.vectorGeometry) return;
+  const bounds = computeVectorBounds(layer.vectorGeometry);
+  if (!bounds) return;
+  layer.transform.width = Math.max(8, Math.round(bounds.width));
+  layer.transform.height = Math.max(8, Math.round(bounds.height));
+}
+
+/**
+ * Builds exact forward/inverse 2D affine transforms between a layer's local space
+ * and comp coordinates, composing all parent Group/Frame transforms, scale, and rotation.
+ */
+function buildLayer2DTransform(shotLayers: LayerNode[], target: LayerNode): {
+  localToComp: (lx: number, ly: number) => { x: number; y: number };
+  compToLocal: (cx: number, cy: number) => { x: number; y: number };
+} {
+  const chain: LayerNode[] = [];
+  let cur: LayerNode | null = target;
+  while (cur) {
+    chain.unshift(cur);
+    cur = findParentLayerById(shotLayers, cur.id);
+  }
+
+  const localToComp = (lx: number, ly: number) => {
+    let x = lx;
+    let y = ly;
+    for (let i = chain.length - 1; i >= 0; i--) {
+      const t = chain[i].transform;
+      const s = Math.max(0.001, (t.scale ?? 100) / 100);
+      const rad = ((t.rotation ?? 0) * Math.PI) / 180;
+      const cosR = Math.cos(rad);
+      const sinR = Math.sin(rad);
+      const sx = x * s;
+      const sy = y * s;
+      x = t.x + sx * cosR - sy * sinR;
+      y = t.y + sx * sinR + sy * cosR;
+    }
+    return { x, y };
+  };
+
+  const compToLocal = (cx: number, cy: number) => {
+    let x = cx;
+    let y = cy;
+    for (let i = 0; i < chain.length; i++) {
+      const t = chain[i].transform;
+      const s = Math.max(0.001, (t.scale ?? 100) / 100);
+      const rad = -((t.rotation ?? 0) * Math.PI) / 180;
+      const cosR = Math.cos(rad);
+      const sinR = Math.sin(rad);
+      const dx = x - t.x;
+      const dy = y - t.y;
+      x = (dx * cosR - dy * sinR) / s;
+      y = (dx * sinR + dy * cosR) / s;
+    }
+    return { x, y };
+  };
+
+  return { localToComp, compToLocal };
+}
 
 /**
  * Figma-standard Shape Drag-to-Draw (`Rectangle R`, `Ellipse O`, `Polygon`, `Line N`, `Arrow ⇧L`, `Frame F`)
- * + `Pen Tool (P)` vector path builder + Vector Edit Mode (`Move | Bend | Delete | Done`).
+ * + Cubic Bézier `Pen Tool (P)` (click corner, click-drag smooth handles, click first point to close)
+ * + Full `Vector Edit Mode` (stable point IDs, anchor & handle dragging, Alt break-symmetry,
+ *   double-click corner/smooth toggle, click-on-segment De Casteljau split, Delete points, Open/Close).
  */
 export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps) {
   const svgRef = useRef<SVGSVGElement>(null);
@@ -30,6 +118,7 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
   const selectLayer = useEditorUIStore((s) => s.selectLayer);
   const vectorEditLayerId = useEditorUIStore((s) => s.vectorEditLayerId);
   const setVectorEditLayerId = useEditorUIStore((s) => s.setVectorEditLayerId);
+  const eyedropperActive = useEyedropperStore((s) => s.active);
 
   const [shapeDrag, setShapeDrag] = useState<{
     startX: number;
@@ -40,11 +129,20 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
     alt: boolean;
   } | null>(null);
 
-  const [penPoints, setPenPoints] = useState<Array<{ x: number; y: number }>>([]);
+  // Pen drawing state: full cubic Bézier points in comp coordinates
+  const [penPoints, setPenPoints] = useState<VectorPathPoint[]>([]);
   const [penCursor, setPenCursor] = useState<{ x: number; y: number } | null>(null);
-  const [, setDraggingVertexIdx] = useState<number | null>(null);
-  const draggingVertexRef = useRef<number | null>(null);
-  const vertexPointerIdRef = useRef<number | null>(null);
+  const penDragRef = useRef<{ pointerId: number; pointId: string; moved: boolean } | null>(null);
+
+  // Vector edit state: selected stable point IDs + active drag target
+  const [selectedPointIds, setSelectedPointIds] = useState<string[]>([]);
+  const [hoverSegmentPt, setHoverSegmentPt] = useState<{ x: number; y: number } | null>(null);
+  const editDragRef = useRef<{ pointerId: number; target: VectorDragTarget } | null>(null);
+
+  useEffect(() => {
+    setSelectedPointIds([]);
+    setHoverSegmentPt(null);
+  }, [vectorEditLayerId]);
 
   const toCompCoords = (clientX: number, clientY: number) => {
     const rect = svgRef.current?.getBoundingClientRect();
@@ -55,33 +153,37 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
     return { x, y };
   };
 
-  const commitPenPath = (closed: boolean) => {
-    if (!shotId || penPoints.length < 2) {
+  const commitPenPath = (closed: boolean, pointsOverride?: VectorPathPoint[]) => {
+    const pts = pointsOverride ?? penPoints;
+    if (!shotId || pts.length < 2) {
       setPenPoints([]);
       setPenCursor(null);
       return;
     }
-    const xs = penPoints.map((p) => p.x);
-    const ys = penPoints.map((p) => p.y);
-    const minX = Math.min(...xs);
-    const maxX = Math.max(...xs);
-    const minY = Math.min(...ys);
-    const maxY = Math.max(...ys);
-    const cx = (minX + maxX) / 2;
-    const cy = (minY + maxY) / 2;
-    const w = Math.max(24, Math.round(maxX - minX));
-    const h = Math.max(24, Math.round(maxY - minY));
-    const localPts = penPoints.map((p) => ({
-      x: Math.round(p.x - cx),
-      y: Math.round(p.y - cy),
-    }));
+
+    const geom: VectorGeometry = {
+      version: 1,
+      fillRule: 'nonzero',
+      subpaths: [
+        {
+          id: createId('vsub'),
+          closed,
+          points: structuredClone(pts),
+        },
+      ],
+    };
+    const centered = recenterVectorGeometry(geom);
+    const cx = centered ? Math.round(centered.offsetX) : 0;
+    const cy = centered ? Math.round(centered.offsetY) : 0;
+    const w = centered ? Math.max(16, Math.round(centered.width)) : 100;
+    const h = centered ? Math.max(16, Math.round(centered.height)) : 100;
 
     const layer = createLayer('polygon', 'Path');
-    layer.transform.x = Math.round(cx);
-    layer.transform.y = Math.round(cy);
+    layer.transform.x = cx;
+    layer.transform.y = cy;
     layer.transform.width = w;
     layer.transform.height = h;
-    layer.vectorPoints = localPts;
+    layer.vectorGeometry = geom;
     layer.vectorClosed = closed;
     layer.fill.enabled = closed;
     layer.fill.color = 'D9D9D9';
@@ -98,77 +200,212 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
 
     setPenPoints([]);
     setPenCursor(null);
+    penDragRef.current = null;
     selectLayer(layer.id);
     setActiveTool('select');
     setVectorEditLayerId(layer.id);
   };
 
-  const keydownStateRef = useRef({ activeTool, penPoints, vectorEditLayerId, commitPenPath });
-  keydownStateRef.current = { activeTool, penPoints, vectorEditLayerId, commitPenPath };
+  const mutateEditLayerVector = (label: string, fn: (geom: VectorGeometry, layer: LayerNode) => void) => {
+    if (!shotId || !vectorEditLayerId) return;
+    mutate(label, (draft) => {
+      const s = draft.canvas.comps.find((c) => c.id === comp.id)?.shots.find((sh) => sh.id === shotId);
+      if (!s) return;
+      updateLayerById(s.layers, vectorEditLayerId, (l) => {
+        if (!l.vectorGeometry) {
+          const resolved = resolveLayerVectorGeometry(l);
+          if (!resolved) return;
+          l.vectorGeometry = structuredClone(resolved);
+        }
+        // Clear legacy vectorPoints once canonical vectorGeometry is edited so old points never resurrect
+        delete l.vectorPoints;
+        fn(l.vectorGeometry, l);
+        syncLayerVectorBounds(l);
+      });
+    });
+  };
 
-  // Enter commits Pen path; Esc cancels Pen path or exits Vector Edit Mode
+  const keydownStateRef = useRef({
+    activeTool,
+    penPoints,
+    vectorEditLayerId,
+    selectedPointIds,
+    commitPenPath,
+    mutateEditLayerVector,
+  });
+  keydownStateRef.current = {
+    activeTool,
+    penPoints,
+    vectorEditLayerId,
+    selectedPointIds,
+    commitPenPath,
+    mutateEditLayerVector,
+  };
+
+  // Keyboard bindings for Pen & Vector Edit Mode (Enter, Escape, Backspace/Delete selected points)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       const current = keydownStateRef.current;
+
       if (current.activeTool === 'pen') {
         if (e.key === 'Enter') {
           e.preventDefault();
-          current.commitPenPath(current.penPoints.length >= 3);
+          current.commitPenPath(false);
         } else if (e.key === 'Escape') {
           e.preventDefault();
           setPenPoints([]);
           setPenCursor(null);
+          penDragRef.current = null;
           setActiveTool('select');
         }
-      } else if (current.vectorEditLayerId && e.key === 'Escape') {
-        e.preventDefault();
-        if (draggingVertexRef.current !== null) {
-          const pointerId = vertexPointerIdRef.current;
-          if (pointerId !== null && svgRef.current?.hasPointerCapture(pointerId)) {
-            svgRef.current.releasePointerCapture(pointerId);
-          }
-          vertexPointerIdRef.current = null;
-          draggingVertexRef.current = null;
-          setDraggingVertexIdx(null);
-          abortTransaction();
-        }
-        setVectorEditLayerId(null);
+        return;
       }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      const pointerId = vertexPointerIdRef.current;
-      if (pointerId !== null && svgRef.current?.hasPointerCapture(pointerId)) {
-        svgRef.current.releasePointerCapture(pointerId);
-      }
-      if (draggingVertexRef.current !== null) abortTransaction();
-      vertexPointerIdRef.current = null;
-      draggingVertexRef.current = null;
-    };
-  }, [abortTransaction, setActiveTool, setDraggingVertexIdx, setPenCursor, setPenPoints, setVectorEditLayerId]);
 
-  const finishVertexDrag = (e: PointerEvent<SVGSVGElement>, cancelled: boolean) => {
-    if (vertexPointerIdRef.current !== e.pointerId) return;
+      if (current.vectorEditLayerId) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          if (editDragRef.current) {
+            const pid = editDragRef.current.pointerId;
+            if (svgRef.current?.hasPointerCapture(pid)) svgRef.current.releasePointerCapture(pid);
+            editDragRef.current = null;
+            abortTransaction();
+          }
+          setSelectedPointIds([]);
+          setVectorEditLayerId(null);
+        } else if (
+          (e.key === 'Backspace' || e.key === 'Delete') &&
+          current.selectedPointIds.length > 0
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          const idSet = new Set(current.selectedPointIds);
+          let remainingSubpaths = 0;
+          current.mutateEditLayerVector('Delete vector points', (geom) => {
+            deleteVectorPoints(geom, idSet);
+            remainingSubpaths = geom.subpaths.length;
+          });
+          setSelectedPointIds([]);
+          if (remainingSubpaths === 0) setVectorEditLayerId(null);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      if (editDragRef.current) {
+        const pid = editDragRef.current.pointerId;
+        if (svgRef.current?.hasPointerCapture(pid)) svgRef.current.releasePointerCapture(pid);
+        editDragRef.current = null;
+        abortTransaction();
+      }
+    };
+  }, [abortTransaction, setActiveTool, setVectorEditLayerId]);
+
+  const finishEditDrag = (e: PointerEvent<SVGSVGElement>, cancelled: boolean) => {
+    if (!editDragRef.current || editDragRef.current.pointerId !== e.pointerId) return;
     if (svgRef.current?.hasPointerCapture(e.pointerId)) svgRef.current.releasePointerCapture(e.pointerId);
-    vertexPointerIdRef.current = null;
-    draggingVertexRef.current = null;
-    setDraggingVertexIdx(null);
+    editDragRef.current = null;
     if (cancelled) abortTransaction();
     else commitTransaction();
   };
 
-  // 1. Vector Edit Mode Overlay (for Pen-drawn Path layers)
+  if (eyedropperActive) return null;
+
+  // 1. Vector Edit Mode Overlay (for canonical VectorGeometry & legacy vectorPoints layers)
   if (vectorEditLayerId && shotId) {
     const shot = comp.shots.find((s) => s.id === shotId);
     const editLayer = shot ? findLayerById(shot.layers, vectorEditLayerId) : null;
-    if (editLayer?.vectorPoints && editLayer.vectorPoints.length >= 2) {
-      const toSvg = (px: number, py: number) => ({
-        x: editLayer.transform.x + px + comp.width / 2,
-        y: editLayer.transform.y + py + comp.height / 2,
-      });
+    const resolvedGeom = editLayer ? resolveLayerVectorGeometry(editLayer) : null;
+
+    if (shot && editLayer && resolvedGeom && resolvedGeom.subpaths.length > 0) {
+      const { localToComp, compToLocal } = buildLayer2DTransform(shot.layers, editLayer);
+      const toSvg = (px: number, py: number) => {
+        const c = localToComp(px, py);
+        return { x: c.x + comp.width / 2, y: c.y + comp.height / 2 };
+      };
+
+      const primarySub = resolvedGeom.subpaths[0];
+      const svgPathD = vectorGeometryToSvgPath(resolvedGeom, toSvg);
+      const selectedSet = new Set(selectedPointIds);
+
+      // Find first selected point's metadata for the toolbar pill
+      let activePointMeta: { subpathId: string; point: VectorPathPoint } | null = null;
+      for (const sub of resolvedGeom.subpaths) {
+        for (const pt of sub.points) {
+          if (selectedSet.has(pt.id)) {
+            activePointMeta = { subpathId: sub.id, point: pt };
+            break;
+          }
+        }
+        if (activePointMeta) break;
+      }
+
+      const handleAnchorDoubleClick = (subId: string, ptId: string) => (e: React.MouseEvent) => {
+        e.stopPropagation();
+        mutateEditLayerVector('Toggle corner/smooth point', (geom) => {
+          toggleVectorPointCornerSmooth(geom, subId, ptId);
+        });
+      };
+
+      const handleAnchorPointerDown = (subId: string, ptId: string) => (e: PointerEvent<SVGElement>) => {
+        e.stopPropagation();
+        svgRef.current?.setPointerCapture(e.pointerId);
+        if (e.shiftKey) {
+          setSelectedPointIds((prev) =>
+            prev.includes(ptId) ? prev.filter((id) => id !== ptId) : [...prev, ptId],
+          );
+        } else {
+          setSelectedPointIds([ptId]);
+        }
+        editDragRef.current = {
+          pointerId: e.pointerId,
+          target: { kind: 'anchor', subpathId: subId, pointId: ptId },
+        };
+        beginTransaction('Move vector anchor');
+      };
+
+      const renderHandle = (
+        subId: string,
+        ptId: string,
+        which: 'in' | 'out',
+        anchorSvg: { x: number; y: number },
+        handleSvg: { x: number; y: number },
+      ) => (
+        <g key={`${ptId}-${which}`}>
+          <line
+            x1={anchorSvg.x}
+            y1={anchorSvg.y}
+            x2={handleSvg.x}
+            y2={handleSvg.y}
+            stroke="var(--primary)"
+            strokeOpacity="0.7"
+            strokeWidth="1"
+          />
+          <circle
+            data-vector-handle-in={which === 'in' ? ptId : undefined}
+            data-vector-handle-out={which === 'out' ? ptId : undefined}
+            cx={handleSvg.x}
+            cy={handleSvg.y}
+            r="3.5"
+            fill="#ffffff"
+            stroke="var(--primary)"
+            strokeWidth="1.25"
+            className="cursor-grab active:cursor-grabbing"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              svgRef.current?.setPointerCapture(e.pointerId);
+              setSelectedPointIds([ptId]);
+              editDragRef.current = {
+                pointerId: e.pointerId,
+                target: { kind: 'handle', subpathId: subId, pointId: ptId, which },
+              };
+              beginTransaction('Adjust Bézier handle');
+            }}
+          />
+        </g>
+      );
 
       return (
         <>
@@ -179,23 +416,37 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
             preserveAspectRatio="xMidYMid meet"
             style={{ padding: 12, boxSizing: 'border-box' }}
             onPointerMove={(e) => {
-              const vertexIdx = draggingVertexRef.current;
-              if (vertexIdx === null) return;
               const { x, y } = toCompCoords(e.clientX, e.clientY);
-              mutate('Move path vertex', (draft) => {
-                const s = draft.canvas.comps.find((c) => c.id === comp.id)?.shots.find((sh) => sh.id === shotId);
-                if (!s) return;
-                updateLayerById(s.layers, editLayer.id, (l) => {
-                  if (!l.vectorPoints?.[vertexIdx]) return;
-                  l.vectorPoints[vertexIdx] = {
-                    x: Math.round(x - l.transform.x),
-                    y: Math.round(y - l.transform.y),
-                  };
-                });
-              });
+              const local = compToLocal(x, y);
+
+              if (editDragRef.current) {
+                const { target } = editDragRef.current;
+                if (target.kind === 'anchor') {
+                  mutateEditLayerVector('Move vector anchor', (geom) => {
+                    moveVectorAnchor(geom, target.subpathId, target.pointId, local.x, local.y);
+                  });
+                } else {
+                  const sub = resolvedGeom.subpaths.find((s) => s.id === target.subpathId);
+                  const anchor = sub?.points.find((p) => p.id === target.pointId);
+                  if (anchor) {
+                    const hx = local.x - anchor.x;
+                    const hy = local.y - anchor.y;
+                    mutateEditLayerVector('Adjust Bézier handle', (geom) => {
+                      moveVectorHandle(geom, target.subpathId, target.pointId, target.which, hx, hy, {
+                        breakSymmetry: e.altKey,
+                      });
+                    });
+                  }
+                }
+                return;
+              }
+
+              // Show hover insertion dot when cursor is near a curve segment
+              const hit = findClosestSegmentHit(resolvedGeom, local.x, local.y, 12);
+              setHoverSegmentPt(hit ? toSvg(hit.x, hit.y) : null);
             }}
-            onPointerUp={(e) => finishVertexDrag(e, false)}
-            onPointerCancel={(e) => finishVertexDrag(e, true)}
+            onPointerUp={(e) => finishEditDrag(e, false)}
+            onPointerCancel={(e) => finishEditDrag(e, true)}
             className="pointer-events-auto absolute inset-0 z-25 h-full w-full select-none"
           >
             <rect
@@ -203,48 +454,149 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
               width={comp.width}
               height={comp.height}
               fill="transparent"
-              onClick={() => setVectorEditLayerId(null)}
+              onClick={() => {
+                setSelectedPointIds([]);
+                setVectorEditLayerId(null);
+              }}
             />
-            <polyline
-              points={editLayer.vectorPoints
-                .map((p) => {
-                  const pt = toSvg(p.x, p.y);
-                  return `${pt.x},${pt.y}`;
-                })
-                .join(' ')}
+
+            {/* Crisp curved SVG path */}
+            <path
+              d={svgPathD}
               fill="none"
               stroke="var(--primary)"
               strokeWidth="1.5"
+              strokeLinejoin="round"
+              strokeLinecap="round"
             />
-            {editLayer.vectorPoints.map((p, idx) => {
-              const pt = toSvg(p.x, p.y);
-              return (
-                <circle
-                  key={idx}
-                  data-vector-edit-point={idx}
-                  cx={pt.x}
-                  cy={pt.y}
-                  r="4.5"
-                  fill="#ffffff"
-                  stroke="var(--primary)"
-                  strokeWidth="1.5"
-                  className="cursor-move"
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    svgRef.current?.setPointerCapture(e.pointerId);
-                    vertexPointerIdRef.current = e.pointerId;
-                    draggingVertexRef.current = idx;
-                    beginTransaction('Move path vertex');
-                    setDraggingVertexIdx(idx);
-                  }}
-                />
-              );
-            })}
+
+            {/* Invisible wider hit stroke for De Casteljau click-to-insert point on segment */}
+            <path
+              d={svgPathD}
+              fill="none"
+              stroke="transparent"
+              strokeWidth="14"
+              className="cursor-copy"
+              onPointerDown={(e) => {
+                if (e.button !== 0) return;
+                e.stopPropagation();
+                const { x, y } = toCompCoords(e.clientX, e.clientY);
+                const local = compToLocal(x, y);
+                const hit = findClosestSegmentHit(resolvedGeom, local.x, local.y, 16);
+                if (!hit) return;
+                let insertedId: string | null = null;
+                mutateEditLayerVector('Insert point on curve', (geom) => {
+                  insertedId = insertPointOnSegment(geom, hit.subpathId, hit.segmentIndex, hit.t);
+                });
+                if (insertedId) setSelectedPointIds([insertedId]);
+              }}
+            />
+
+            {/* Segment hover insertion indicator */}
+            {hoverSegmentPt ? (
+              <circle
+                cx={hoverSegmentPt.x}
+                cy={hoverSegmentPt.y}
+                r="3.5"
+                fill="var(--primary)"
+                fillOpacity="0.65"
+                className="pointer-events-none"
+              />
+            ) : null}
+
+            {/* Tangent handle arms & knobs + Anchor nodes */}
+            {resolvedGeom.subpaths.map((sub) =>
+              sub.points.map((pt) => {
+                const anchorSvg = toSvg(pt.x, pt.y);
+                const isSelected = selectedSet.has(pt.id);
+                const showHandles = isSelected || Boolean(pt.handleIn || pt.handleOut);
+                const inSvg = pt.handleIn ? toSvg(pt.x + pt.handleIn.x, pt.y + pt.handleIn.y) : null;
+                const outSvg = pt.handleOut ? toSvg(pt.x + pt.handleOut.x, pt.y + pt.handleOut.y) : null;
+
+                return (
+                  <g key={pt.id}>
+                    {showHandles && inSvg ? renderHandle(sub.id, pt.id, 'in', anchorSvg, inSvg) : null}
+                    {showHandles && outSvg ? renderHandle(sub.id, pt.id, 'out', anchorSvg, outSvg) : null}
+
+                    {pt.kind === 'corner' ? (
+                      <rect
+                        data-vector-edit-point={pt.id}
+                        x={anchorSvg.x - 4}
+                        y={anchorSvg.y - 4}
+                        width="8"
+                        height="8"
+                        rx="1"
+                        fill={isSelected ? 'var(--primary)' : '#ffffff'}
+                        stroke={isSelected ? '#ffffff' : 'var(--primary)'}
+                        strokeWidth="1.5"
+                        className="cursor-move"
+                        onDoubleClick={handleAnchorDoubleClick(sub.id, pt.id)}
+                        onPointerDown={handleAnchorPointerDown(sub.id, pt.id)}
+                      />
+                    ) : (
+                      <circle
+                        data-vector-edit-point={pt.id}
+                        cx={anchorSvg.x}
+                        cy={anchorSvg.y}
+                        r="4.5"
+                        fill={isSelected ? 'var(--primary)' : '#ffffff'}
+                        stroke={isSelected ? '#ffffff' : 'var(--primary)'}
+                        strokeWidth="1.5"
+                        className="cursor-move"
+                        onDoubleClick={handleAnchorDoubleClick(sub.id, pt.id)}
+                        onPointerDown={handleAnchorPointerDown(sub.id, pt.id)}
+                      />
+                    )}
+                  </g>
+                );
+              }),
+            )}
           </svg>
 
-          {/* Vector Edit Mode Done Pill */}
+          {/* Vector Edit Mode Floating Action Bar */}
           <div className="absolute bottom-16 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-lg border border-border bg-popover/95 p-1 text-xs shadow-xl">
-            <span className="px-2 text-[11px] text-muted-foreground">Vector edit</span>
+            <span className="px-2 text-[11px] font-medium text-muted-foreground">Vector edit</span>
+
+            {primarySub ? (
+              <Button
+                size="xs"
+                variant="secondary"
+                onClick={() =>
+                  mutateEditLayerVector(primarySub.closed ? 'Open path' : 'Close path', (geom, l) => {
+                    toggleSubpathClosed(geom, primarySub.id);
+                    const nextClosed = geom.subpaths[0]?.closed ?? false;
+                    l.vectorClosed = nextClosed;
+                    if (nextClosed && !l.fill.enabled) l.fill.enabled = true;
+                  })
+                }
+                className="h-6 px-2 text-[10px]"
+              >
+                {primarySub.closed ? 'Open path' : 'Close path'}
+              </Button>
+            ) : null}
+
+            {activePointMeta ? (
+              <div className="flex items-center gap-0.5 rounded-sm bg-secondary/70 p-0.5">
+                {(['corner', 'smooth', 'symmetric'] as readonly VectorPointKind[]).map((k) => (
+                  <Button
+                    key={k}
+                    size="xs"
+                    variant={activePointMeta!.point.kind === k ? 'primary' : 'ghost'}
+                    onClick={() =>
+                      mutateEditLayerVector(`Set point ${k}`, (geom) => {
+                        setVectorPointKind(geom, activePointMeta!.subpathId, activePointMeta!.point.id, k, {
+                          clearHandlesOnCorner: k === 'corner',
+                        });
+                      })
+                    }
+                    className="h-5 px-1.5 text-[10px] capitalize"
+                  >
+                    {k}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
+
             <Button size="xs" variant="primary" onClick={() => setVectorEditLayerId(null)} className="h-6 px-2.5">
               Done
             </Button>
@@ -254,16 +606,29 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
     }
   }
 
-  // 2. Pen Tool Interactive Drawing
+  // 2. Cubic Bézier Pen Tool Interactive Drawing (click = corner, click-drag = symmetric handles)
   if (activeTool === 'pen') {
     const firstPt = penPoints[0];
-    const svgPts = penPoints.map((p) => ({
-      x: p.x + comp.width / 2,
-      y: p.y + comp.height / 2,
-    }));
-    const cursorSvg = penCursor
-      ? { x: penCursor.x + comp.width / 2, y: penCursor.y + comp.height / 2 }
-      : null;
+    const toSvg = (x: number, y: number) => ({ x: x + comp.width / 2, y: y + comp.height / 2 });
+    const previewGeom: VectorGeometry = {
+      version: 1,
+      fillRule: 'nonzero',
+      subpaths: [{ id: 'preview', closed: false, points: penPoints }],
+    };
+    const committedD = penPoints.length >= 2 ? vectorGeometryToSvgPath(previewGeom, toSvg) : '';
+    const lastPt = penPoints[penPoints.length - 1];
+
+    let rubberBandD = '';
+    if (lastPt && penCursor && !penDragRef.current) {
+      const a = toSvg(lastPt.x, lastPt.y);
+      const b = toSvg(penCursor.x, penCursor.y);
+      if (lastPt.handleOut) {
+        const c1 = toSvg(lastPt.x + lastPt.handleOut.x, lastPt.y + lastPt.handleOut.y);
+        rubberBandD = `M ${a.x.toFixed(2)} ${a.y.toFixed(2)} C ${c1.x.toFixed(2)} ${c1.y.toFixed(2)}, ${b.x.toFixed(2)} ${b.y.toFixed(2)}, ${b.x.toFixed(2)} ${b.y.toFixed(2)}`;
+      } else {
+        rubberBandD = `M ${a.x.toFixed(2)} ${a.y.toFixed(2)} L ${b.x.toFixed(2)} ${b.y.toFixed(2)}`;
+      }
+    }
 
     return (
       <svg
@@ -272,24 +637,60 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
         viewBox={`0 0 ${comp.width} ${comp.height}`}
         preserveAspectRatio="xMidYMid meet"
         style={{ padding: 12, boxSizing: 'border-box' }}
-        onPointerMove={(e) => {
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
           const { x, y } = toCompCoords(e.clientX, e.clientY);
-          setPenCursor({ x, y });
-        }}
-        onClick={(e) => {
-          const { x, y } = toCompCoords(e.clientX, e.clientY);
-          if (firstPt && penPoints.length >= 3 && Math.hypot(x - firstPt.x, y - firstPt.y) < 35) {
+          // Click on first anchor closes the path
+          if (firstPt && penPoints.length >= 2 && Math.hypot(x - firstPt.x, y - firstPt.y) < 28) {
             commitPenPath(true);
             return;
           }
-          setPenPoints((prev) => [...prev, { x, y }]);
+          svgRef.current?.setPointerCapture(e.pointerId);
+          const id = createId('vpt');
+          const nextPt: VectorPathPoint = {
+            id,
+            x: Math.round(x * 100) / 100,
+            y: Math.round(y * 100) / 100,
+            kind: 'corner',
+          };
+          setPenPoints((prev) => [...prev, nextPt]);
+          penDragRef.current = { pointerId: e.pointerId, pointId: id, moved: false };
+        }}
+        onPointerMove={(e) => {
+          const { x, y } = toCompCoords(e.clientX, e.clientY);
+          setPenCursor({ x, y });
+          const drag = penDragRef.current;
+          if (!drag || drag.pointerId !== e.pointerId) return;
+          setPenPoints((prev) =>
+            prev.map((pt) => {
+              if (pt.id !== drag.pointId) return pt;
+              const hx = Math.round((x - pt.x) * 100) / 100;
+              const hy = Math.round((y - pt.y) * 100) / 100;
+              if (Math.hypot(hx, hy) < 4) return pt;
+              drag.moved = true;
+              return {
+                ...pt,
+                kind: 'symmetric',
+                handleOut: { x: hx, y: hy },
+                handleIn: { x: -hx, y: -hy },
+              };
+            }),
+          );
+        }}
+        onPointerUp={(e) => {
+          if (penDragRef.current?.pointerId === e.pointerId) {
+            if (svgRef.current?.hasPointerCapture(e.pointerId)) {
+              svgRef.current.releasePointerCapture(e.pointerId);
+            }
+            penDragRef.current = null;
+          }
         }}
         onDoubleClick={() => commitPenPath(false)}
         className="pointer-events-auto absolute inset-0 z-25 h-full w-full cursor-crosshair select-none"
       >
-        {svgPts.length >= 2 ? (
-          <polyline
-            points={svgPts.map((p) => `${p.x},${p.y}`).join(' ')}
+        {committedD ? (
+          <path
+            d={committedD}
             fill="none"
             stroke="var(--primary)"
             strokeWidth="1.5"
@@ -297,35 +698,51 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
             strokeLinejoin="round"
           />
         ) : null}
-        {svgPts.length >= 1 && cursorSvg ? (
-          <line
-            x1={svgPts[svgPts.length - 1].x}
-            y1={svgPts[svgPts.length - 1].y}
-            x2={cursorSvg.x}
-            y2={cursorSvg.y}
+        {rubberBandD ? (
+          <path
+            d={rubberBandD}
+            fill="none"
             stroke="var(--primary)"
-            strokeOpacity="0.6"
+            strokeOpacity="0.65"
             strokeWidth="1.5"
-            strokeDasharray="3 4"
+            strokeDasharray="4 4"
           />
         ) : null}
-        {svgPts.map((p, idx) => (
-          <circle
-            key={idx}
-            cx={p.x}
-            cy={p.y}
-            r={idx === 0 && penPoints.length >= 3 ? 4.5 : 3}
-            fill="#ffffff"
-            stroke="var(--primary)"
-            strokeWidth="1.25"
-          />
-        ))}
+        {penPoints.map((pt, idx) => {
+          const a = toSvg(pt.x, pt.y);
+          const hIn = pt.handleIn ? toSvg(pt.x + pt.handleIn.x, pt.y + pt.handleIn.y) : null;
+          const hOut = pt.handleOut ? toSvg(pt.x + pt.handleOut.x, pt.y + pt.handleOut.y) : null;
+          return (
+            <g key={pt.id}>
+              {hIn ? (
+                <>
+                  <line x1={a.x} y1={a.y} x2={hIn.x} y2={hIn.y} stroke="var(--primary)" strokeOpacity="0.7" strokeWidth="1" />
+                  <circle cx={hIn.x} cy={hIn.y} r="3" fill="#ffffff" stroke="var(--primary)" strokeWidth="1.25" />
+                </>
+              ) : null}
+              {hOut ? (
+                <>
+                  <line x1={a.x} y1={a.y} x2={hOut.x} y2={hOut.y} stroke="var(--primary)" strokeOpacity="0.7" strokeWidth="1" />
+                  <circle cx={hOut.x} cy={hOut.y} r="3" fill="#ffffff" stroke="var(--primary)" strokeWidth="1.25" />
+                </>
+              ) : null}
+              <circle
+                cx={a.x}
+                cy={a.y}
+                r={idx === 0 && penPoints.length >= 2 ? 4.5 : 3.5}
+                fill="#ffffff"
+                stroke="var(--primary)"
+                strokeWidth="1.25"
+              />
+            </g>
+          );
+        })}
       </svg>
     );
   }
 
   // 3. Figma-Standard Shape Drag-to-Draw (Rectangle, Ellipse, Polygon, Line, Arrow, Frame)
-  if (!SHAPE_DRAW_TOOLS.has(activeTool)) return null;
+  if (!isShapeDrawTool(activeTool)) return null;
 
   const computeShapeBox = (drag: NonNullable<typeof shapeDrag>) => {
     let dx = drag.curX - drag.startX;
@@ -403,7 +820,7 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
     const cx = isClick ? Math.round(box.left) : Math.round(box.left + box.width / 2);
     const cy = isClick ? Math.round(box.top) : Math.round(box.top + box.height / 2);
 
-    const layerType: LayerType = activeTool === 'frame' ? 'group' : (activeTool as LayerType);
+    const layerType: LayerType = activeTool as LayerType;
     const label = activeTool === 'frame' ? 'Frame' : activeTool.charAt(0).toUpperCase() + activeTool.slice(1);
     const created = createLayer(layerType, label);
     created.transform.x = cx;
@@ -422,7 +839,7 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
       created.stroke.enabled = true;
       created.stroke.color = 'FFFFFF';
       created.stroke.width = 2;
-    } else if (layerType !== 'group') {
+    } else if (layerType !== 'group' && layerType !== 'frame') {
       created.fill.color = 'D9D9D9';
     }
 
@@ -466,9 +883,9 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
           <ellipse
             cx={toSvgX(preview.left + preview.width / 2)}
             cy={toSvgY(preview.top + preview.height / 2)}
-            rx={preview.width / 2}
-            ry={preview.height / 2}
-            fill="rgba(217, 217, 217, 0.25)"
+            rx={Math.max(1, preview.width / 2)}
+            ry={Math.max(1, preview.height / 2)}
+            fill="rgba(59, 130, 246, 0.14)"
             stroke="var(--primary)"
             strokeWidth="1.5"
           />
@@ -478,18 +895,20 @@ export function VectorDrawingOverlay({ comp, shotId }: VectorDrawingOverlayProps
             y1={toSvgY(preview.y1)}
             x2={toSvgX(preview.x2)}
             y2={toSvgY(preview.y2)}
-            stroke="#ffffff"
+            stroke="var(--primary)"
             strokeWidth="2"
+            strokeLinecap="round"
           />
         ) : (
           <rect
             x={toSvgX(preview.left)}
             y={toSvgY(preview.top)}
-            width={preview.width}
-            height={preview.height}
-            fill="rgba(217, 217, 217, 0.25)"
+            width={Math.max(1, preview.width)}
+            height={Math.max(1, preview.height)}
+            fill="rgba(59, 130, 246, 0.14)"
             stroke="var(--primary)"
             strokeWidth="1.5"
+            strokeDasharray={activeTool === 'frame' ? '4 3' : undefined}
           />
         )
       ) : null}

@@ -3,7 +3,7 @@ import type { IconName } from '@/assets/icons/registry';
 import { LayerContextMenu } from '@/components/menus/LayerContextMenu';
 import { Icon } from '@/components/ui/Icon';
 import { cn } from '@/lib/cn';
-import { reparentLayerInShot, updateLayerById } from '@/lib/layer-tree-ops';
+import { isContainerLayerType, reparentLayerInShot, updateLayerById } from '@/lib/layer-tree-ops';
 import type { LayerNode, LayerType } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
 
@@ -22,7 +22,8 @@ export interface LayerRowProps {
 const TYPE_ICON: Record<LayerType, IconName> = {
   effects: 'effects',
   group: 'layers',
-  cloner: 'layers',
+  frame: 'frame',
+  cloner: 'frame',
   rectangle: 'rectangle',
   ellipse: 'ellipse',
   polygon: 'diamond',
@@ -37,8 +38,9 @@ const TYPE_ICON: Record<LayerType, IconName> = {
 
 const TYPE_COLOR: Record<LayerType, string> = {
   effects: 'var(--color-adjustment)',
-  group: 'var(--color-asset-layer)',
-  cloner: 'var(--color-asset-layer)',
+  group: 'currentColor',
+  frame: 'var(--color-frame)',
+  cloner: 'var(--color-frame)',
   rectangle: 'var(--color-shape)',
   ellipse: 'var(--color-shape)',
   polygon: 'var(--color-shape)',
@@ -79,7 +81,7 @@ export function LayerRow({
     e.preventDefault();
     const rect = e.currentTarget.getBoundingClientRect();
     const ratio = (e.clientY - rect.top) / Math.max(1, rect.height);
-    if ((layer.type === 'group' || layer.type === 'cloner') && ratio > 0.25 && ratio < 0.75) {
+    if (isContainerLayerType(layer.type) && ratio > 0.25 && ratio < 0.75) {
       setDropMode('inside');
     } else if (ratio < 0.5) {
       setDropMode('before');
@@ -160,9 +162,9 @@ export function LayerRow({
         className={cn(
           'group flex h-[25px] w-full cursor-pointer items-center gap-1 rounded-sm pr-1.5 text-xs select-none transition-colors',
           selected
-            ? 'bg-primary/20 text-foreground'
+            ? 'bg-primary text-white'
             : parentShotSelected
-              ? 'bg-primary/35 text-foreground'
+              ? 'bg-primary/25 text-foreground'
               : 'text-foreground/85 hover:bg-sidebar-accent',
           !layer.visible && 'opacity-45',
           dropMode === 'before' && 'border-t-2 border-primary',
@@ -175,11 +177,21 @@ export function LayerRow({
             type="button"
             data-ui="layers.row.expand"
             aria-expanded={expanded}
+            aria-label={
+              layer.type === 'group'
+                ? expanded ? 'Collapse group' : 'Expand group'
+                : layer.type === 'frame'
+                  ? expanded ? 'Collapse frame' : 'Expand frame'
+                  : expanded ? 'Collapse layer' : 'Expand layer'
+            }
             onClick={(e) => {
               e.stopPropagation();
               onToggleExpand();
             }}
-            className="flex size-3.5 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground"
+            className={cn(
+              'flex size-3.5 shrink-0 items-center justify-center',
+              selected ? 'text-white/80 hover:text-white' : 'text-muted-foreground hover:text-foreground',
+            )}
           >
             <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={10} />
           </button>
@@ -187,7 +199,11 @@ export function LayerRow({
           <span className="w-3.5 shrink-0" />
         )}
 
-        <Icon name={TYPE_ICON[layer.type]} size={13} style={{ color: TYPE_COLOR[layer.type] }} />
+        <Icon
+          name={TYPE_ICON[layer.type]}
+          size={13}
+          style={{ color: selected ? 'currentColor' : TYPE_COLOR[layer.type] }}
+        />
 
         {renaming ? (
           <input
@@ -210,12 +226,17 @@ export function LayerRow({
           <button
             type="button"
             data-ui="layers.row.lock"
-            aria-label={layer.locked ? 'Unlock layer' : 'Lock layer'}
+            aria-label={
+              layer.type === 'group'
+                ? layer.locked ? 'Unlock group' : 'Lock group'
+                : layer.locked ? 'Unlock layer' : 'Lock layer'
+            }
             aria-pressed={layer.locked}
             onClick={toggleLock}
             className={cn(
-              'flex size-4 items-center justify-center rounded-xs text-muted-foreground hover:text-foreground',
-              layer.locked ? 'opacity-100 text-foreground' : 'opacity-0 group-hover:opacity-100',
+              'flex size-4 items-center justify-center rounded-xs',
+              selected ? 'text-white/85 hover:text-white' : 'text-muted-foreground hover:text-foreground',
+              layer.locked ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
             )}
           >
             <Icon name={layer.locked ? 'lock' : 'unlock'} size={11} />
@@ -223,12 +244,17 @@ export function LayerRow({
           <button
             type="button"
             data-ui="layers.row.visibility"
-            aria-label={layer.visible ? 'Hide layer' : 'Show layer'}
+            aria-label={
+              layer.type === 'group'
+                ? layer.visible ? 'Hide group' : 'Show group'
+                : layer.visible ? 'Hide layer' : 'Show layer'
+            }
             aria-pressed={!layer.visible}
             onClick={toggleVisible}
             className={cn(
-              'flex size-4 items-center justify-center rounded-xs text-muted-foreground hover:text-foreground',
-              !layer.visible ? 'opacity-100 text-foreground' : 'opacity-0 group-hover:opacity-100',
+              'flex size-4 items-center justify-center rounded-xs',
+              selected ? 'text-white/85 hover:text-white' : 'text-muted-foreground hover:text-foreground',
+              !layer.visible ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
             )}
           >
             <Icon name={layer.visible ? 'eye' : 'eye-off'} size={11} />

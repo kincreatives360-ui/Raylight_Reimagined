@@ -103,11 +103,15 @@ export function ClipBlock({ compId, shotId, layer, pixelsPerSecond }: ClipBlockP
   const colorVar =
     layer.type === 'effects'
       ? 'var(--color-adjustment)'
-      : layer.type === 'text'
-        ? 'var(--color-text)'
-        : layer.type === 'rectangle' || layer.type === 'ellipse'
-          ? 'var(--color-shape)'
-          : 'var(--color-asset-layer)';
+      : layer.type === 'frame' || layer.type === 'cloner'
+        ? 'var(--color-frame)'
+        : layer.type === 'group'
+          ? 'oklch(62% 0 0)'
+          : layer.type === 'text'
+            ? 'var(--color-text)'
+            : layer.type === 'rectangle' || layer.type === 'ellipse'
+              ? 'var(--color-shape)'
+              : 'var(--color-asset-layer)';
 
   const isSelected = selectedLayerIds.includes(layer.id);
   const isMedia = layer.type === 'image' || layer.type === 'video';
@@ -117,7 +121,7 @@ export function ClipBlock({ compId, shotId, layer, pixelsPerSecond }: ClipBlockP
       <ContextMenu>
         <ContextMenuTrigger asChild>
           <div
-            data-ui={layer.type === 'group' || layer.type === 'cloner' ? 'timeline.group-clip-block' : 'timeline.clip-block'}
+            data-ui={layer.type === 'group' ? 'timeline.group-clip-block' : 'timeline.clip-block'}
             onPointerDown={onDown('move')}
             onPointerMove={onMove}
             onPointerUp={onUp(false)}

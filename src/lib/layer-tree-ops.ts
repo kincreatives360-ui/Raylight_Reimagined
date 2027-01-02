@@ -1,5 +1,27 @@
+import { syncAutoLayoutPositions } from '@/engine/layout/auto-layout';
 import { createId, createLayer } from '@/model/factories';
 import type { LayerNode, ShotNode } from '@/model/project-document';
+
+export function isContainerLayerType(type: LayerNode['type']): boolean {
+  return type === 'group' || type === 'frame' || type === 'cloner';
+}
+
+export function isArrangeActive(layer: LayerNode): boolean {
+  if (layer.type === 'cloner') return layer.cloner?.enabled !== false;
+  if (layer.type === 'frame') return Boolean(layer.cloner?.enabled);
+  return false;
+}
+
+export function findParentLayerById(layers: LayerNode[], childId: string): LayerNode | null {
+  for (const layer of layers) {
+    if (layer.children?.some((c) => c.id === childId)) return layer;
+    if (layer.children) {
+      const hit = findParentLayerById(layer.children, childId);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
 
 export function findLayerById(layers: LayerNode[], id: string): LayerNode | null {
   for (const layer of layers) {
@@ -128,7 +150,7 @@ export function wrapInClonerInShot(shot: ShotNode, layerIds: string[]): LayerNod
 
 export function ungroupLayerInShot(shot: ShotNode, groupId: string): boolean {
   const ungroupInList = (list: LayerNode[]): boolean => {
-    const idx = list.findIndex((layer) => layer.id === groupId && (layer.type === 'group' || layer.type === 'cloner'));
+    const idx = list.findIndex((layer) => layer.id === groupId && isContainerLayerType(layer.type));
     if (idx >= 0) {
       const grp = list[idx];
       const children = grp.children ?? [];
@@ -199,32 +221,45 @@ export function reparentLayerInShot(
   const sourceRef = findLayerById(shot.layers, sourceId);
   if (!sourceRef || containsLayerId(sourceRef, targetId)) return false;
 
+  const previousParent = findParentLayerById(shot.layers, sourceId);
   const moved = removeLayerById(shot.layers, sourceId);
   if (!moved) return false;
 
+  const syncAffectedParents = (newParent?: LayerNode | null) => {
+    if (previousParent?.type === 'frame' && previousParent.autoLayout?.enabled) {
+      syncAutoLayoutPositions(previousParent);
+    }
+    if (newParent?.type === 'frame' && newParent.autoLayout?.enabled && newParent !== previousParent) {
+      syncAutoLayoutPositions(newParent);
+    }
+  };
+
   if (mode === 'inside') {
     const targetGroup = findLayerById(shot.layers, targetId);
-    if (targetGroup && (targetGroup.type === 'group' || targetGroup.type === 'cloner')) {
+    if (targetGroup && isContainerLayerType(targetGroup.type)) {
       if (!targetGroup.children) targetGroup.children = [];
       targetGroup.children.unshift(moved);
+      syncAffectedParents(targetGroup);
       return true;
     }
   }
 
-  const insertAdjacent = (list: LayerNode[]): boolean => {
+  const insertAdjacent = (list: LayerNode[], parent: LayerNode | null): boolean => {
     const idx = list.findIndex((l) => l.id === targetId);
     if (idx !== -1) {
       list.splice(mode === 'after' ? idx + 1 : idx, 0, moved);
+      syncAffectedParents(parent);
       return true;
     }
     for (const item of list) {
-      if (item.children && insertAdjacent(item.children)) return true;
+      if (item.children && insertAdjacent(item.children, item)) return true;
     }
     return false;
   };
 
-  if (insertAdjacent(shot.layers)) return true;
+  if (insertAdjacent(shot.layers, null)) return true;
   shot.layers.unshift(moved);
+  syncAffectedParents(null);
   return true;
 }
 

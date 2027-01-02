@@ -2,6 +2,7 @@ import {
   CURRENT_SCHEMA_VERSION,
   type AnimationBlock,
   type AnimatableProperty,
+  type AutoLayoutConfig,
   type CameraEndpoint,
   type CameraMoveBlock,
   type ClonerConfig,
@@ -10,6 +11,8 @@ import {
   type CompNode,
   type LayerNode,
   type LayerType,
+  type LayoutGuideConfig,
+  type LayoutSizingConfig,
   type LightActor,
   type LightType,
   type PostEffectId,
@@ -121,6 +124,52 @@ export function createAnimationBlock(
   };
 }
 
+export function createDefaultAutoLayoutConfig(enabled = false): AutoLayoutConfig {
+  return {
+    enabled,
+    direction: 'horizontal',
+    alignX: 'start',
+    alignY: 'start',
+    gap: 16,
+    crossGap: 16,
+    distribution: 'packed',
+    paddingX: 0,
+    paddingY: 0,
+    individualPadding: false,
+    paddingTop: 0,
+    paddingRight: 0,
+    paddingBottom: 0,
+    paddingLeft: 0,
+    grid: {
+      columns: 2,
+      rows: null,
+      columnGap: 16,
+      rowGap: 16,
+    },
+  };
+}
+
+export function createDefaultLayoutSizing(): LayoutSizingConfig {
+  return {
+    widthMode: 'fixed',
+    heightMode: 'fixed',
+    minWidth: null,
+    maxWidth: null,
+    minHeight: null,
+    maxHeight: null,
+  };
+}
+
+export function createDefaultLayoutGuide(enabled = false): LayoutGuideConfig {
+  return {
+    enabled,
+    kind: 'Grid',
+    size: 10,
+    color: 'FF0000',
+    opacity: 10,
+  };
+}
+
 export function createClonerEffector(type: ClonerEffectorType): ClonerEffector {
   const base: ClonerEffector = {
     id: createId('eff'),
@@ -132,12 +181,36 @@ export function createClonerEffector(type: ClonerEffectorType): ClonerEffector {
     base.scatter = 120;
     base.z = 80;
     base.rotation = 15;
+  } else if (type === 'Twist') {
+    base.rotation = 45;
+    base.tilt = 15;
+    base.falloff = 'In order';
   } else if (type === 'Depth') {
     base.z = 240;
     base.falloff = 'In order';
   } else if (type === 'Scale') {
     base.size = 15;
     base.falloff = 'In order';
+  } else if (type === 'Fade') {
+    base.opacity = 20;
+    base.falloff = 'In order';
+  } else if (type === 'Wave') {
+    base.amplitude = 48;
+    base.frequency = 1.5;
+    base.speed = 1;
+    base.angle = 0;
+  } else if (type === 'Depth wave') {
+    base.z = 120;
+    base.frequency = 1.5;
+    base.speed = 1;
+  } else if (type === 'Ripple') {
+    base.amplitude = 42;
+    base.frequency = 2;
+    base.speed = 1.2;
+  } else if (type === 'Wander') {
+    base.scatter = 36;
+    base.rotation = 10;
+    base.speed = 1;
   } else if (type === 'Sweep in') {
     base.angle = 0;
     base.edge = 60;
@@ -145,17 +218,26 @@ export function createClonerEffector(type: ClonerEffectorType): ClonerEffector {
     base.bounce = 45;
     base.size = 0;
     base.opacity = 0;
+  } else if (type === 'Push forward') {
+    base.z = 140;
+    base.radius = 220;
+  } else if (type === 'Follow a layer') {
+    base.targetLayerId = null;
+    base.radius = 260;
+    base.z = 90;
+    base.size = 125;
   }
   return base;
 }
 
-export function createDefaultClonerConfig(): ClonerConfig {
+export function createDefaultClonerConfig(enabled = true): ClonerConfig {
   return {
+    enabled,
     membersFollowAnimation: true,
     pick: 'Sequential',
     seed: 1,
     arrange: {
-      type: 'Columns',
+      type: 'Grid',
       count: 12,
       columns: 4,
       spacingX: 140,
@@ -182,6 +264,7 @@ export function createLayer(type: LayerType, name?: string): LayerNode {
   const defaultNames: Record<LayerType, string> = {
     effects: 'Effects',
     group: 'Group',
+    frame: 'Frame',
     cloner: 'Cloner',
     rectangle: 'Rectangle',
     ellipse: 'Ellipse',
@@ -252,11 +335,23 @@ export function createLayer(type: LayerType, name?: string): LayerNode {
     base.adjustmentStrength = 100;
     base.adjustmentEffects = [];
   } else if (type === 'group') {
+    base.fill = { enabled: false, color: 'D9D9D9', opacity: 100 };
+    base.children = [];
+  } else if (type === 'frame') {
+    base.transform.width = 480;
+    base.transform.height = 360;
+    base.fill = { enabled: false, color: 'D9D9D9', opacity: 100 };
+    base.clipContent = false;
+    base.membersFollowAnimation = true;
+    base.autoLayout = createDefaultAutoLayoutConfig(false);
+    base.layoutSizing = createDefaultLayoutSizing();
+    base.layoutGuide = createDefaultLayoutGuide(false);
     base.children = [];
   } else if (type === 'cloner') {
     base.fill = { enabled: false, color: 'D9D9D9', opacity: 100 };
+    base.membersFollowAnimation = true;
     base.children = [];
-    base.cloner = createDefaultClonerConfig();
+    base.cloner = createDefaultClonerConfig(true);
   } else if (type === 'text') {
     base.fill = { enabled: true, color: 'C2C2C2', opacity: 100 };
     base.typography = {

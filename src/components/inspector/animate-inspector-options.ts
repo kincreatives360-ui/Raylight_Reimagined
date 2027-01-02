@@ -1,3 +1,4 @@
+import { isArrangeActive } from '@/lib/layer-tree-ops';
 import type { AnimatableProperty, LayerNode, PresetAnimation, EasingPresetName } from '@/model/project-document';
 
 export interface AnimMenuOption {
@@ -31,8 +32,29 @@ export function getAnimOptionsForLayer(layer: LayerNode): AnimMenuOption[] {
       { property: 'position', label: 'Position' }, { property: 'rotation', label: 'Rotation' },
       { property: 'tilt', label: 'Tilt' }, { property: 'scale', label: 'Scale' },
       { property: 'opacity', label: 'Opacity' }, { property: 'arrange', label: 'Arrange' },
-      { property: 'sweep', label: 'Sweep' }, { property: 'followPath', label: 'Follow path' },
+      { property: 'effectors', label: 'Effectors' }, { property: 'sweep', label: 'Sweep' },
+      { property: 'followPath', label: 'Follow path' }, { property: 'wiggle', label: 'Wiggle' },
+    ];
+  }
+  if (layer.type === 'frame') {
+    const arrangeOn = isArrangeActive(layer);
+    return [
+      { property: 'position', label: 'Position' },
+      { property: 'rotation', label: 'Rotation' },
+      { property: 'tilt', label: 'Tilt' },
+      { property: 'scale', label: 'Scale' },
+      { property: 'opacity', label: 'Opacity' },
+      { property: 'size', label: 'Size' },
+      { property: 'followPath', label: 'Follow path' },
       { property: 'wiggle', label: 'Wiggle' },
+      ...(arrangeOn
+        ? [
+            { property: 'arrange' as const, label: 'Arrange' },
+            { property: 'effectors' as const, label: 'Effectors' },
+          ]
+        : []),
+      { property: 'morphInto', label: 'Morph into' },
+      { property: 'appearance', label: 'Appearance' },
     ];
   }
   if (layer.type === 'group') {
@@ -40,6 +62,7 @@ export function getAnimOptionsForLayer(layer: LayerNode): AnimMenuOption[] {
       { property: 'position', label: 'Position' }, { property: 'rotation', label: 'Rotation' },
       { property: 'tilt', label: 'Tilt' }, { property: 'scale', label: 'Scale' },
       { property: 'opacity', label: 'Opacity' }, { property: 'wiggle', label: 'Wiggle' },
+      { property: 'followPath', label: 'Follow path' },
       { property: 'maskSweep', label: 'Mask sweep' }, { property: 'morphInto', label: 'Morph into' },
     ];
   }
@@ -78,7 +101,7 @@ export function getPresetOptions(layer: LayerNode, slot: 'entrance' | 'exit'): P
       ? ['Fade', 'Blur', 'Slide', 'Focus', 'Rack Focus', 'Wipe', 'Typewriter']
       : ['Fade', 'Blur', 'Slide', 'Focus', 'Rack Focus', 'Wipe'];
   }
-  if (layer.type === 'group' || layer.type === 'cloner' || layer.type === 'effects') return ['Fade', 'Slide', 'Float', 'Scale', 'Wipe'];
+  if (layer.type === 'group' || layer.type === 'frame' || layer.type === 'cloner' || layer.type === 'effects') return ['Fade', 'Slide', 'Float', 'Scale', 'Wipe'];
   if (layer.type === 'image' || layer.type === 'video') return ['Fade', 'Slide', 'Float', 'Scale', 'Wipe', 'Rack Focus'];
   return ['Fade', 'Slide', 'Float', 'Wipe', 'Rack Focus'];
 }

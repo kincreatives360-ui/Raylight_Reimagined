@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { buildShapeGeometry } from '@/engine/actors/shape-geometry';
+import { createMultiFillShaderMaterial, requiresMultiFillShader } from '@/engine/paint/paint-fill';
+import { resolveLayerFills } from '@/engine/paint/paint-model';
+import { createMultiStrokeMeshes } from '@/engine/paint/stroke-path';
+import { resolveLayerVectorGeometry } from '@/engine/vector/normalize-vector-geometry';
 import { applyPerLayerEffects } from '@/engine/shaders/layer-effects/LayerEffectsApplier';
 import { computeHeatmapPad, createHeatmapMaterial, HEATMAP_DEFAULTS } from '@/engine/shaders/layer-effects/Heatmap';
 import { createLiquidGlassBackdropMaterial } from '@/engine/shaders/layer-effects/LiquidGlass';
@@ -10,7 +14,6 @@ import {
 } from '@/engine/shaders/layer-effects/SurfaceShaders';
 import { applyBlendMode } from '@/engine/webgl/BlendModes';
 import { createLayerMaskTexture } from '@/engine/webgl/MaskRenderer';
-import { createStrokeMesh } from '@/engine/webgl/StrokeRenderer';
 import type { LayerNode } from '@/model/project-document';
 
 export function createShapeActor(layer: LayerNode, useLitMaterial = true, timeSec = 0): THREE.Group {
@@ -42,6 +45,7 @@ export function createShapeActor(layer: LayerNode, useLitMaterial = true, timeSe
   const heatmapPad = heatmapFx
     ? computeHeatmapPad(Number(heatmapFx.params.outerGlow ?? HEATMAP_DEFAULTS.outerGlow), layer.transform.depth)
     : 0;
+  const vectorGeom = resolveLayerVectorGeometry(layer);
   const geom =
     heatmapFx && heatmapPad > 0
       ? new THREE.PlaneGeometry(layer.transform.width + heatmapPad * 2, layer.transform.height + heatmapPad * 2)
@@ -55,14 +59,29 @@ export function createShapeActor(layer: LayerNode, useLitMaterial = true, timeSe
           layer.vectorPoints,
           layer.vectorClosed ?? true,
           Boolean(liquidGlassFx),
+          layer.individualCorners ? layer.cornerRadii : undefined,
+          vectorGeom ?? undefined,
         );
+
+  const resolvedFills = resolveLayerFills(layer);
+  const useMultiFill = requiresMultiFillShader(resolvedFills);
+  const primarySolidFill = [...resolvedFills].reverse().find((f) => f.enabled && f.type === 'solid');
+  const topEnabledFill = [...resolvedFills].reverse().find((f) => f.enabled);
+  const resolvedFillHex =
+    primarySolidFill?.type === 'solid'
+      ? primarySolidFill.color
+      : topEnabledFill && topEnabledFill.type !== 'solid' && topEnabledFill.type !== 'image' && topEnabledFill.stops.length > 0
+        ? topEnabledFill.stops[0].color
+        : layer.fill.color;
 
   // GPU SDF mask shader in LayerEffectsApplier handles non-LiquidGlass/non-SurfaceShader masks at full 4K resolution
   const alphaMap =
-    liquidGlassFx || liquidMetalFx || heatmapFx || surfaceShaderFx
+    liquidGlassFx || liquidMetalFx || heatmapFx || surfaceShaderFx || useMultiFill
       ? createLayerMaskTexture(layer.transform.width, layer.transform.height, layer.mask)
       : null;
-  const effectiveOpacity = (layer.opacity / 100) * (layer.fill.enabled ? layer.fill.opacity / 100 : 0);
+  const effectiveOpacity = useMultiFill
+    ? layer.opacity / 100
+    : (layer.opacity / 100) * (primarySolidFill ? primarySolidFill.opacity / 100 : 0);
 
   let material: THREE.Material;
   if (liquidGlassFx) {
@@ -178,11 +197,16 @@ export function createShapeActor(layer: LayerNode, useLitMaterial = true, timeSe
         timeSec,
       },
     );
+  } else if (useMultiFill) {
+    material = createMultiFillShaderMaterial(resolvedFills, {
+      opacity: layer.opacity / 100,
+      alphaMap,
+    });
   } else {
     const glowFx = layer.layerEffects.find(
       (fx) => (fx.effectId === 'Glow' || fx.effectId === 'Agent glow') && fx.visible,
     );
-    const fillHex = new THREE.Color(`#${layer.fill.color.replace(/^#/, '')}`);
+    const fillHex = new THREE.Color(`#${resolvedFillHex.replace(/^#/, '')}`);
     material =
       useLitMaterial || layer.transform.depth > 0.5 || Boolean(glowFx)
         ? new THREE.MeshStandardMaterial({
@@ -246,18 +270,15 @@ export function createShapeActor(layer: LayerNode, useLitMaterial = true, timeSe
   applyPerLayerEffects(group, mesh, layer, {
     width: layer.transform.width,
     height: layer.transform.height,
-    fillHex: layer.fill.color,
+    fillHex: resolvedFillHex,
     isEllipse: shapeType === 'ellipse',
     timeSec,
   });
 
-  const strokeMesh = createStrokeMesh(
-    layer.transform.width,
-    layer.transform.height,
-    layer.cornerRadius,
-    layer.stroke,
-  );
-  if (strokeMesh) group.add(strokeMesh);
+  const strokeMeshes = createMultiStrokeMeshes(layer, vectorGeom);
+  for (const strokeMesh of strokeMeshes) {
+    group.add(strokeMesh);
+  }
 
   return group;
 }

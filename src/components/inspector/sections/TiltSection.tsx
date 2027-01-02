@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/Button';
 import { NumberField } from '@/components/ui/NumberField';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/Tooltip';
 import type { AnimatableProperty, LayerNode, Transform3D } from '@/model/project-document';
 
 export interface TiltSectionProps {
@@ -26,22 +27,49 @@ export function TiltSection({
       <div className="flex items-center justify-between">
         <span className="text-[11px] font-semibold text-foreground">Tilt</span>
         <div className="flex items-center gap-1">
-          <Button
-            size="xs"
-            variant="ghost"
-            onClick={() => onPatchTransform({ tiltX: -t.tiltX, tiltY: -t.tiltY }, 'Mirror tilt')}
-            className="h-5 px-1.5 text-[10px]"
-          >
-            Mirror
-          </Button>
-          <Button
-            size="xs"
-            variant="ghost"
-            onClick={() => onPatchTransform({ tiltX: 0, tiltY: 0 }, 'Reset tilt')}
-            className="h-5 px-1.5 text-[10px]"
-          >
-            Reset
-          </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                size="xs"
+                variant="ghost"
+                aria-label="Reset tilt"
+                onClick={() => onPatchTransform({ tiltX: 0, tiltY: 0 }, 'Reset tilt')}
+                className="h-5 px-1.5 text-[10px]"
+              >
+                Reset
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Reset tilt</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                size="xs"
+                variant="ghost"
+                aria-label="Mirror tilt"
+                onClick={() => onPatchTransform({ tiltX: -t.tiltX, tiltY: -t.tiltY }, 'Mirror tilt')}
+                className="h-5 px-1.5 text-[10px]"
+              >
+                Mirror
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Mirror tilt</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                size="xs"
+                variant={t.lockToPlane ? 'primary' : 'ghost'}
+                aria-label="Align to plane"
+                aria-pressed={t.lockToPlane}
+                onClick={() => onPatchTransform({ lockToPlane: !t.lockToPlane }, 'Align to plane')}
+                className="h-5 px-1.5 text-[10px]"
+              >
+                Plane
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Align to plane</TooltipContent>
+          </Tooltip>
         </div>
       </div>
 

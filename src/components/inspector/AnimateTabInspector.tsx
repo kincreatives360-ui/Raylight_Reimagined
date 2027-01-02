@@ -48,7 +48,23 @@ export function AnimateTabInspector({ layer, onUpdateLayer }: AnimateTabInspecto
                     const block = createAnimationBlock(option.property);
                     if (option.initialValues) block.values = { ...option.initialValues };
 
-                    if (option.property === 'followPath') {
+                    if (option.property === 'arrange' && layer.cloner) {
+                      const curType = layer.cloner.arrange.type === 'Columns' ? 'Grid' : layer.cloner.arrange.type;
+                      const nextType = curType === 'Circle' ? 'Grid' : 'Circle';
+                      block.direction = 'move-away-from-rest';
+                      block.values = {
+                        toType: nextType,
+                        count: layer.cloner.arrange.count,
+                        stagger: 0,
+                        staggerOrder: 'In order',
+                        spacingX: layer.cloner.arrange.spacingX,
+                        spacingY: layer.cloner.arrange.spacingY,
+                        radius: layer.cloner.arrange.radius,
+                      };
+                    } else if (option.property === 'effectors') {
+                      block.direction = 'move-away-from-rest';
+                      block.values = { mix: 0 };
+                    } else if (option.property === 'followPath') {
                       const docState = useDocumentStore.getState();
                       const uiState = useEditorUIStore.getState();
                       const comp = docState.document.canvas.comps.find((c) => c.id === uiState.activeCompId) ?? docState.document.canvas.comps[0];
@@ -66,13 +82,21 @@ export function AnimateTabInspector({ layer, onUpdateLayer }: AnimateTabInspecto
                         motionGuide.stroke.color = 'D9D9D9';
                         motionGuide.stroke.width = 2;
                         motionGuide.vectorClosed = false;
-                        motionGuide.vectorPoints = [
-                          { x: -400, y: 0 },
-                          { x: -200, y: -140 },
-                          { x: 0, y: 0 },
-                          { x: 200, y: 140 },
-                          { x: 400, y: 0 },
-                        ];
+                        motionGuide.vectorGeometry = {
+                          version: 1,
+                          fillRule: 'nonzero',
+                          subpaths: [
+                            {
+                              id: 'mg_sub_0',
+                              closed: false,
+                              points: [
+                                { id: 'mg_p0', x: -400, y: 0, kind: 'smooth', handleOut: { x: 100, y: -140 } },
+                                { id: 'mg_p1', x: 0, y: 0, kind: 'symmetric', handleIn: { x: -100, y: -140 }, handleOut: { x: 100, y: 140 } },
+                                { id: 'mg_p2', x: 400, y: 0, kind: 'smooth', handleIn: { x: -100, y: 140 } },
+                              ],
+                            },
+                          ],
+                        };
                         guideId = motionGuide.id;
                         docState.mutate('Add Motion guide', (draft) => {
                           const targetShot = draft.canvas.comps

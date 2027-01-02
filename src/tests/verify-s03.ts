@@ -17,11 +17,13 @@ import { RenderPipeline, type WebGPURenderer } from 'three/webgpu';
 import { verifyCameraProjection } from '@/tests/verify-camera-projection';
 import { verifyOrbitGestures } from '@/tests/verify-orbit-gestures';
 import { verifyCameraFrameGestures } from '@/tests/verify-camera-frame-gestures';
+import { verifyMilestoneAToolReliability } from '@/tests/verify-milestone-a';
 
 export function runStageS03Verification() {
   verifyCameraProjection();
   verifyOrbitGestures();
   verifyCameraFrameGestures();
+  verifyMilestoneAToolReliability();
   // 1. Camera Lens F 39mm FOV & Preview Resolution Scale (F-022)
   const fov39 = lensMmToVerticalFov(39);
   assert.ok(fov39 > 34 && fov39 < 35, `Expected ~34.2 deg for 39mm lens, got ${fov39}`);

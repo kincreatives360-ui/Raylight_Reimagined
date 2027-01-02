@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildShapeGeometry } from '@/engine/actors/shape-geometry';
 import { DEVICE_FRAME_SPECS } from '@/engine/assets/devices/device-specs';
+import { computeMediaUvRect } from '@/engine/media/image-crop';
 import { getCachedImageTexture, getCachedVideoTexture } from '@/engine/media/VideoTexturePool';
 import { applyPerLayerEffects } from '@/engine/shaders/layer-effects/LayerEffectsApplier';
 import { createLayerMaskTexture } from '@/engine/webgl/MaskRenderer';
@@ -54,6 +55,23 @@ export function createDeviceFrameActor(
   const reflection = (frame?.reflection ?? 100) / 100;
 
   const screenGeom = new THREE.PlaneGeometry(w, h);
+  if (asset && layer.imageCrop) {
+    const img = screenTex?.image as
+      | { naturalWidth?: number; naturalHeight?: number; videoWidth?: number; videoHeight?: number; width?: number; height?: number }
+      | undefined;
+    const srcW = img?.naturalWidth || img?.videoWidth || img?.width || asset.width || w;
+    const srcH = img?.naturalHeight || img?.videoHeight || img?.height || asset.height || h;
+    const placement = computeMediaUvRect(w, h, srcW, srcH, layer.imageCrop);
+    const uv = screenGeom.attributes.uv;
+    if (uv) {
+      const uSpan = placement.uMax - placement.uMin;
+      const vSpan = placement.vMax - placement.vMin;
+      for (let i = 0; i < uv.count; i++) {
+        uv.setXY(i, placement.uMin + uv.getX(i) * uSpan, placement.vMin + uv.getY(i) * vSpan);
+      }
+      uv.needsUpdate = true;
+    }
+  }
   const screenAlphaMap = createLayerMaskTexture(w, h, layer.mask);
   const screenMat = new THREE.MeshPhysicalMaterial({
     map: screenTex ?? null,

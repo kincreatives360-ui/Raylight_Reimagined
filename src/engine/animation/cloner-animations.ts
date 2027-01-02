@@ -1,8 +1,18 @@
-import type { ClonerRuntimeState } from '@/engine/cloner/cloner-layout';
+import type { ClonerRuntimeState, ClonerStaggerOrder } from '@/engine/cloner/cloner-layout';
 import type { AnimationBlock, ClonerArrangeConfig, ClonerArrangeType, LayerNode } from '@/model/project-document';
 
+const VALID_STAGGER_ORDERS = new Set<ClonerStaggerOrder>([
+  'In order',
+  'Reverse order',
+  'From center',
+  'From edges',
+  'Left to right',
+  'Top to bottom',
+  'Random',
+]);
+
 /**
- * Evaluates Cloner-specific AnimationBlocks (`arrange` and `sweep`) onto `target.cloner`
+ * Evaluates Arrange / Effector / Sweep AnimationBlocks onto `target.cloner`
  * and attaches runtime morph/sweep state for `computeClonerInstances`.
  */
 export function applyClonerAnimationBlock(
@@ -13,10 +23,11 @@ export function applyClonerAnimationBlock(
   runtime: ClonerRuntimeState,
   localTimeSec: number,
 ): void {
-  if (!target.cloner) return;
+  if (!target.cloner || target.cloner.enabled === false) return;
   const end = block.startTime + Math.max(0.001, block.duration);
-  // Future blocks must not overwrite earlier active or completed cloner blocks
-  if (localTimeSec <= block.startTime) return;
+  // Move-away-from-rest blocks have zero effect before startTime;
+  // settle-into-rest blocks begin at the offset state (factor = 1) before startTime.
+  if (localTimeSec <= block.startTime && block.direction !== 'settle-into-rest') return;
 
   const v = block.values;
 
@@ -27,6 +38,7 @@ export function applyClonerAnimationBlock(
     if (typeof v.toType === 'string' && v.toType !== base.type) {
       nextArrange.type = v.toType as ClonerArrangeType;
     }
+    if (typeof v.count === 'number') nextArrange.count = v.count;
     if (typeof v.spacingX === 'number') nextArrange.spacingX = v.spacingX;
     if (typeof v.spacingY === 'number') nextArrange.spacingY = v.spacingY;
     if (typeof v.radius === 'number') nextArrange.radius = v.radius;
@@ -45,12 +57,17 @@ export function applyClonerAnimationBlock(
     }
 
     runtime.morphTo = nextArrange;
-    runtime.morphT = block.direction === 'settle-into-rest' ? 1 - eased : eased;
+    runtime.morphT = localTimeSec <= block.startTime ? 1 : block.direction === 'settle-into-rest' ? 1 - eased : eased;
     runtime.stagger = typeof v.stagger === 'number' ? v.stagger : 0;
-    runtime.staggerOrder =
-      v.staggerOrder === 'Reverse order' || v.staggerOrder === 'From edges'
-        ? v.staggerOrder
-        : 'In order';
+    const orderStr = typeof v.staggerOrder === 'string' ? (v.staggerOrder as ClonerStaggerOrder) : 'In order';
+    runtime.staggerOrder = VALID_STAGGER_ORDERS.has(orderStr) ? orderStr : 'In order';
+    return;
+  }
+
+  if (block.property === 'effectors') {
+    const targetMix = Math.max(0, Math.min(2, Number(v.mix ?? 0) / 100));
+    const effectiveFactor = localTimeSec <= block.startTime ? 1 : factor;
+    runtime.effectorMix = 1 + (targetMix - 1) * effectiveFactor;
     return;
   }
 

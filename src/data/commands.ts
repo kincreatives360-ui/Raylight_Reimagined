@@ -36,10 +36,11 @@ export const RAYLIGHT_COMMANDS: readonly CommandDefinition[] = [
   { id: 'command.timeline-zoom-in', group: 'Timeline', label: 'Zoom in', shortcut: '⌘ +' },
   { id: 'command.timeline-zoom-out', group: 'Timeline', label: 'Zoom out', shortcut: '⌘ −' },
   { id: 'command.timeline-fit', group: 'Timeline', label: 'Fit to view', shortcut: '⇧ Z' },
-  // Tools (2)
+  // Tools (3)
   { id: 'command.tool.select', group: 'Tools', label: 'Select tool', shortcut: 'V' },
+  { id: 'command.tool.scale', group: 'Tools', label: 'Scale tool', shortcut: 'K' },
   { id: 'command.tool.cut', group: 'Tools', label: 'Cut tool', shortcut: '⇧ C' },
-  // Edit (10)
+  // Edit (21)
   { id: 'command.split-selected', group: 'Edit', label: 'Split selected at playhead', shortcut: '⌘ B' },
   { id: 'command.split-all', group: 'Edit', label: 'Split everything at playhead', shortcut: '⌘ ⇧ B' },
   { id: 'command.duplicate', group: 'Edit', label: 'Duplicate selection', shortcut: '⌘ D' },
@@ -50,6 +51,17 @@ export const RAYLIGHT_COMMANDS: readonly CommandDefinition[] = [
   { id: 'command.copy', group: 'Edit', label: 'Copy', shortcut: '⌘ C' },
   { id: 'command.paste', group: 'Edit', label: 'Paste', shortcut: '⌘ V' },
   { id: 'command.deselect-all', group: 'Edit', label: 'Deselect all', shortcut: 'Esc' },
+  { id: 'command.edit.flip-h', group: 'Edit', label: 'Flip horizontal', shortcut: '⇧ H' },
+  { id: 'command.edit.flip-v', group: 'Edit', label: 'Flip vertical', shortcut: '⇧ V' },
+  { id: 'command.edit.align-left', group: 'Edit', label: 'Align left' },
+  { id: 'command.edit.align-center-h', group: 'Edit', label: 'Align horizontal centers' },
+  { id: 'command.edit.align-right', group: 'Edit', label: 'Align right' },
+  { id: 'command.edit.align-top', group: 'Edit', label: 'Align top' },
+  { id: 'command.edit.align-center-v', group: 'Edit', label: 'Align vertical centers' },
+  { id: 'command.edit.align-bottom', group: 'Edit', label: 'Align bottom' },
+  { id: 'command.edit.distribute-h', group: 'Edit', label: 'Distribute horizontal spacing' },
+  { id: 'command.edit.distribute-v', group: 'Edit', label: 'Distribute vertical spacing' },
+  { id: 'command.edit.tidy-up', group: 'Edit', label: 'Tidy up selection' },
   // Add (3)
   { id: 'command.add-shot', group: 'Add', label: 'Add shot' },
   { id: 'command.add-text', group: 'Add', label: 'Add text' },

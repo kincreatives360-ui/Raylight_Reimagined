@@ -1,4 +1,12 @@
 /**
+ * Rounds a number to 2 decimal places while normalizing `-0` to `0`.
+ */
+export function round2(v: number): number {
+  const r = Math.round(v * 100) / 100;
+  return Object.is(r, -0) ? 0 : r;
+}
+
+/**
  * Safe recursive-descent math evaluator for Raylight scrubbable NumberFields.
  * Supports:
  * - Basic arithmetic: +, -, *, /, parentheses

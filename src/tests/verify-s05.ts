@@ -10,6 +10,7 @@ import {
   ungroupLayerInShot,
 } from '@/lib/layer-tree-ops';
 import { createDefaultShot, createLayer } from '@/model/factories';
+import { verifyGroupFrameAutoLayoutAndArrange } from '@/tests/verify-group-frame-layout';
 
 export function runStageS05Verification() {
   // 1. Recursive Layer Tree Ops: find, flatten, group, ungroup, reorder, delete, asset usage
@@ -47,6 +48,9 @@ export function runStageS05Verification() {
   // 2. Insert Element Catalog (8 categories + 9 icon packs)
   assert.equal(ELEMENT_CATEGORIES.length, 8);
   assert.equal(ICON_PACKS.length, 9);
+
+  // 3. Group, Frame, Auto-layout, Arrange, 12 Effectors & Timeline collapse parity
+  verifyGroupFrameAutoLayoutAndArrange();
 
   return 'ALL STAGE S05 ASSERTIONS PASSED';
 }

@@ -48,6 +48,7 @@ export interface EditorUIState {
   activeShotId: string | null;
   selectedShotId: string | null;
   focusedGroupId: string | null;
+  collapsedTimelineIds: string[];
   selectedLayerIds: string[];
   selectedBlockIds: string[];
   selectedLightId: string | null;
@@ -84,6 +85,7 @@ export interface EditorUIState {
   setActiveShot: (shotId: string | null) => void;
   selectShot: (shotId: string | null) => void;
   setFocusedGroupId: (groupId: string | null) => void;
+  toggleTimelineCollapse: (id: string) => void;
   selectLayer: (layerId: string, opts?: { additive?: boolean }) => void;
   rangeSelectLayers: (orderedIds: string[], targetId: string) => void;
   selectBlock: (blockId: string, opts?: { additive?: boolean }) => void;
@@ -119,6 +121,7 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
   activeShotId: null,
   selectedShotId: null,
   focusedGroupId: null,
+  collapsedTimelineIds: [],
   selectedLayerIds: [],
   selectedBlockIds: [],
   selectedLightId: null,
@@ -204,6 +207,13 @@ export const useEditorUIStore = create<EditorUIState>((set, get) => ({
     })),
 
   setFocusedGroupId: (focusedGroupId) => set({ focusedGroupId }),
+
+  toggleTimelineCollapse: (id) =>
+    set((state) => ({
+      collapsedTimelineIds: state.collapsedTimelineIds.includes(id)
+        ? state.collapsedTimelineIds.filter((item) => item !== id)
+        : [...state.collapsedTimelineIds, id],
+    })),
 
   selectLayer: (layerId, opts) =>
     set((state) => {

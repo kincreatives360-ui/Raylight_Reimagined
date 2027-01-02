@@ -7,7 +7,9 @@ import {
   createSurfaceShaderMaterial,
   resolveSurfaceShaderSpeed,
 } from '@/engine/shaders/layer-effects/SurfaceShaders';
-import { renderTextToCanvas } from '@/engine/text/TextLayoutEngine';
+import { resolveLayerFills } from '@/engine/paint/paint-model';
+import { renderTextOnPathToCanvas, renderTextToCanvas } from '@/engine/text/TextLayoutEngine';
+import { resolveLayerVectorGeometry } from '@/engine/vector/normalize-vector-geometry';
 import { applyBlendMode } from '@/engine/webgl/BlendModes';
 import { createLayerMaskTexture } from '@/engine/webgl/MaskRenderer';
 import type { LayerNode } from '@/model/project-document';
@@ -57,7 +59,12 @@ void main() {
 }
 `;
 
-export function createTextActor(layer: LayerNode, useLitMaterial = true, timeSec = 0): THREE.Group {
+export function createTextActor(
+  layer: LayerNode,
+  useLitMaterial = true,
+  timeSec = 0,
+  pathSourceLayer?: LayerNode | null,
+): THREE.Group {
   const group = new THREE.Group();
   group.name = layer.id;
   group.userData.layerId = layer.id;
@@ -65,10 +72,39 @@ export function createTextActor(layer: LayerNode, useLitMaterial = true, timeSec
   const typo = layer.typography;
   if (!typo) return group;
 
-  const w = Math.max(32, layer.transform.width);
-  const h = Math.max(32, layer.transform.height);
+  const fills = resolveLayerFills(layer);
+  const topFill = [...fills].reverse().find((f) => f.enabled);
+  const fillColorHex =
+    topFill?.type === 'solid'
+      ? topFill.color
+      : topFill && topFill.type !== 'image' && topFill.stops.length > 0
+        ? topFill.stops[0].color
+        : layer.fill.color;
+
+  let w = Math.max(32, layer.transform.width);
+  let h = Math.max(32, layer.transform.height);
   const depth = Math.max(0, layer.transform.depth);
-  const canvas = renderTextToCanvas(typo, w, h, layer.fill.color);
+  let meshOffsetX = 0;
+  let meshOffsetY = 0;
+
+  const pathVectorGeom =
+    typo.textPath && pathSourceLayer ? resolveLayerVectorGeometry(pathSourceLayer) : null;
+  group.userData.isTextOnPath = Boolean(typo.textPath && pathVectorGeom);
+  let canvas: HTMLCanvasElement | null = null;
+  if (typo.textPath && pathVectorGeom) {
+    const rendered = renderTextOnPathToCanvas(typo, pathVectorGeom, typo.textPath, fillColorHex);
+    if (rendered) {
+      canvas = rendered.canvas;
+      w = rendered.width;
+      h = rendered.height;
+      meshOffsetX = rendered.centerOffsetX;
+      meshOffsetY = -rendered.centerOffsetY;
+    } else {
+      canvas = renderTextToCanvas(typo, w, h, fillColorHex);
+    }
+  } else {
+    canvas = renderTextToCanvas(typo, w, h, fillColorHex);
+  }
 
   const texture = canvas ? new THREE.CanvasTexture(canvas) : null;
   if (texture) {
@@ -192,7 +228,7 @@ export function createTextActor(layer: LayerNode, useLitMaterial = true, timeSec
     : useLitMaterial || depth > 0.5
       ? new THREE.MeshStandardMaterial({
           map: texture ?? null,
-          color: texture ? new THREE.Color('#ffffff') : new THREE.Color(`#${layer.fill.color.replace(/^#/, '')}`),
+          color: texture ? new THREE.Color('#ffffff') : new THREE.Color(`#${fillColorHex.replace(/^#/, '')}`),
           transparent: true,
           opacity: layer.opacity / 100,
           roughness: 0.4,
@@ -212,7 +248,7 @@ export function createTextActor(layer: LayerNode, useLitMaterial = true, timeSec
             },
           })
         : new THREE.MeshBasicMaterial({
-            color: new THREE.Color(`#${layer.fill.color.replace(/^#/, '')}`),
+            color: new THREE.Color(`#${fillColorHex.replace(/^#/, '')}`),
             transparent: true,
             opacity: layer.opacity / 100,
             side: THREE.DoubleSide,
@@ -224,6 +260,7 @@ export function createTextActor(layer: LayerNode, useLitMaterial = true, timeSec
   }
 
   const mesh = new THREE.Mesh(geom, mat);
+  mesh.position.set(meshOffsetX, meshOffsetY, 0);
   mesh.userData.layerId = layer.id;
   if (liquidMetalFx) {
     mesh.userData.isLiquidMetal = true;
@@ -275,7 +312,7 @@ export function createTextActor(layer: LayerNode, useLitMaterial = true, timeSec
     width: w,
     height: h,
     texture: texture ?? null,
-    fillHex: layer.fill.color,
+    fillHex: fillColorHex,
     timeSec,
   });
   return group;

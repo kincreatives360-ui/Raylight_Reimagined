@@ -13,7 +13,8 @@ import {
   computeGizmoDragDelta,
 } from '@/engine/webgl/GizmoController';
 import { resolveTargetShot } from '@/engine/webgl/SceneGraphBuilder';
-import { findLayerById, ungroupLayerInShot } from '@/lib/layer-tree-ops';
+import { resolveAutoLayoutFrame } from '@/engine/layout/layout-resolve';
+import { findLayerById, findParentLayerById, isContainerLayerType, ungroupLayerInShot } from '@/lib/layer-tree-ops';
 import { createAnimationBlock } from '@/model/factories';
 import type { CompNode, Transform3D } from '@/model/project-document';
 import { useDocumentStore } from '@/stores/document-store';
@@ -299,7 +300,7 @@ export function useViewportPointerInteraction({
         toast.info('Take it out of its device frame to split it.');
         return;
       }
-      if ((layer.type === 'group' || layer.type === 'cloner') && activeShot) {
+      if (isContainerLayerType(layer.type) && activeShot) {
         const compId = compRef.current.id;
         const shotId = activeShot.id;
         const groupId = layer.id;
@@ -536,7 +537,43 @@ export function useViewportPointerInteraction({
       } else {
         const target = findLayerById(shot.layers, layerId);
         if (target) {
-          Object.assign(target.transform, patch);
+          const parent = findParentLayerById(shot.layers, layerId);
+          const isAutoLayoutFlowChild = Boolean(
+            parent?.type === 'frame' &&
+              parent.autoLayout?.enabled &&
+              target.autoLayoutChild?.placement !== 'ignore' &&
+              (drag.tool === 'select' || drag.tool === 'move') &&
+              (typeof patch.x === 'number' || typeof patch.y === 'number'),
+          );
+          if (isAutoLayoutFlowChild && parent?.children && parent.children.length > 1) {
+            const dragX = patch.x ?? target.transform.x;
+            const dragY = patch.y ?? target.transform.y;
+            const resolved = resolveAutoLayoutFrame(parent);
+            const curIdx = parent.children.findIndex((ch) => ch.id === layerId);
+            if (curIdx >= 0 && resolved.children.length > 1) {
+              let bestId = layerId;
+              let bestDist = Infinity;
+              for (const rc of resolved.children) {
+                const d =
+                  parent.autoLayout?.direction === 'vertical'
+                    ? Math.abs(dragY - rc.y)
+                    : parent.autoLayout?.direction === 'horizontal'
+                      ? Math.abs(dragX - rc.x)
+                      : Math.hypot(dragX - rc.x, dragY - rc.y);
+                if (d < bestDist) {
+                  bestDist = d;
+                  bestId = rc.layerId;
+                }
+              }
+              const targetIdx = parent.children.findIndex((ch) => ch.id === bestId);
+              if (targetIdx >= 0 && targetIdx !== curIdx) {
+                const [moved] = parent.children.splice(curIdx, 1);
+                parent.children.splice(targetIdx, 0, moved);
+              }
+            }
+          } else {
+            Object.assign(target.transform, patch);
+          }
         }
       }
     });

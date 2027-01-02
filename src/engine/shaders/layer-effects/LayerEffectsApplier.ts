@@ -31,13 +31,22 @@ export function applyPerLayerEffects(
     fillHex?: string;
     isEllipse?: boolean;
     timeSec?: number;
+    uvRect?: [number, number, number, number];
   },
 ): void {
   const visibleFx = layer.layerEffects.filter((fx) => fx.visible);
   const hasGpuMask = Boolean(layer.mask.enabled && layer.mask.visible);
   if (visibleFx.length === 0 && !hasGpuMask) return;
 
-  const { width: w, height: h, texture = null, fillHex = layer.fill.color, isEllipse = false, timeSec = 0 } = opts;
+  const {
+    width: w,
+    height: h,
+    texture = null,
+    fillHex = layer.fill.color,
+    isEllipse = false,
+    timeSec = 0,
+    uvRect = [0, 0, 1, 1],
+  } = opts;
   const layerOpacity = layer.opacity / 100;
   const depthZ = Math.max(0, layer.transform.depth) * 0.5;
 
@@ -133,7 +142,17 @@ export function applyPerLayerEffects(
   let activeQuadW = w;
   let activeQuadH = h;
 
-  if (blurFx || filtersFx || gradeFx || screenFx || spectrumFx || backdropBlurFx || hasGpuMask) {
+  const hasSurfaceFx = Boolean(blurFx || filtersFx || gradeFx || screenFx || spectrumFx || backdropBlurFx);
+  const hasSelfMaskedShader = Boolean(
+    !Array.isArray(primaryMesh.material) &&
+      (primaryMesh.material.userData?.isMultiFillShader ||
+        primaryMesh.material.userData?.isLiquidGlass ||
+        primaryMesh.material.userData?.isLiquidMetal ||
+        primaryMesh.material.userData?.isHeatmap ||
+        primaryMesh.material.userData?.isSurfaceShader),
+  );
+
+  if (hasSurfaceFx || (hasGpuMask && !hasSelfMaskedShader)) {
     const blurPx = blurFx ? Number(blurFx.params.radius ?? 16) : 0;
     const blurModeStr = blurFx ? String(blurFx.params.mode ?? 'Uniform') : 'Uniform';
     const blurMode =
@@ -175,6 +194,7 @@ export function applyPerLayerEffects(
       uniforms: {
         tMap: { value: texture },
         uHasMap: { value: texture ? 1 : 0 },
+        uUvRect: { value: new THREE.Vector4(uvRect[0], uvRect[1], uvRect[2], uvRect[3]) },
         uFillColor: { value: new THREE.Color(normalizeBgHex(fillHex)) },
         uOpacity: { value: layerOpacity * (layer.type === 'rectangle' || layer.type === 'ellipse' || layer.type === 'polygon' ? (layer.fill.enabled ? layer.fill.opacity / 100 : 0) : 1) },
         uQuadSize: { value: new THREE.Vector2(quadW, quadH) },

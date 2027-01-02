@@ -1,12 +1,31 @@
 import * as THREE from 'three';
 import { buildShapeGeometry } from '@/engine/actors/shape-geometry';
+import { computeMediaUvRect } from '@/engine/media/image-crop';
 import { getCachedImageTexture, getCachedVideoTexture } from '@/engine/media/VideoTexturePool';
+import { createMultiStrokeMeshes } from '@/engine/paint/stroke-path';
 import { applyPerLayerEffects } from '@/engine/shaders/layer-effects/LayerEffectsApplier';
 import { createLiquidGlassBackdropMaterial } from '@/engine/shaders/layer-effects/LiquidGlass';
 import { applyBlendMode } from '@/engine/webgl/BlendModes';
 import { createLayerMaskTexture } from '@/engine/webgl/MaskRenderer';
-import { createStrokeMesh } from '@/engine/webgl/StrokeRenderer';
 import type { LayerNode, MediaAsset } from '@/model/project-document';
+
+function resolveSourceDimensions(
+  texture: THREE.Texture | undefined,
+  asset: MediaAsset | undefined,
+  fallbackW: number,
+  fallbackH: number,
+): { width: number; height: number } {
+  const img = texture?.image as
+    | { naturalWidth?: number; naturalHeight?: number; videoWidth?: number; videoHeight?: number; width?: number; height?: number }
+    | undefined;
+  const tw = img?.naturalWidth || img?.videoWidth || img?.width || 0;
+  const th = img?.naturalHeight || img?.videoHeight || img?.height || 0;
+  if (tw > 0 && th > 0) return { width: tw, height: th };
+  if (asset?.width && asset?.height && asset.width > 0 && asset.height > 0) {
+    return { width: asset.width, height: asset.height };
+  }
+  return { width: fallbackW, height: fallbackH };
+}
 
 export function createMediaActor(
   layer: LayerNode,
@@ -27,13 +46,44 @@ export function createMediaActor(
       : getCachedImageTexture(asset.url)
     : undefined;
 
+  const srcDims = resolveSourceDimensions(texture, asset, w, h);
+  const placement = computeMediaUvRect(w, h, srcDims.width, srcDims.height, layer.imageCrop);
+  group.userData.mediaPlacement = placement;
+
+  const drawW = Math.max(2, w * placement.drawScaleX);
+  const drawH = Math.max(2, h * placement.drawScaleY);
+  const offsetX = w * placement.drawOffsetX;
+  const offsetY = h * placement.drawOffsetY;
+
   const liquidGlassFx = layer.layerEffects.find((fx) => fx.effectId === 'Liquid glass' && fx.visible);
   const geom =
     layer.cornerRadius > 0 || liquidGlassFx
-      ? buildShapeGeometry('rectangle', w, h, layer.cornerRadius, layer.transform.depth, 3, undefined, true, Boolean(liquidGlassFx))
-      : new THREE.PlaneGeometry(w, h);
+      ? buildShapeGeometry(
+          'rectangle',
+          drawW,
+          drawH,
+          layer.cornerRadius,
+          layer.transform.depth,
+          3,
+          undefined,
+          true,
+          Boolean(liquidGlassFx),
+          layer.individualCorners ? layer.cornerRadii : undefined,
+        )
+      : new THREE.PlaneGeometry(drawW, drawH);
 
-  const alphaMap = liquidGlassFx ? createLayerMaskTexture(w, h, layer.mask) : null;
+  // Remap geometry UVs directly so shared cached textures are never mutated across layers
+  const uv = geom.attributes.uv;
+  if (uv) {
+    const uSpan = placement.uMax - placement.uMin;
+    const vSpan = placement.vMax - placement.vMin;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, placement.uMin + uv.getX(i) * uSpan, placement.vMin + uv.getY(i) * vSpan);
+    }
+    uv.needsUpdate = true;
+  }
+
+  const alphaMap = liquidGlassFx ? createLayerMaskTexture(drawW, drawH, layer.mask) : null;
   const mat: THREE.Material = liquidGlassFx
     ? createLiquidGlassBackdropMaterial(
         {
@@ -54,8 +104,8 @@ export function createMediaActor(
         {
           opacity: layer.opacity / 100,
           depth: layer.transform.depth,
-          width: w,
-          height: h,
+          width: drawW,
+          height: drawH,
           cornerRadiusPct: layer.cornerRadius,
           alphaMap,
         },
@@ -81,20 +131,22 @@ export function createMediaActor(
   applyBlendMode(mat, layer.blendMode);
 
   const mesh = new THREE.Mesh(geom, mat);
+  mesh.position.set(offsetX, offsetY, 0);
   mesh.userData.layerId = layer.id;
   if (liquidGlassFx) mesh.userData.isLiquidGlass = true;
   group.add(mesh);
 
   applyPerLayerEffects(group, mesh, layer, {
-    width: w,
-    height: h,
+    width: drawW,
+    height: drawH,
     texture: texture ?? null,
     fillHex: '182030',
     timeSec,
+    uvRect: [placement.uMin, placement.vMin, placement.uMax, placement.vMax],
   });
 
-  const strokeMesh = createStrokeMesh(w, h, layer.cornerRadius, layer.stroke);
-  if (strokeMesh) group.add(strokeMesh);
+  const strokeMeshes = createMultiStrokeMeshes(layer, null);
+  for (const sm of strokeMeshes) group.add(sm);
 
   return group;
 }

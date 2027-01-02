@@ -9,7 +9,7 @@ const SHORTCUT_CATEGORIES: ReadonlyArray<{ title: string; items: ReadonlyArray<[
   { title: 'Tools', items: [['Select (along plane)', 'V'], ['Move (screen space)', 'G'], ['Scale / Tilt / Hand', 'K / Y / H'], ['Cut / Split layers', '⇧C / X'], ['Animate / Text / Rect / Ellipse', '⇧A / T / R / O'], ['Comment / Eyedropper', 'C / I']] },
   { title: 'Editing', items: [['Split selected / all', '⌘B / ⌘⇧B'], ['Trim in / out', 'Q / W'], ['Slide 1f / 5f', '⌥, / ⌥.'], ['Stagger clips', '⌥ Drag'], ['Add marker', 'M'], ['Next / Prev marker', '⇧M / ⌘⇧M']] },
   { title: 'Number fields', items: [['Scrub value', 'Drag label'], ['10× faster / 0.1× slower', '⇧ / ⌥ Drag'], ['Cancel scrub', 'Esc'], ['Math expressions', '100/4, 50%, +10']] },
-  { title: 'Layers & Align', items: [['Group / Ungroup', '⌘G / ⌘⇧G'], ['Hide / Lock', '⌘⇧H / ⇧⌘L'], ['Front / Back', '⌘] / ⌘['], ['Move onto one plane', '⌥P'], ['Version snapshot', '⌘⌥S']] },
+  { title: 'Layers & Align', items: [['Group / Ungroup', '⌘G / ⌘⇧G'], ['Nudge 1px / 10px', '←↑↓→ / ⇧←↑↓→'], ['Flip horizontal / vertical', '⇧H / ⇧V'], ['Hide / Lock', '⌘⇧H / ⇧⌘L'], ['Front / Back', '⌘] / ⌘['], ['Move onto one plane', '⌥P'], ['Version snapshot', '⌘⌥S']] },
   { title: 'General', items: [['Undo / Redo', '⌘Z / ⌘⇧Z'], ['Duplicate', '⌘D'], ['Copy / Cut / Paste', '⌘C / ⌘X / ⌘V'], ['Command menu', '⌘K']] },
 ];
 

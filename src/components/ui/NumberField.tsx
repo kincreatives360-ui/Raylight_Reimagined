@@ -16,6 +16,7 @@ export interface NumberFieldProps {
   max?: number;
   step?: number;
   precision?: number;
+  mixed?: boolean;
   disabled?: boolean;
   showKeyframe?: boolean;
   keyframed?: boolean;
@@ -35,6 +36,7 @@ export function NumberField({
   max = Infinity,
   step = 1,
   precision = 2,
+  mixed = false,
   disabled = false,
   showKeyframe = false,
   keyframed = false,
@@ -144,7 +146,7 @@ export function NumberField({
 
   const beginEdit = (initialDraft?: string) => {
     if (disabled) return;
-    setDraft(initialDraft ?? String(value));
+    setDraft(initialDraft ?? (mixed ? '' : String(value)));
     setEditing(true);
     requestAnimationFrame(() => {
       inputRef.current?.focus();
@@ -155,6 +157,10 @@ export function NumberField({
   };
 
   const commitEdit = () => {
+    if (mixed && draft.trim() === '') {
+      setEditing(false);
+      return;
+    }
     const evaluated = evaluateMathExpression(draft, value);
     if (evaluated !== null) {
       onChange(clampAndRound(evaluated));
@@ -178,7 +184,11 @@ export function NumberField({
     }
   };
 
-  const formattedValue = Number.isInteger(value) ? String(value) : String(clampAndRound(value));
+  const formattedValue = mixed
+    ? 'Mixed'
+    : Number.isInteger(value)
+      ? String(value)
+      : String(clampAndRound(value));
 
   return (
     <div
@@ -237,13 +247,16 @@ export function NumberField({
               beginEdit(e.key);
             }
           }}
-          className="w-full min-w-0 cursor-ew-resize truncate font-mono text-xs text-foreground select-none outline-none"
+          className={cn(
+            'w-full min-w-0 cursor-ew-resize truncate font-mono text-xs select-none outline-none',
+            mixed ? 'italic text-muted-foreground' : 'text-foreground',
+          )}
         >
           {formattedValue}
         </span>
       )}
 
-      {unit ? <span className="shrink-0 text-[11px] text-muted-foreground select-none">{unit}</span> : null}
+      {unit && !mixed ? <span className="shrink-0 text-[11px] text-muted-foreground select-none">{unit}</span> : null}
 
       {showKeyframe ? (
         <button

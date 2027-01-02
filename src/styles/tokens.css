@@ -71,6 +71,7 @@
   --color-brand-lime: oklch(68% 0.2 135);
 
   --color-shot: var(--primary);
+  --color-frame: var(--color-brand-teal);
   --color-asset-layer: var(--primary);
   --color-shape: var(--color-brand-dark-blue);
   --color-text: var(--color-brand-pink);

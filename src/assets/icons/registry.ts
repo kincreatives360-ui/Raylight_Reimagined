@@ -128,6 +128,8 @@ export const ICON_MARKUP = {
     '<path d="M2.25 12L5.5 12"/><path d="M10.05 12L13.95 12"/><path d="M18.5 12L21.75 12"/><rect x="5.5" y="4.2" width="4.55" height="15.6" rx="2.275"/><rect x="13.95" y="6.8" width="4.55" height="10.4" rx="2.275"/>',
   'align-bottom':
     '<path d="M2.25 21.1L21.75 21.1"/><rect x="5.5" y="2.9" width="4.55" height="14.3" rx="2.275"/><rect x="13.95" y="8.1" width="4.55" height="9.1" rx="2.275"/>',
+  'align-justify':
+    '<path d="M3 5.5h18M3 10h18M3 14.5h18M3 19h18"/>',
   'flip-h':
     '<path d="M8.75 6L8.75 18Q8.75 19.5 7.25 19.5L3.75 19.5Q2.25 19.5 2.846 18.124L8.154 5.876Q8.75 4.5 8.75 6Z"/><path d="M15.25 6L15.25 18Q15.25 19.5 16.75 19.5L20.25 19.5Q21.75 19.5 21.154 18.124L15.846 5.876Q15.25 4.5 15.25 6Z" fill="#fff" fill-opacity="0.4"/><path d="M12 2.25L12 21.75"/>',
   'flip-v':

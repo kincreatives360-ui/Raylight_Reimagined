@@ -26,8 +26,16 @@ import { createDefaultGrade, type HueCurveMode } from '@/stores/video-grade-stor
 import { parseCubeLut } from '@/engine/postfx/lut-parser';
 import type { rtt } from 'three/tsl';
 import { float, uniform, vec2, vec4 } from 'three/tsl';
+import { verifyMilestoneBVector10 } from '@/tests/verify-milestone-b';
+import { verifyMilestoneCPaint10 } from '@/tests/verify-milestone-c';
+import { verifyMilestoneDTypographyAndImage } from '@/tests/verify-milestone-d';
+import { verifyMilestoneELayoutEngine } from '@/tests/verify-milestone-e';
 
 export function runStageS04Verification() {
+  verifyMilestoneBVector10();
+  verifyMilestoneCPaint10();
+  verifyMilestoneDTypographyAndImage();
+  verifyMilestoneELayoutEngine();
   // 1. Extruded 3D Shape Geometry (F-029)
   const flatRect = buildShapeGeometry('rectangle', 100, 100, 100, 0);
   const extrudedRect = buildShapeGeometry('rectangle', 100, 100, 100, 24);

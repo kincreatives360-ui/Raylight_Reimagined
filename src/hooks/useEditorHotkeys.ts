@@ -2,6 +2,9 @@ import { useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import { deleteShot } from '@/engine/timeline/timeline-ops';
 import { removeLightFromShot } from '@/engine/lighting/LightActor';
+import { createSolidFillPaint, ensureLayerFills, syncLegacyFill } from '@/engine/paint/paint-model';
+import { computeNudgeDelta } from '@/engine/tools/selection-geometry';
+import { flipSelectedLayersInShot, nudgeSelectedLayersInShot } from '@/engine/tools/selection-ops';
 import { resolveTargetShot } from '@/engine/webgl/SceneGraphBuilder';
 import {
   cloneLayerWithFreshIds,
@@ -303,9 +306,39 @@ export function useEditorHotkeys(opts: UseEditorHotkeysOptions): void {
         if (eyedropper.active) {
           eyedropper.cancelSampling();
         } else {
+          const targetCompId = activeComp?.id ?? null;
+          const targetIds = [...uiStore.selectedLayerIds];
           eyedropper.startSampling((hex) => {
             navigator.clipboard?.writeText(`#${hex}`).catch(() => {});
-            toast.success(`Sampled #${hex}`);
+            if (targetCompId && targetIds.length > 0) {
+              const latestDoc = useDocumentStore.getState();
+              latestDoc.mutate('Sample fill color', (draft) => {
+                const comp = draft.canvas.comps.find((c) => c.id === targetCompId);
+                const shot = getShot(comp);
+                if (!shot) return;
+                for (const id of targetIds) {
+                  updateLayerById(shot.layers, id, (l) => {
+                    const fills = ensureLayerFills(l);
+                    let updated = false;
+                    for (let i = fills.length - 1; i >= 0; i--) {
+                      const f = fills[i];
+                      if (f.enabled && f.type === 'solid') {
+                        f.color = hex;
+                        updated = true;
+                        break;
+                      }
+                    }
+                    if (!updated) {
+                      fills.push(createSolidFillPaint(hex, 100, true));
+                    }
+                    syncLegacyFill(l);
+                  });
+                }
+              });
+              toast.success(`Applied #${hex} to fill`);
+            } else {
+              toast.success(`Sampled #${hex}`);
+            }
           });
         }
         return;
@@ -346,7 +379,45 @@ export function useEditorHotkeys(opts: UseEditorHotkeysOptions): void {
         }
       }
       if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+        const hasOpenPopup = Boolean(
+          window.document.querySelector(
+            '[role="dialog"], [role="alertdialog"], [role="menu"], [data-radix-popper-content-wrapper]',
+          ),
+        );
+        // Arrow-key nudge (1px normal, 10px with Shift) for selected unlocked layers
+        const nudge = computeNudgeDelta(e.key, e.shiftKey);
+        if (nudge && !hasOpenPopup && activeComp && inComp && uiStore.selectedLayerIds.length > 0 && !uiStore.vectorEditLayerId) {
+          e.preventDefault();
+          const ids = uiStore.selectedLayerIds;
+          docStore.mutate('Nudge selection', (draft) => {
+            const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
+            const shot = getShot(comp);
+            if (shot) nudgeSelectedLayersInShot(shot, ids, nudge.dx, nudge.dy);
+          });
+          return;
+        }
+
         const lower = e.key.toLowerCase();
+        if (e.shiftKey && lower === 'h' && !hasOpenPopup && activeComp && inComp && uiStore.selectedLayerIds.length > 0) {
+          e.preventDefault();
+          const ids = uiStore.selectedLayerIds;
+          docStore.mutate('Flip horizontal', (draft) => {
+            const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
+            const shot = getShot(comp);
+            if (shot) flipSelectedLayersInShot(shot, ids, 'horizontal');
+          });
+          return;
+        }
+        if (e.shiftKey && lower === 'v' && !hasOpenPopup && activeComp && inComp && uiStore.selectedLayerIds.length > 0) {
+          e.preventDefault();
+          const ids = uiStore.selectedLayerIds;
+          docStore.mutate('Flip vertical', (draft) => {
+            const comp = draft.canvas.comps.find((c) => c.id === activeComp.id);
+            const shot = getShot(comp);
+            if (shot) flipSelectedLayersInShot(shot, ids, 'vertical');
+          });
+          return;
+        }
         if (e.shiftKey && lower === 'a') { uiStore.setActiveTool('animate'); return; }
         if (e.shiftKey && lower === 'c') { uiStore.setActiveTool('cut'); return; }
         if (e.shiftKey && lower === 'f') {

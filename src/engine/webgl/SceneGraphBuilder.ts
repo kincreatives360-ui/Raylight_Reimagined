@@ -7,6 +7,11 @@ import { createStagingActor } from '@/engine/actors/StagingActor';
 import { createTextActor } from '@/engine/actors/TextActor';
 import { evaluateLayerAtTime } from '@/engine/animation/evaluator';
 import { computeClonerInstances } from '@/engine/cloner/cloner-layout';
+import { hashImageCrop } from '@/engine/media/image-crop';
+import { hashLayerPaints, resolveLayerFills, resolveLayerStrokes } from '@/engine/paint/paint-model';
+import { resolveLayerVectorGeometry } from '@/engine/vector/normalize-vector-geometry';
+import { hashVectorGeometry } from '@/engine/vector/vector-to-shape';
+import { findLayerById, isArrangeActive } from '@/lib/layer-tree-ops';
 import { createThreeLight, evaluateLightAtTime, updateThreeLightInPlace } from '@/engine/lighting/LightActor';
 import {
   applyRoomEnvironment,
@@ -57,12 +62,22 @@ function hasTimeVaryingDeform(layer: LayerNode): boolean {
   );
 }
 
-function computeLayerStructuralKey(layer: LayerNode, localTimeSec: number): string {
+function computeLayerStructuralKey(
+  layer: LayerNode,
+  localTimeSec: number,
+  shotLayers?: LayerNode[],
+): string {
   const t = layer.transform;
-  const text = layer.typography?.text ?? '';
+  const typoKey = layer.typography ? JSON.stringify(layer.typography) : '';
+  let textPathKey = '';
+  if (layer.type === 'text' && layer.typography?.textPath?.layerId && shotLayers) {
+    const pathLayer = findLayerById(shotLayers, layer.typography.textPath.layerId);
+    const pathVg = pathLayer ? resolveLayerVectorGeometry(pathLayer) : null;
+    if (pathVg) textPathKey = `|tp:${hashVectorGeometry(pathVg)}`;
+  }
   const deformTick = hasTimeVaryingDeform(layer) ? `|t:${Math.round(localTimeSec * 60)}` : '';
   let clonerKey = '';
-  if (layer.type === 'cloner') {
+  if (isArrangeActive(layer)) {
     const insts = layer.clonerInstances ?? [];
     let sig = 0;
     for (let i = 0; i < insts.length; i++) {
@@ -71,12 +86,30 @@ function computeLayerStructuralKey(layer: LayerNode, localTimeSec: number): stri
     }
     clonerKey = `|cl:${insts.length}:${sig.toFixed(2)}:${layer.cloner?.membersFollowAnimation ? 1 : 0}:${layer.cloner?.pick ?? ''}:${layer.cloner?.arrange.faceCamera ? 1 : 0}:${JSON.stringify(layer.cloner?.arrange ?? {})}:${JSON.stringify(layer.cloner?.effectors ?? [])}`;
   }
-  return `${t.width.toFixed(1)}|${t.height.toFixed(1)}|${t.depth.toFixed(1)}|${layer.cornerRadius.toFixed(1)}|${text}|shimmer:${layer.textShimmer ? 1 : 0}${deformTick}${clonerKey}`;
+  const frameKey =
+    layer.type === 'frame'
+      ? `|fr:${layer.clipContent ? 1 : 0}:${layer.autoLayout?.enabled ? JSON.stringify(layer.autoLayout) : 0}:${layer.layoutSizing ? JSON.stringify(layer.layoutSizing) : ''}`
+      : layer.layoutSizing || layer.autoLayoutChild
+        ? `|ls:${JSON.stringify(layer.layoutSizing ?? null)}:${JSON.stringify(layer.autoLayoutChild ?? null)}`
+        : '';
+  const cornerKey =
+    layer.individualCorners && layer.cornerRadii
+      ? `${layer.cornerRadii.tl},${layer.cornerRadii.tr},${layer.cornerRadii.br},${layer.cornerRadii.bl}`
+      : layer.cornerRadius.toFixed(1);
+  const vectorGeom = resolveLayerVectorGeometry(layer);
+  const vectorKey = vectorGeom ? `|vg:${hashVectorGeometry(vectorGeom)}` : '';
+  const paintKey = `|pt:${hashLayerPaints(layer)}`;
+  const cropKey =
+    layer.type === 'image' || layer.type === 'video'
+      ? `|cr:${layer.assetId ?? ''}:${hashImageCrop(layer.imageCrop)}`
+      : '';
+  return `${t.width.toFixed(1)}|${t.height.toFixed(1)}|${t.depth.toFixed(1)}|${cornerKey}|${typoKey}${textPathKey}|shimmer:${layer.textShimmer ? 1 : 0}${deformTick}${clonerKey}${frameKey}${vectorKey}${paintKey}${cropKey}`;
 }
 
 function snapshotInitialOpacity(root: THREE.Object3D, layerOpacityPct: number): void {
   const scale = Math.max(0.001, layerOpacityPct / 100);
   root.traverse((child) => {
+    if (child.userData.isFrameHitPlane) return;
     const mesh = child as THREE.Mesh;
     if (!mesh.material) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -114,6 +147,7 @@ function updateLayerVisualsInPlace(
   }
 
   root.traverse((child) => {
+    if (child.userData.isFrameHitPlane) return;
     const mesh = child as THREE.Mesh;
     if (!mesh.material) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -261,6 +295,7 @@ function buildLayerObject(
   assets: Record<string, MediaAsset>,
   localTimeSec: number,
   useLitMaterials: boolean,
+  shotLayers?: LayerNode[],
 ): THREE.Object3D {
   let obj: THREE.Object3D;
 
@@ -269,40 +304,83 @@ function buildLayerObject(
     grp.name = layer.id;
     grp.userData.layerId = layer.id;
     layer.children?.forEach((child, idx) => {
-      const childObj = buildLayerObject(child, assets, localTimeSec, useLitMaterials);
+      const childObj = buildLayerObject(child, assets, localTimeSec, useLitMaterials, shotLayers);
       applyLayerTransform(childObj, child, idx);
       grp.add(childObj);
     });
     obj = grp;
-  } else if (layer.type === 'cloner') {
+  } else if (layer.type === 'frame' || layer.type === 'cloner') {
     const grp = new THREE.Group();
     grp.name = layer.id;
     grp.userData.layerId = layer.id;
-    const children = layer.children ?? [];
-    const instances = layer.clonerInstances ?? computeClonerInstances(layer);
-    const faceCamera = Boolean(layer.cloner?.arrange.faceCamera || layer.cloner?.arrange.facing === 'Face camera');
-    if (children.length > 0) {
-      instances.forEach((inst, idx) => {
-        const template = children[inst.childIndex % children.length];
-        if (!template || !template.visible) return;
-        const counterTiltX = faceCamera ? -layer.transform.tiltX : 0;
-        const counterTiltY = faceCamera ? -layer.transform.tiltY : 0;
-        const instanceNode: LayerNode = {
-          ...template,
-          transform: {
-            ...template.transform,
-            x: inst.x,
-            y: inst.y,
-            z: template.transform.z + inst.z,
-            rotation: template.transform.rotation + inst.rotation,
-            tiltX: template.transform.tiltX + inst.tiltX + counterTiltX,
-            tiltY: template.transform.tiltY + inst.tiltY + counterTiltY,
-            scale: template.transform.scale * inst.scale,
-          },
-          opacity: template.opacity * inst.opacity,
+
+    // Frame surface backdrop (fill / stroke / rounded corners) when enabled on Frame,
+    // or an invisible raycast hit plane so empty/transparent Frames remain clickable on canvas
+    if (layer.type === 'frame') {
+      const hasAnyFill = resolveLayerFills(layer).some((f) => f.enabled && f.opacity > 0);
+      const hasAnyStroke = resolveLayerStrokes(layer).some((s) => s.enabled && s.width > 0 && s.opacity > 0);
+      if (hasAnyFill || hasAnyStroke || layer.layerEffects.length > 0) {
+        const surfaceNode: LayerNode = {
+          ...layer,
+          type: 'rectangle',
+          transform: { ...layer.transform, x: 0, y: 0, z: -0.5, rotation: 0, tiltX: 0, tiltY: 0, scale: 100 },
         };
-        const childObj = buildLayerObject(instanceNode, assets, localTimeSec, useLitMaterials);
-        applyLayerTransform(childObj, instanceNode, idx);
+        const surfaceObj = createShapeActor(surfaceNode, useLitMaterials, localTimeSec);
+        surfaceObj.userData.isFrameBackdrop = true;
+        surfaceObj.userData.layerId = layer.id;
+        surfaceObj.position.set(0, 0, -0.5);
+        grp.add(surfaceObj);
+      } else {
+        const hitGeo = new THREE.PlaneGeometry(Math.max(4, layer.transform.width), Math.max(4, layer.transform.height));
+        const hitMat = new THREE.MeshBasicMaterial({
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+          colorWrite: false,
+          side: THREE.DoubleSide,
+        });
+        const hitPlane = new THREE.Mesh(hitGeo, hitMat);
+        hitPlane.position.set(0, 0, -0.5);
+        hitPlane.userData.isFrameHitPlane = true;
+        hitPlane.userData.isFrameBackdrop = true;
+        hitPlane.userData.layerId = layer.id;
+        grp.add(hitPlane);
+      }
+    }
+
+    const children = layer.children ?? [];
+    if (isArrangeActive(layer)) {
+      const instances = layer.clonerInstances ?? computeClonerInstances(layer);
+      const faceCamera = Boolean(layer.cloner?.arrange.faceCamera || layer.cloner?.arrange.facing === 'Face camera');
+      if (children.length > 0) {
+        instances.forEach((inst, idx) => {
+          const template = children[inst.childIndex % children.length];
+          if (!template || !template.visible) return;
+          const counterTiltX = faceCamera ? -layer.transform.tiltX : 0;
+          const counterTiltY = faceCamera ? -layer.transform.tiltY : 0;
+          const instanceNode: LayerNode = {
+            ...template,
+            transform: {
+              ...template.transform,
+              x: inst.x,
+              y: inst.y,
+              z: template.transform.z + inst.z,
+              rotation: template.transform.rotation + inst.rotation,
+              tiltX: template.transform.tiltX + inst.tiltX + counterTiltX,
+              tiltY: template.transform.tiltY + inst.tiltY + counterTiltY,
+              scale: template.transform.scale * inst.scale,
+            },
+            opacity: template.opacity * inst.opacity,
+          };
+          const childObj = buildLayerObject(instanceNode, assets, localTimeSec, useLitMaterials, shotLayers);
+          applyLayerTransform(childObj, instanceNode, idx);
+          grp.add(childObj);
+        });
+      }
+    } else {
+      children.forEach((child, idx) => {
+        const childObj = buildLayerObject(child, assets, localTimeSec, useLitMaterials, shotLayers);
+        applyLayerTransform(childObj, child, idx);
         grp.add(childObj);
       });
     }
@@ -312,7 +390,11 @@ function buildLayerObject(
     empty.name = layer.id;
     obj = empty;
   } else if (layer.type === 'text') {
-    obj = createTextActor(layer, useLitMaterials, localTimeSec);
+    const pathSourceLayer =
+      layer.typography?.textPath?.layerId && shotLayers
+        ? findLayerById(shotLayers, layer.typography.textPath.layerId)
+        : null;
+    obj = createTextActor(layer, useLitMaterials, localTimeSec, pathSourceLayer);
   } else if (layer.type === 'model') {
     obj = createModelActor(layer, assets);
   } else if (layer.type === 'image' || layer.type === 'video') {
@@ -328,7 +410,7 @@ function buildLayerObject(
   }
 
   obj.userData.layerId = layer.id;
-  obj.userData.structuralKey = computeLayerStructuralKey(layer, localTimeSec);
+  obj.userData.structuralKey = computeLayerStructuralKey(layer, localTimeSec, shotLayers);
   obj.userData.lastOpacityPct = layer.opacity;
   snapshotInitialOpacity(obj, layer.opacity);
   return obj;
@@ -349,9 +431,10 @@ function applyNeutralFallbackLighting(scene: THREE.Scene): void {
 }
 
 function applyGroupClipPlanes(obj: THREE.Object3D, layer: LayerNode): void {
-  if (layer.type !== 'group') return;
+  if (layer.type !== 'group' && layer.type !== 'frame') return;
+  const clipByFrame = layer.type === 'frame' && Boolean(layer.clipContent);
   const hasGroupMask = Boolean(layer.mask.enabled && layer.mask.visible);
-  if (!hasGroupMask) {
+  if (!clipByFrame && !hasGroupMask) {
     obj.traverse((node) => {
       const m = (node as THREE.Mesh).material;
       if (!m) return;
@@ -360,8 +443,9 @@ function applyGroupClipPlanes(obj: THREE.Object3D, layer: LayerNode): void {
     });
     return;
   }
-  const halfW = Math.max(8, layer.transform.width / 2 + layer.mask.grow);
-  const halfH = Math.max(8, layer.transform.height / 2 + layer.mask.grow);
+  const grow = hasGroupMask ? layer.mask.grow : 0;
+  const halfW = Math.max(8, layer.transform.width / 2 + grow);
+  const halfH = Math.max(8, layer.transform.height / 2 + grow);
   obj.updateMatrixWorld(true);
   const planes = [
     new THREE.Plane(new THREE.Vector3(1, 0, 0), halfW).applyMatrix4(obj.matrixWorld),
@@ -370,6 +454,7 @@ function applyGroupClipPlanes(obj: THREE.Object3D, layer: LayerNode): void {
     new THREE.Plane(new THREE.Vector3(0, -1, 0), halfH).applyMatrix4(obj.matrixWorld),
   ];
   for (const childObj of obj.children) {
+    if (childObj.userData.isFrameBackdrop) continue;
     childObj.traverse((node) => {
       const m = (node as THREE.Mesh).material;
       if (!m) return;
@@ -431,7 +516,7 @@ export function buildShotScene(
   // Layer hierarchy (evaluated declaratively at shot-local time)
   shot.layers.forEach((layer, idx) => {
     const evaluated = evaluateLayerAtTime(layer, localTimeSec, shot.layers);
-    const obj = buildLayerObject(evaluated, assets, localTimeSec, hasCustomLighting);
+    const obj = buildLayerObject(evaluated, assets, localTimeSec, hasCustomLighting, shot.layers);
     applyLayerTransform(obj, evaluated, idx);
     scene.add(obj);
     applyGroupClipPlanes(obj, evaluated);
@@ -447,6 +532,7 @@ function updateLayerListInPlace(
   localTimeSec: number,
   useLitMaterials: boolean,
   shotLayers: LayerNode[],
+  alreadyEvaluated = false,
 ): boolean {
   const byId = new Map<string, THREE.Object3D>();
   for (const child of parent.children) {
@@ -460,21 +546,31 @@ function updateLayerListInPlace(
     const existing = byId.get(layer.id);
     if (!existing) return false;
 
-    const evaluated = evaluateLayerAtTime(layer, localTimeSec, shotLayers);
+    const evaluated = alreadyEvaluated ? layer : evaluateLayerAtTime(layer, localTimeSec, shotLayers);
 
-    if (evaluated.type === 'group') {
+    if (evaluated.type === 'group' || (evaluated.type === 'frame' && !isArrangeActive(evaluated))) {
+      const nextKey = computeLayerStructuralKey(evaluated, localTimeSec, shotLayers);
+      if (evaluated.type === 'frame' && existing.userData.structuralKey !== nextKey) {
+        const replacement = buildLayerObject(evaluated, assets, localTimeSec, useLitMaterials, shotLayers);
+        applyLayerTransform(replacement, evaluated, idx);
+        parent.remove(existing);
+        disposeObjectTree(existing);
+        parent.add(replacement);
+        applyGroupClipPlanes(replacement, evaluated);
+        continue;
+      }
       applyLayerTransform(existing, evaluated, idx);
       applyGroupClipPlanes(existing, evaluated);
-      if (evaluated.children && !updateLayerListInPlace(existing, evaluated.children, assets, localTimeSec, useLitMaterials, shotLayers)) {
+      if (evaluated.children && !updateLayerListInPlace(existing, evaluated.children, assets, localTimeSec, useLitMaterials, shotLayers, true)) {
         return false;
       }
       continue;
     }
 
-    const nextKey = computeLayerStructuralKey(evaluated, localTimeSec);
+    const nextKey = computeLayerStructuralKey(evaluated, localTimeSec, shotLayers);
     if (existing.userData.structuralKey !== nextKey) {
       // Only rebuild this individual layer when geometry/text actually changed (e.g. Typewriter/Size/Fabric)
-      const replacement = buildLayerObject(evaluated, assets, localTimeSec, useLitMaterials);
+      const replacement = buildLayerObject(evaluated, assets, localTimeSec, useLitMaterials, shotLayers);
       applyLayerTransform(replacement, evaluated, idx);
       parent.remove(existing);
       disposeObjectTree(existing);

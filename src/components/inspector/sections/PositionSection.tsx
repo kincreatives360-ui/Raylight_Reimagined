@@ -2,20 +2,23 @@ import type { IconName } from '@/assets/icons/registry';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { NumberField } from '@/components/ui/NumberField';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/Tooltip';
+import { computeAlignTransforms, computeFlipTransforms, type AlignAxis } from '@/engine/tools/selection-geometry';
+import { cn } from '@/lib/cn';
 import type { AnimatableProperty, LayerNode, Transform3D } from '@/model/project-document';
 
 const ALIGN_ACTIONS: ReadonlyArray<{
-  id: 'L' | 'C' | 'R' | 'T' | 'M' | 'B';
+  id: AlignAxis;
   label: string;
   icon: IconName;
 }> = [
-  { id: 'L', label: 'Align left', icon: 'align-left' },
-  { id: 'C', label: 'Align horizontal center', icon: 'align-center-h' },
-  { id: 'R', label: 'Align right', icon: 'align-right' },
-  { id: 'T', label: 'Align top', icon: 'align-top' },
-  { id: 'M', label: 'Align vertical center', icon: 'align-center-v' },
-  { id: 'B', label: 'Align bottom', icon: 'align-bottom' },
+  { id: 'left', label: 'Align left', icon: 'align-left' },
+  { id: 'center-h', label: 'Align horizontal center', icon: 'align-center-h' },
+  { id: 'right', label: 'Align right', icon: 'align-right' },
+  { id: 'top', label: 'Align top', icon: 'align-top' },
+  { id: 'center-v', label: 'Align vertical center', icon: 'align-center-v' },
+  { id: 'bottom', label: 'Align bottom', icon: 'align-bottom' },
 ];
 
 export interface PositionSectionProps {
@@ -56,17 +59,13 @@ export function PositionSection({
                   variant="ghost"
                   aria-label={a.label}
                   onClick={() => {
-                    const scale = (t.scale ?? 100) / 100;
-                    const halfW = (t.width * scale) / 2;
-                    const halfH = (t.height * scale) / 2;
-                    const halfCompW = compWidth / 2;
-                    const halfCompH = compHeight / 2;
-                    if (a.id === 'L') onPatchTransform({ x: Math.round(-halfCompW + halfW) }, 'Align left');
-                    else if (a.id === 'C') onPatchTransform({ x: 0 }, 'Align center X');
-                    else if (a.id === 'R') onPatchTransform({ x: Math.round(halfCompW - halfW) }, 'Align right');
-                    else if (a.id === 'T') onPatchTransform({ y: Math.round(-halfCompH + halfH) }, 'Align top');
-                    else if (a.id === 'M') onPatchTransform({ y: 0 }, 'Align middle Y');
-                    else if (a.id === 'B') onPatchTransform({ y: Math.round(halfCompH - halfH) }, 'Align bottom');
+                    const [aligned] = computeAlignTransforms(
+                      [layer],
+                      a.id,
+                      { width: compWidth, height: compHeight },
+                      'canvas',
+                    );
+                    if (aligned) onPatchTransform({ x: aligned.x, y: aligned.y }, a.label);
                   }}
                   className="h-5 w-5 px-0 text-muted-foreground hover:text-foreground"
                 >
@@ -127,14 +126,63 @@ export function PositionSection({
 
       <div className="flex items-center justify-between gap-1">
         <div className="flex items-center gap-1">
-          <Button
-            size="xs"
-            variant="secondary"
-            aria-label="Rotate 90°"
-            onClick={() => onPatchTransform({ rotation: (t.rotation + 90) % 360 }, 'Rotate 90°')}
-          >
-            90°
-          </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                size="xs"
+                variant="secondary"
+                aria-label="Rotate 90°"
+                onClick={() => onPatchTransform({ rotation: (t.rotation + 90) % 360 }, 'Rotate 90°')}
+              >
+                90°
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Rotate 90°</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                size="icon-sm"
+                variant="secondary"
+                aria-label="Flip horizontal"
+                onClick={() => {
+                  const [flipped] = computeFlipTransforms([layer], 'horizontal');
+                  if (flipped) {
+                    onPatchTransform(
+                      { tiltY: flipped.tiltY, rotation: flipped.rotation },
+                      'Flip horizontal',
+                    );
+                  }
+                }}
+                className="h-6 w-6 px-0"
+              >
+                <Icon name="flip-h" size={12} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Flip horizontal</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                size="icon-sm"
+                variant="secondary"
+                aria-label="Flip vertical"
+                onClick={() => {
+                  const [flipped] = computeFlipTransforms([layer], 'vertical');
+                  if (flipped) {
+                    onPatchTransform(
+                      { tiltX: flipped.tiltX, rotation: flipped.rotation },
+                      'Flip vertical',
+                    );
+                  }
+                }}
+                className="h-6 w-6 px-0"
+              >
+                <Icon name="flip-v" size={12} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Flip vertical</TooltipContent>
+          </Tooltip>
           <Button
             size="xs"
             variant={t.lockToPlane ? 'primary' : 'secondary'}
@@ -143,6 +191,56 @@ export function PositionSection({
           >
             Plane
           </Button>
+          {!isGroup ? (
+            <Popover>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <PopoverTrigger asChild>
+                    <Button
+                      size="icon-sm"
+                      variant={t.pivot.x !== 0.5 || t.pivot.y !== 0.5 ? 'primary' : 'secondary'}
+                      aria-label="Pivot"
+                      className="h-6 w-6 px-0"
+                    >
+                      <Icon name="focus-group" size={12} />
+                    </Button>
+                  </PopoverTrigger>
+                </TooltipTrigger>
+                <TooltipContent>Pivot</TooltipContent>
+              </Tooltip>
+              <PopoverContent align="start" className="w-36 space-y-2 p-2.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold">Pivot</span>
+                  <span className="font-mono text-[10px] text-muted-foreground">
+                    {Math.round(t.pivot.x * 100)}%, {Math.round(t.pivot.y * 100)}%
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1 rounded-md border border-border bg-secondary/60 p-1.5">
+                  {[0, 0.5, 1].map((py) =>
+                    [0, 0.5, 1].map((px) => {
+                      const active = Math.abs(t.pivot.x - px) < 0.01 && Math.abs(t.pivot.y - py) < 0.01;
+                      return (
+                        <button
+                          key={`${px}-${py}`}
+                          type="button"
+                          aria-label={`Pivot ${Math.round(px * 100)}% ${Math.round(py * 100)}%`}
+                          onClick={() => onPatchTransform({ pivot: { x: px, y: py } }, 'Set pivot')}
+                          className="flex size-6 cursor-pointer items-center justify-center rounded-xs hover:bg-primary/20"
+                        >
+                          <span
+                            className={cn(
+                              'block rounded-full',
+                              active ? 'size-2 bg-primary' : 'size-1 bg-muted-foreground/50',
+                            )}
+                          />
+                        </button>
+                      );
+                    }),
+                  )}
+                </div>
+              </PopoverContent>
+            </Popover>
+          ) : null}
         </div>
 
         {!isGroup ? (

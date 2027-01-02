@@ -5,12 +5,19 @@ import { Icon } from '@/components/ui/Icon';
 import { NumberField } from '@/components/ui/NumberField';
 import { Select } from '@/components/ui/Select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/Tooltip';
-import type { LayerNode, TypographyConfig } from '@/model/project-document';
+import {
+  getVariableFontDescriptor,
+  resolveEffectiveFontWeight,
+  resolveNamedFontWeight,
+} from '@/engine/text/variable-fonts';
+import { hasVectorPath } from '@/engine/vector/normalize-vector-geometry';
+import type { LayerNode, TextPathBinding, TypographyConfig } from '@/model/project-document';
 
-const ALIGN_H_ICONS: ReadonlyArray<{ id: 'left' | 'center' | 'right'; label: string; icon: IconName }> = [
+const ALIGN_H_ICONS: ReadonlyArray<{ id: 'left' | 'center' | 'right' | 'justify'; label: string; icon: IconName }> = [
   { id: 'left', label: 'Align text left', icon: 'align-left' },
   { id: 'center', label: 'Align text center', icon: 'align-center-h' },
   { id: 'right', label: 'Align text right', icon: 'align-right' },
+  { id: 'justify', label: 'Justify text', icon: 'align-justify' },
 ];
 
 const ALIGN_V_ICONS: ReadonlyArray<{ id: 'top' | 'middle' | 'bottom'; label: string; icon: IconName }> = [
@@ -21,6 +28,7 @@ const ALIGN_V_ICONS: ReadonlyArray<{ id: 'top' | 'middle' | 'bottom'; label: str
 
 export interface TypographySectionProps {
   layer: LayerNode;
+  shotLayers?: LayerNode[];
   showKeyframes: boolean;
   onBeginTx: (label: string) => void;
   onEndTx: (commit: boolean) => void;
@@ -30,8 +38,21 @@ export interface TypographySectionProps {
 const FONT_FAMILIES = ['Poppins', 'Manrope Variable', 'Montserrat Variable', 'Inter', 'Space Grotesk'];
 const WEIGHTS = ['Light', 'Regular', 'Medium', 'SemiBold', 'Bold', 'Black'];
 
+function collectVectorLayers(layers: LayerNode[], excludeId: string): LayerNode[] {
+  const out: LayerNode[] = [];
+  const walk = (list: LayerNode[]) => {
+    for (const l of list) {
+      if (l.id !== excludeId && hasVectorPath(l)) out.push(l);
+      if (l.children?.length) walk(l.children);
+    }
+  };
+  walk(layers);
+  return out;
+}
+
 export function TypographySection({
   layer,
+  shotLayers = [],
   showKeyframes,
   onBeginTx,
   onEndTx,
@@ -40,10 +61,22 @@ export function TypographySection({
   const typo = layer.typography;
   if (!typo) return null;
 
+  const varDesc = getVariableFontDescriptor(typo.fontFamily);
+  const wghtAxis = varDesc?.axes.find((a) => a.tag === 'wght') ?? null;
+  const effectiveWeight = resolveEffectiveFontWeight(typo);
+  const vectorLayers = collectVectorLayers(shotLayers, layer.id);
+  const textPath = typo.textPath ?? null;
+  const pathTargetMissing = Boolean(textPath && !vectorLayers.some((v) => v.id === textPath.layerId));
+
   const patch = (next: Partial<TypographyConfig>) => {
     onUpdateLayer('Edit typography', (l) => {
       if (l.typography) Object.assign(l.typography, next);
     });
+  };
+
+  const patchTextPath = (next: Partial<TextPathBinding>) => {
+    if (!textPath) return;
+    patch({ textPath: { ...textPath, ...next } });
   };
 
   return (
@@ -99,7 +132,12 @@ export function TypographySection({
       {/* Typography Header + Type Settings */}
       <div className="flex items-center justify-between">
         <span className="text-[11px] font-semibold text-foreground">Typography</span>
-        <TypeSettingsDialog typography={typo} onPatchTypography={patch} />
+        <TypeSettingsDialog
+          typography={typo}
+          onBeginTx={onBeginTx}
+          onEndTx={onEndTx}
+          onPatchTypography={patch}
+        />
       </div>
 
       <Select
@@ -116,7 +154,15 @@ export function TypographySection({
           ariaLabel="Font weight"
           value={typo.weight}
           options={WEIGHTS}
-          onValueChange={(weight) => patch({ weight })}
+          onValueChange={(weight) => {
+            const numeric = resolveNamedFontWeight(weight);
+            patch({
+              weight,
+              ...(typo.variableAxes?.wght !== undefined
+                ? { variableAxes: { ...typo.variableAxes, wght: numeric } }
+                : {}),
+            });
+          }}
           className="h-6"
         />
         <NumberField
@@ -130,6 +176,32 @@ export function TypographySection({
           onChange={(fontSize) => patch({ fontSize })}
         />
       </div>
+
+      {/* Inline Variable Weight control when the active font supports a variable wght axis */}
+      {wghtAxis ? (
+        <div className="flex items-center justify-between gap-1.5">
+          <span className="text-[10px] text-muted-foreground">Var weight</span>
+          <NumberField
+            prefix="W"
+            value={effectiveWeight}
+            min={wghtAxis.min}
+            max={wghtAxis.max}
+            step={1}
+            ariaLabel="Variable font weight"
+            onScrubStart={() => onBeginTx('Variable weight')}
+            onScrubEnd={onEndTx}
+            onChange={(wght) =>
+              patch({
+                variableAxes: {
+                  ...(typo.variableAxes ?? {}),
+                  wght: Math.round(Math.min(wghtAxis.max, Math.max(wghtAxis.min, wght))),
+                },
+              })
+            }
+            className="w-24"
+          />
+        </div>
+      ) : null}
 
       <div className="grid grid-cols-2 gap-1.5">
         <NumberField
@@ -158,7 +230,7 @@ export function TypographySection({
 
       <div className="flex items-center justify-between gap-1">
         <div className="flex items-center gap-1">
-          <div className="grid grid-cols-3 gap-0.5 rounded-md bg-secondary/70 p-0.5">
+          <div className="grid grid-cols-4 gap-0.5 rounded-md bg-secondary/70 p-0.5">
             {ALIGN_H_ICONS.map((h) => (
               <Tooltip key={h.id}>
                 <TooltipTrigger asChild>
@@ -203,9 +275,114 @@ export function TypographySection({
           options={['Auto', 'Auto height', 'Fixed']}
           onValueChange={(val) => patch({ resize: val as TypographyConfig['resize'] })}
           align="end"
-          className="h-6 w-24 text-[11px]"
+          className="h-6 w-22 text-[11px]"
         />
       </div>
+
+      {/* Text on Path Binding */}
+      {vectorLayers.length > 0 || textPath ? (
+        <div data-ui="sidebar.text.path" className="space-y-1.5 border-t border-border/60 pt-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium text-muted-foreground">Text on path</span>
+            {textPath ? (
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() => patch({ textPath: null })}
+                className="h-5 px-1.5 text-[10px]"
+              >
+                Detach
+              </Button>
+            ) : null}
+          </div>
+
+          <Select
+            ariaLabel="Text path layer"
+            value={textPath?.layerId ?? '__none__'}
+            options={[
+              { value: '__none__', label: 'None' },
+              ...vectorLayers.map((v) => ({ value: v.id, label: v.name })),
+              ...(pathTargetMissing && textPath
+                ? [{ value: textPath.layerId, label: 'Missing path (deleted)' }]
+                : []),
+            ]}
+            onValueChange={(val) => {
+              if (val === '__none__') {
+                patch({ textPath: null });
+              } else {
+                patch({
+                  textPath: {
+                    layerId: val,
+                    startOffset: textPath?.startOffset ?? 0,
+                    side: textPath?.side ?? 'left-to-right',
+                    align: textPath?.align ?? 'start',
+                    baselineOffset: textPath?.baselineOffset ?? 0,
+                  },
+                });
+              }
+            }}
+            className="h-6"
+          />
+
+          {pathTargetMissing ? (
+            <div className="rounded-sm border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-300">
+              Bound vector path was deleted. Pick another path or detach.
+            </div>
+          ) : textPath ? (
+            <div className="space-y-1.5">
+              <div className="grid grid-cols-2 gap-1.5">
+                <NumberField
+                  prefix="Off"
+                  unit="%"
+                  value={Math.round(textPath.startOffset * 100)}
+                  min={-100}
+                  max={100}
+                  step={1}
+                  ariaLabel="Path start offset"
+                  onScrubStart={() => onBeginTx('Path start offset')}
+                  onScrubEnd={onEndTx}
+                  onChange={(pct) => patchTextPath({ startOffset: pct / 100 })}
+                />
+                <NumberField
+                  prefix="Base"
+                  unit="px"
+                  value={Math.round(textPath.baselineOffset ?? 0)}
+                  min={-200}
+                  max={200}
+                  step={1}
+                  ariaLabel="Path baseline offset"
+                  onScrubStart={() => onBeginTx('Path baseline offset')}
+                  onScrubEnd={onEndTx}
+                  onChange={(baselineOffset) => patchTextPath({ baselineOffset })}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <Select
+                  ariaLabel="Path text alignment"
+                  value={textPath.align}
+                  options={[
+                    { value: 'start', label: 'Start' },
+                    { value: 'center', label: 'Center' },
+                    { value: 'end', label: 'End' },
+                  ]}
+                  onValueChange={(val) => patchTextPath({ align: val as TextPathBinding['align'] })}
+                  className="h-6"
+                />
+                <Select
+                  ariaLabel="Path text direction"
+                  value={textPath.side}
+                  options={[
+                    { value: 'left-to-right', label: 'L → R' },
+                    { value: 'right-to-left', label: 'R → L' },
+                  ]}
+                  onValueChange={(val) => patchTextPath({ side: val as TextPathBinding['side'] })}
+                  className="h-6"
+                />
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -1,9 +1,11 @@
 import * as THREE from 'three';
-import type { LayerType } from '@/model/project-document';
+import { normalizeLegacyVectorPoints } from '@/engine/vector/normalize-vector-geometry';
+import { buildVectorFillGeometry } from '@/engine/vector/vector-to-shape';
+import type { LayerType, VectorGeometry } from '@/model/project-document';
 
 /**
  * Generates exact 2D THREE.Shape or 3D extruded THREE.ExtrudeGeometry for Raylight's
- * 5 shape primitives (`Rectangle`, `Ellipse`, `Polygon` N-gon, `Line`, `Arrow`) and custom `Pen` paths.
+ * 5 shape primitives (`Rectangle`, `Ellipse`, `Polygon` N-gon, `Line`, `Arrow`) and custom Bézier vector paths.
  */
 export function buildShapeGeometry(
   type: Extract<LayerType, 'rectangle' | 'ellipse' | 'polygon' | 'line' | 'arrow'>,
@@ -15,35 +17,26 @@ export function buildShapeGeometry(
   vectorPoints?: Array<{ x: number; y: number }>,
   vectorClosed = true,
   glassBevel = false,
+  cornerRadii?: { tl: number; tr: number; br: number; bl: number },
+  vectorGeometry?: VectorGeometry,
 ): THREE.BufferGeometry {
+  // Prefer canonical VectorGeometry (cubic Bézier + multi-subpath holes), falling back to legacy vectorPoints
+  if (vectorGeometry && vectorGeometry.subpaths.some((s) => s.points.length >= 2)) {
+    return buildVectorFillGeometry(vectorGeometry, depth, glassBevel);
+  }
+  if (vectorPoints && vectorPoints.length >= 2) {
+    return buildVectorFillGeometry(
+      normalizeLegacyVectorPoints(vectorPoints, vectorClosed, 'legacy'),
+      depth,
+      glassBevel,
+    );
+  }
+
   const w = Math.max(4, width);
   const h = Math.max(4, height);
   const shape = new THREE.Shape();
 
-  if (vectorPoints && vectorPoints.length >= 2) {
-    // Custom Pen Path (points in local centered coordinates, Y-down -> Three.js Y-up)
-    if (vectorClosed || vectorPoints.length >= 3) {
-      shape.moveTo(vectorPoints[0].x, -vectorPoints[0].y);
-      for (let i = 1; i < vectorPoints.length; i++) {
-        shape.lineTo(vectorPoints[i].x, -vectorPoints[i].y);
-      }
-      if (vectorClosed) shape.closePath();
-    } else {
-      // Open 2-point segment ribbon
-      const p0 = vectorPoints[0];
-      const p1 = vectorPoints[1];
-      const dx = p1.x - p0.x;
-      const dy = -(p1.y - p0.y);
-      const len = Math.max(1, Math.hypot(dx, dy));
-      const nx = (-dy / len) * 2.5;
-      const ny = (dx / len) * 2.5;
-      shape.moveTo(p0.x + nx, -p0.y + ny);
-      shape.lineTo(p1.x + nx, -p1.y + ny);
-      shape.lineTo(p1.x - nx, -p1.y - ny);
-      shape.lineTo(p0.x - nx, -p0.y - ny);
-      shape.closePath();
-    }
-  } else if (type === 'ellipse') {
+  if (type === 'ellipse') {
     shape.absellipse(0, 0, w / 2, h / 2, 0, Math.PI * 2, false, 0);
   } else if (type === 'polygon') {
     const sides = Math.max(3, Math.round(polygonSides));
@@ -76,19 +69,26 @@ export function buildShapeGeometry(
     shape.lineTo(-w / 2, shaftH / 2);
     shape.closePath();
   } else {
-    // Rounded Rectangle
+    // Rounded Rectangle (supports uniform cornerRadiusPct or per-corner tl/tr/br/bl)
     const hw = w / 2;
     const hh = h / 2;
-    const r = Math.min(hw, hh) * Math.min(1, Math.max(0, cornerRadiusPct / 100));
-    shape.moveTo(-hw + r, -hh);
-    shape.lineTo(hw - r, -hh);
-    if (r > 0) shape.quadraticCurveTo(hw, -hh, hw, -hh + r);
-    shape.lineTo(hw, hh - r);
-    if (r > 0) shape.quadraticCurveTo(hw, hh, hw - r, hh);
-    shape.lineTo(-hw + r, hh);
-    if (r > 0) shape.quadraticCurveTo(-hw, hh, -hw, hh - r);
-    shape.lineTo(-hw, -hh + r);
-    if (r > 0) shape.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
+    const maxR = Math.min(hw, hh);
+    const pct = (v: number) => maxR * Math.min(1, Math.max(0, v / 100));
+    // Three.js Shape is Y-up: +hh is visual top, -hh is visual bottom
+    const rTL = cornerRadii ? pct(cornerRadii.tl) : pct(cornerRadiusPct);
+    const rTR = cornerRadii ? pct(cornerRadii.tr) : pct(cornerRadiusPct);
+    const rBR = cornerRadii ? pct(cornerRadii.br) : pct(cornerRadiusPct);
+    const rBL = cornerRadii ? pct(cornerRadii.bl) : pct(cornerRadiusPct);
+
+    shape.moveTo(-hw + rBL, -hh);
+    shape.lineTo(hw - rBR, -hh);
+    if (rBR > 0) shape.quadraticCurveTo(hw, -hh, hw, -hh + rBR);
+    shape.lineTo(hw, hh - rTR);
+    if (rTR > 0) shape.quadraticCurveTo(hw, hh, hw - rTR, hh);
+    shape.lineTo(-hw + rTL, hh);
+    if (rTL > 0) shape.quadraticCurveTo(-hw, hh, -hw, hh - rTL);
+    shape.lineTo(-hw, -hh + rBL);
+    if (rBL > 0) shape.quadraticCurveTo(-hw, -hh, -hw + rBL, -hh);
   }
 
   let geom: THREE.BufferGeometry;

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimationLane } from '@/components/timeline/AnimationLane';
 import { CameraLane } from '@/components/timeline/CameraLane';
 import { ClipBlock } from '@/components/timeline/ClipBlock';
@@ -42,7 +42,9 @@ export function ShotTimelineView({ comp, shot, pixelsPerSecond }: ShotTimelineVi
   const setActiveShot = useEditorUIStore((s) => s.setActiveShot);
   const setSidebarTab = useEditorUIStore((s) => s.setSidebarTab);
   const focusedGroupId = useEditorUIStore((s) => s.focusedGroupId);
-  const rows = buildShotTrackRows(shot, focusedGroupId);
+  const collapsedTimelineIds = useEditorUIStore((s) => s.collapsedTimelineIds);
+  const collapsedSet = useMemo(() => new Set(collapsedTimelineIds), [collapsedTimelineIds]);
+  const rows = buildShotTrackRows(shot, focusedGroupId, collapsedSet);
 
   // Sync vertical scroll with Left Sidebar TrackGutter
   useEffect(() => {

@@ -106,12 +106,17 @@ export function createStrokeMesh(
   const radius = Math.min(width, height) * 0.5 * Math.min(1, Math.max(0, cornerRadiusPct) / 100);
   const alignMode = stroke.alignment === 'Outside' ? 2 : stroke.alignment === 'Center' ? 1 : 0;
 
-  const extStroke = stroke as StrokeConfig & {
+  const extStroke = stroke as Omit<StrokeConfig, 'sides'> & {
     dashLength?: number;
     dashGap?: number;
-    sides?: [number, number, number, number];
+    sides?: StrokeConfig['sides'] | [number, number, number, number];
   };
-  const sides = extStroke.sides ?? [1, 1, 1, 1];
+  const rawSides = extStroke.sides;
+  const sides: [number, number, number, number] = Array.isArray(rawSides)
+    ? rawSides
+    : rawSides
+      ? [rawSides.top ? 1 : 0, rawSides.right ? 1 : 0, rawSides.bottom ? 1 : 0, rawSides.left ? 1 : 0]
+      : [1, 1, 1, 1];
 
   const geom = new THREE.PlaneGeometry(quadW, quadH);
   const mat = new THREE.ShaderMaterial({

@@ -5,6 +5,8 @@ import { applyPresetAnimation } from '@/engine/animation/presets';
 import { applyProceduralBlock } from '@/engine/animation/procedural';
 import { applyTextAnimationBlock } from '@/engine/animation/text-animations';
 import { computeClonerInstances, type ClonerRuntimeState } from '@/engine/cloner/cloner-layout';
+import { solveAutoLayoutFrame } from '@/engine/layout/auto-layout';
+import { isArrangeActive } from '@/lib/layer-tree-ops';
 import type { LayerNode } from '@/model/project-document';
 
 /**
@@ -20,12 +22,14 @@ export function evaluateLayerAtTime(
   shotLayers?: LayerNode[],
 ): LayerNode {
   const outsideClip = localTimeSec < layer.clipStart || localTimeSec > layer.clipStart + layer.clipDuration;
-  if (!layer.entrance && !layer.exit && layer.animations.length === 0 && !layer.children?.length && layer.type !== 'cloner') {
+  const arrangeOn = isArrangeActive(layer);
+  const autoLayoutOn = layer.type === 'frame' && Boolean(layer.autoLayout?.enabled);
+  if (!layer.entrance && !layer.exit && layer.animations.length === 0 && !layer.children?.length && !arrangeOn && !autoLayoutOn) {
     return outsideClip ? { ...layer, visible: false } : layer;
   }
   const evaluated: LayerNode = structuredClone(layer);
   const sourceText = layer.typography?.text ?? '';
-  const clonerRuntime: ClonerRuntimeState = {};
+  const clonerRuntime: ClonerRuntimeState = { localTimeSec };
 
   // Clip active window check
   if (outsideClip) {
@@ -56,6 +60,7 @@ export function evaluateLayerAtTime(
 
     if (
       block.property === 'arrange' ||
+      block.property === 'effectors' ||
       block.property === 'sweep'
     ) {
       applyClonerAnimationBlock(evaluated, block, eased, factor, clonerRuntime, localTimeSec);
@@ -78,17 +83,22 @@ export function evaluateLayerAtTime(
     }
   }
 
-  // Recursively evaluate Group / Cloner children
+  // Recursively evaluate Group / Frame / Cloner children
   if (evaluated.children) {
-    const childTime =
-      evaluated.type === 'cloner' && evaluated.cloner && !evaluated.cloner.membersFollowAnimation
-        ? evaluated.clipStart
-        : localTimeSec;
+    const membersFollow =
+      evaluated.type === 'frame'
+        ? evaluated.membersFollowAnimation !== false && evaluated.cloner?.membersFollowAnimation !== false
+        : evaluated.type === 'cloner'
+          ? evaluated.cloner?.membersFollowAnimation !== false
+          : true;
+    const childTime = !membersFollow ? evaluated.clipStart : localTimeSec;
     evaluated.children = evaluated.children.map((child) => evaluateLayerAtTime(child, childTime, shotLayers));
   }
 
-  if (evaluated.type === 'cloner' && evaluated.cloner) {
+  if (isArrangeActive(evaluated) && evaluated.cloner) {
     evaluated.clonerInstances = computeClonerInstances(evaluated, shotLayers, clonerRuntime);
+  } else if (evaluated.type === 'frame' && evaluated.autoLayout?.enabled) {
+    solveAutoLayoutFrame(evaluated);
   }
 
   return evaluated;

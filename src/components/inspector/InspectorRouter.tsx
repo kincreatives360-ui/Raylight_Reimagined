@@ -3,22 +3,29 @@ import { BackgroundSection } from '@/components/inspector/BackgroundSection';
 import { CameraMoveInspector } from '@/components/inspector/CameraMoveInspector';
 import { CompInspectorPanel } from '@/components/inspector/CompInspectorPanel';
 import { EffectsLayerInspector } from '@/components/inspector/EffectsLayerInspector';
+import { MultiSelectionInspector } from '@/components/inspector/MultiSelectionInspector';
 import { RoomLightAnimateTab } from '@/components/inspector/RoomLightAnimateTab';
 import { RoomLightInspector } from '@/components/inspector/RoomLightInspector';
 import { AppearanceSection } from '@/components/inspector/sections/AppearanceSection';
-import { ClonerSection } from '@/components/inspector/sections/ClonerSection';
+import { ArrangeSection } from '@/components/inspector/sections/ArrangeSection';
+import { AutoLayoutChildSection } from '@/components/inspector/sections/AutoLayoutChildSection';
+import { AutoLayoutSection } from '@/components/inspector/sections/AutoLayoutSection';
+import { ConstraintsSection } from '@/components/inspector/sections/ConstraintsSection';
 import { DeviceFrameSection } from '@/components/inspector/sections/DeviceFrameSection';
 import { FillSection } from '@/components/inspector/sections/FillSection';
+import { ImageCropSection } from '@/components/inspector/sections/ImageCropSection';
 import { LayerExportSection } from '@/components/inspector/sections/LayerExportSection';
+import { LayoutGuideSection } from '@/components/inspector/sections/LayoutGuideSection';
 import { LayoutSection } from '@/components/inspector/sections/LayoutSection';
 import { MaskSection } from '@/components/inspector/sections/MaskSection';
 import { PositionSection } from '@/components/inspector/sections/PositionSection';
+import { SelectionColorsSection } from '@/components/inspector/sections/SelectionColorsSection';
 import { StrokeSection } from '@/components/inspector/sections/StrokeSection';
 import { TiltSection } from '@/components/inspector/sections/TiltSection';
 import { TypographySection } from '@/components/inspector/sections/TypographySection';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
-import { findLayerById, updateLayerById } from '@/lib/layer-tree-ops';
+import { findLayerById, findParentLayerById, updateLayerById } from '@/lib/layer-tree-ops';
 import { createAnimationBlock } from '@/model/factories';
 import type {
   AnimatableProperty,
@@ -50,7 +57,7 @@ function findShotHeroLayer(shot: ShotNode): LayerNode | null {
   const walk = (layers: LayerNode[]) => {
     for (const l of layers) {
       if (l.type === 'effects' || l.type === 'audio') continue;
-      if (l.type === 'group' || l.type === 'cloner') {
+      if (l.type === 'group' || l.type === 'frame' || l.type === 'cloner') {
         if (l.children && l.children.length > 0) walk(l.children);
         continue;
       }
@@ -186,7 +193,32 @@ export function InspectorRouter({
     }
   }
 
-  // 3. Layer Inspector (search across shots in active comp)
+  // 3. Multi-Selection Inspector (when 2+ layers are selected in Design tab)
+  if (inComp && selectedLayerIds.length > 1 && (!showKeyframes || inspectorTab === 'design')) {
+    let multiShot: ShotNode | null = null;
+    const matched: LayerNode[] = [];
+    for (const s of comp.shots) {
+      const hits = selectedLayerIds
+        .map((id) => findLayerById(s.layers, id))
+        .filter((l): l is LayerNode => Boolean(l));
+      if (hits.length > 0) {
+        multiShot = s;
+        matched.push(...hits);
+        break;
+      }
+    }
+    if (multiShot && matched.length > 1) {
+      return (
+        <MultiSelectionInspector
+          comp={comp}
+          shot={multiShot}
+          selectedLayers={matched}
+        />
+      );
+    }
+  }
+
+  // 4. Single Layer Inspector (search across shots in active comp)
   let foundShot: ShotNode | null = null;
   let foundLayer: LayerNode | null = null;
   let isShotLevelSelection = false;
@@ -289,7 +321,15 @@ export function InspectorRouter({
     );
   }
 
-  // 6. Design Tab for Shape / Image / Text / Group / Model
+  // 6. Design Tab for Shape / Image / Text / Group / Frame / Cloner / Model
+  const parentLayer = findParentLayerById(foundShot.layers, foundLayer.id);
+  const isParentFrame = parentLayer?.type === 'frame';
+  const isParentAutoLayout = Boolean(isParentFrame && parentLayer?.autoLayout?.enabled);
+  const isFlowChild = isParentAutoLayout && foundLayer.autoLayoutChild?.placement !== 'ignore';
+  const isGroup = foundLayer.type === 'group';
+  const isFrame = foundLayer.type === 'frame';
+  const isCloner = foundLayer.type === 'cloner';
+
   return (
     <div className="space-y-3 text-xs">
       <div className="font-semibold text-foreground">{foundLayer.name}</div>
@@ -297,6 +337,7 @@ export function InspectorRouter({
       {foundLayer.type === 'text' ? (
         <TypographySection
           layer={foundLayer}
+          shotLayers={foundShot.layers}
           showKeyframes={showKeyframes}
           onBeginTx={beginTransaction}
           onEndTx={onEndTx}
@@ -326,12 +367,53 @@ export function InspectorRouter({
 
       <LayoutSection
         layer={foundLayer}
+        parentLayer={parentLayer}
         showKeyframes={showKeyframes}
         onBeginTx={beginTransaction}
         onEndTx={onEndTx}
         onPatchTransform={patchTransform}
+        onUpdateLayer={updateLayer}
         onAnimateProperty={handleAnimateProperty}
       />
+
+      {isParentAutoLayout ? (
+        <AutoLayoutChildSection
+          layer={foundLayer}
+          parentLayer={parentLayer}
+          onBeginTx={beginTransaction}
+          onEndTx={onEndTx}
+          onUpdateLayer={updateLayer}
+        />
+      ) : null}
+
+      {isParentFrame ? (
+        <ConstraintsSection
+          layer={foundLayer}
+          disabled={isFlowChild}
+          onUpdateLayer={updateLayer}
+        />
+      ) : null}
+
+      {isFrame ? (
+        <AutoLayoutSection
+          layer={foundLayer}
+          onBeginTx={beginTransaction}
+          onEndTx={onEndTx}
+          onUpdateLayer={updateLayer}
+        />
+      ) : null}
+
+      {isFrame || isCloner ? (
+        <ArrangeSection
+          layer={foundLayer}
+          shotLayers={foundShot.layers}
+          showKeyframes={showKeyframes}
+          onBeginTx={beginTransaction}
+          onEndTx={onEndTx}
+          onUpdateLayer={updateLayer}
+          onAnimateProperty={handleAnimateProperty}
+        />
+      ) : null}
 
       <AppearanceSection
         layer={foundLayer}
@@ -342,35 +424,39 @@ export function InspectorRouter({
         onAnimateProperty={handleAnimateProperty}
       />
 
+      {isGroup ? (
+        <SelectionColorsSection layer={foundLayer} onUpdateLayer={updateLayer} />
+      ) : null}
+
       {foundLayer.type === 'image' || foundLayer.type === 'video' ? (
-        <DeviceFrameSection
-          layer={foundLayer}
-          onBeginTx={beginTransaction}
-          onEndTx={onEndTx}
-          onUpdateLayer={updateLayer}
-        />
+        <>
+          <ImageCropSection
+            layer={foundLayer}
+            onBeginTx={beginTransaction}
+            onEndTx={onEndTx}
+            onUpdateLayer={updateLayer}
+          />
+          <DeviceFrameSection
+            layer={foundLayer}
+            onBeginTx={beginTransaction}
+            onEndTx={onEndTx}
+            onUpdateLayer={updateLayer}
+          />
+        </>
       ) : null}
 
-      {foundLayer.type === 'cloner' ? (
-        <ClonerSection
-          layer={foundLayer}
-          shotLayers={foundShot.layers}
-          onBeginTx={beginTransaction}
-          onEndTx={onEndTx}
-          onUpdateLayer={updateLayer}
-        />
-      ) : null}
-
-      {foundLayer.type !== 'group' && foundLayer.type !== 'cloner' && foundLayer.type !== 'image' && foundLayer.type !== 'video' ? (
+      {!isGroup && !isCloner && foundLayer.type !== 'image' && foundLayer.type !== 'video' ? (
         <FillSection
           layer={foundLayer}
           showKeyframes={showKeyframes}
+          onBeginTx={beginTransaction}
+          onEndTx={onEndTx}
           onUpdateLayer={updateLayer}
           onAnimateProperty={handleAnimateProperty}
         />
       ) : null}
 
-      {foundLayer.type !== 'group' && foundLayer.type !== 'cloner' ? (
+      {!isGroup && !isCloner ? (
         <>
           <StrokeSection
             layer={foundLayer}
@@ -379,12 +465,14 @@ export function InspectorRouter({
             onEndTx={onEndTx}
             onUpdateLayer={updateLayer}
           />
-          <MaskSection
-            layer={foundLayer}
-            onBeginTx={beginTransaction}
-            onEndTx={onEndTx}
-            onUpdateLayer={updateLayer}
-          />
+          {!isFrame ? (
+            <MaskSection
+              layer={foundLayer}
+              onBeginTx={beginTransaction}
+              onEndTx={onEndTx}
+              onUpdateLayer={updateLayer}
+            />
+          ) : null}
         </>
       ) : null}
 
@@ -394,9 +482,20 @@ export function InspectorRouter({
         onUpdateLayer={updateLayer}
       />
 
-      {!showKeyframes ? (
-        <LayerExportSection layer={foundLayer} onOpenExport={onOpenExport} />
+      {isFrame ? (
+        <LayoutGuideSection
+          layer={foundLayer}
+          onBeginTx={beginTransaction}
+          onEndTx={onEndTx}
+          onUpdateLayer={updateLayer}
+        />
       ) : null}
+
+      <LayerExportSection
+        layer={foundLayer}
+        defaultExpanded={!showKeyframes}
+        onOpenExport={onOpenExport}
+      />
 
       {isShotLevelSelection && showKeyframes ? (
         <ShotFooterSections

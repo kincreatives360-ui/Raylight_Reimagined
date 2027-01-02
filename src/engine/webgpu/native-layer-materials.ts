@@ -41,6 +41,9 @@ export function createNativeLayerMaterial(source: THREE.ShaderMaterial): { mater
   const p = uv().sub(0.5).mul(v2('uQuadSize'));
   const radius = n('uCornerRadius');
   const map = n('uHasMap') > 0.5 ? u.tMap.value as THREE.Texture : null;
+  const uvRectVal = (u.uUvRect?.value as THREE.Vector4 | undefined) ?? new THREE.Vector4(0, 0, 1, 1);
+  const uvMin = vec2(uvRectVal.x, uvRectVal.y);
+  const uvMax = vec2(uvRectVal.z, uvRectVal.w);
   const fill = color('uFillColor');
   const rounded = (pos: Node<'vec2'>, boxHalf: Node<'vec2'>, r: number) => {
     const q = abs(pos).sub(boxHalf).add(r);
@@ -56,7 +59,9 @@ export function createNativeLayerMaterial(source: THREE.ShaderMaterial): { mater
       d = cos(floor(angle.div(sector).add(0.5)).mul(sector).sub(angle)).mul(length(pos)).sub(Math.min(h.x, h.y) / 2);
     }
     const edge = smoothstep(-0.75, 0.75, d).oneMinus();
-    const tex = map ? texture(map, clamp(pos.div(max(vec2(1), size)).add(0.5), 0.001, 0.999)) : vec4(fill, 1);
+    const localUv = clamp(pos.div(max(vec2(1), size)).add(0.5), 0, 1);
+    const mappedUv = clamp(mix(uvMin, uvMax, localUv), 0.001, 0.999);
+    const tex = map ? texture(map, mappedUv) : vec4(fill, 1);
     return vec4(tex.rgb, tex.a.mul(edge));
   };
   const blur = n('uBlurPx');

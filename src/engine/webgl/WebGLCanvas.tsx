@@ -5,10 +5,16 @@ import { CameraHandlesOverlay } from '@/components/canvas/CameraHandlesOverlay';
 import { CameraFrustumOverlay } from '@/components/canvas/CameraFrustumOverlay';
 import { LightHandlesOverlay } from '@/components/canvas/LightHandlesOverlay';
 import { computeCompMatteRect, type OrbitOffset } from '@/engine/webgl/CameraController';
+import { resolveTargetShot } from '@/engine/webgl/SceneGraphBuilder';
+import { hasVectorPath } from '@/engine/vector/normalize-vector-geometry';
 import { useViewportPointerInteraction } from '@/engine/webgl/useViewportPointerInteraction';
 import { useWebGLCanvasLifecycle } from '@/engine/webgl/useWebGLCanvasLifecycle';
+import { findLayerById } from '@/lib/layer-tree-ops';
+import type { EyedropperSampleSize } from '@/engine/paint/sample-color';
 import type { CompNode } from '@/model/project-document';
 import { useEditorUIStore } from '@/stores/editor-ui-store';
+import { useEyedropperStore } from '@/stores/eyedropper-store';
+import { usePlaybackStore } from '@/stores/playback-store';
 import type { ColorGradeState } from '@/stores/video-grade-store';
 import { useWebGLStore, type PreviewResolution } from '@/stores/webgl-store';
 
@@ -72,6 +78,11 @@ export function WebGLCanvas({
   const setGpuProfile = useWebGLStore((s) => s.setGpuProfile);
   const activeTool = useEditorUIStore((s) => s.activeTool);
   const canvasMode = useEditorUIStore((s) => s.canvasMode);
+  const eyedropperActive = useEyedropperStore((s) => s.active);
+  const sampleColorAtClientRef = useRef<
+    ((clientX: number, clientY: number, sampleSize: EyedropperSampleSize) => string | null) | null
+  >(null);
+  const suppressEyedropperClickRef = useRef(false);
   const [preparing, setPreparing] = useState(true);
   const fullBleedMatteRef = useRef(fullBleedMatte);
   fullBleedMatteRef.current = fullBleedMatte;
@@ -135,6 +146,7 @@ export function WebGLCanvas({
     setActiveBackend,
     setWebGLHardwareClass,
     setGpuProfile,
+    sampleColorAtClientRef,
   });
   return (
     <div ref={hostRef} className={className ?? 'relative h-full w-full overflow-hidden'}>
@@ -143,7 +155,36 @@ export function WebGLCanvas({
         ref={canvasRef}
         data-ui="canvas.webgl"
         data-engine={rendererEngine === 'new-engine' ? 'webgpu-tsl' : 'webgl2'}
-        onPointerDown={interactive ? handlePointerDown : undefined}
+        onPointerDown={
+          interactive
+            ? (e) => {
+                const eyedropper = useEyedropperStore.getState();
+                if (eyedropper.active) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  suppressEyedropperClickRef.current = true;
+                  const hex = sampleColorAtClientRef.current?.(e.clientX, e.clientY, eyedropper.sampleSize);
+                  if (hex) {
+                    eyedropper.commitSample(hex);
+                  } else {
+                    eyedropper.cancelSampling();
+                  }
+                  return;
+                }
+                handlePointerDown(e);
+              }
+            : undefined
+        }
+        onClick={
+          interactive
+            ? (e) => {
+                if (suppressEyedropperClickRef.current) {
+                  suppressEyedropperClickRef.current = false;
+                  e.stopPropagation();
+                }
+              }
+            : undefined
+        }
         onPointerMove={interactive ? handlePointerMove : undefined}
         onPointerUp={interactive ? handlePointerUp : undefined}
         onPointerCancel={interactive ? handlePointerCancel : undefined}
@@ -151,13 +192,31 @@ export function WebGLCanvas({
         onDoubleClick={
           interactive
             ? () => {
-                if (useEditorUIStore.getState().cameraViewMode === 'free-inspection') returnToAuthoredCamera();
+                const ui = useEditorUIStore.getState();
+                if (ui.cameraViewMode === 'free-inspection') {
+                  returnToAuthoredCamera();
+                  setPan({ panX: 0, panY: 0 });
+                  return;
+                }
+                if (ui.selectedLayerIds.length === 1) {
+                  const shot = resolveTargetShot(
+                    compRef.current,
+                    ui.activeShotId,
+                    ui.selectedShotId,
+                    usePlaybackStore.getState().getPreviewTime(),
+                  );
+                  const hit = shot ? findLayerById(shot.layers, ui.selectedLayerIds[0]) : null;
+                  if (hit && !hit.locked && hasVectorPath(hit)) {
+                    ui.setVectorEditLayerId(hit.id);
+                    return;
+                  }
+                }
                 setPan({ panX: 0, panY: 0 });
               }
             : undefined
         }
         className={interactive ? 'block h-full w-full touch-none' : 'block h-full w-full'}
-        style={{ cursor: interactive ? cursor : 'default' }}
+        style={{ cursor: interactive ? (eyedropperActive ? 'crosshair' : cursor) : 'default' }}
       />
       {preparing ? (
         <div

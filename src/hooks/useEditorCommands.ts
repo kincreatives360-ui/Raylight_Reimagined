@@ -1,6 +1,13 @@
 import { toast } from 'sonner';
 import { deleteShot, rippleShotStartTimes, splitShotAtTime } from '@/engine/timeline/timeline-ops';
 import { removeLightFromShot } from '@/engine/lighting/LightActor';
+import type { AlignAxis } from '@/engine/tools/selection-geometry';
+import {
+  alignSelectedLayersInShot,
+  distributeSelectedLayersInShot,
+  flipSelectedLayersInShot,
+  tidySmartSelectionInShot,
+} from '@/engine/tools/selection-ops';
 import { resolveTargetShot } from '@/engine/webgl/SceneGraphBuilder';
 import { duplicateLayerInShot, removeLayerById } from '@/lib/layer-tree-ops';
 import { createEmptyShot, createLayer, createProjectDocument } from '@/model/factories';
@@ -85,8 +92,74 @@ export function useEditorCommands(opts: UseEditorCommandsOptions): (commandId: s
       case 'command.tool.select':
         uiStore.setActiveTool('select');
         break;
+      case 'command.tool.scale':
+        uiStore.setActiveTool('scale');
+        break;
       case 'command.tool.cut':
         uiStore.setActiveTool('cut');
+        break;
+      case 'command.edit.flip-h':
+      case 'command.edit.flip-v':
+        if (opts.activeComp && uiStore.selectedLayerIds.length > 0) {
+          const axis = commandId === 'command.edit.flip-h' ? 'horizontal' : 'vertical';
+          const ids = uiStore.selectedLayerIds;
+          const activeCompId = opts.activeComp.id;
+          docStore.mutate(`Flip ${axis}`, (draft) => {
+            const comp = draft.canvas.comps.find((c) => c.id === activeCompId);
+            const shot = getShot(comp);
+            if (shot) flipSelectedLayersInShot(shot, ids, axis);
+          });
+        }
+        break;
+      case 'command.edit.align-left':
+      case 'command.edit.align-center-h':
+      case 'command.edit.align-right':
+      case 'command.edit.align-top':
+      case 'command.edit.align-center-v':
+      case 'command.edit.align-bottom':
+        if (opts.activeComp && uiStore.selectedLayerIds.length > 0) {
+          const axisMap: Record<string, AlignAxis> = {
+            'command.edit.align-left': 'left',
+            'command.edit.align-center-h': 'center-h',
+            'command.edit.align-right': 'right',
+            'command.edit.align-top': 'top',
+            'command.edit.align-center-v': 'center-v',
+            'command.edit.align-bottom': 'bottom',
+          };
+          const axis = axisMap[commandId];
+          const ids = uiStore.selectedLayerIds;
+          const activeCompId = opts.activeComp.id;
+          const compSize = { width: opts.activeComp.width, height: opts.activeComp.height };
+          docStore.mutate(`Align ${axis}`, (draft) => {
+            const comp = draft.canvas.comps.find((c) => c.id === activeCompId);
+            const shot = getShot(comp);
+            if (shot) alignSelectedLayersInShot(shot, ids, axis, compSize, ids.length > 1 ? 'selection' : 'canvas');
+          });
+        }
+        break;
+      case 'command.edit.distribute-h':
+      case 'command.edit.distribute-v':
+        if (opts.activeComp && uiStore.selectedLayerIds.length >= 3) {
+          const axis = commandId === 'command.edit.distribute-h' ? 'horizontal' : 'vertical';
+          const ids = uiStore.selectedLayerIds;
+          const activeCompId = opts.activeComp.id;
+          docStore.mutate(`Distribute ${axis}`, (draft) => {
+            const comp = draft.canvas.comps.find((c) => c.id === activeCompId);
+            const shot = getShot(comp);
+            if (shot) distributeSelectedLayersInShot(shot, ids, axis);
+          });
+        }
+        break;
+      case 'command.edit.tidy-up':
+        if (opts.activeComp && uiStore.selectedLayerIds.length >= 2) {
+          const ids = uiStore.selectedLayerIds;
+          const activeCompId = opts.activeComp.id;
+          docStore.mutate('Tidy up selection', (draft) => {
+            const comp = draft.canvas.comps.find((c) => c.id === activeCompId);
+            const shot = getShot(comp);
+            if (shot) tidySmartSelectionInShot(shot, ids);
+          });
+        }
         break;
       case 'command.split-selected':
       case 'command.split-all':
